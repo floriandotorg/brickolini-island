@@ -1,10 +1,10 @@
 import * as THREE from 'three'
-import { Render } from '../effect/composer.ts'
+import { Render, type Render3D } from '../effect/composer.ts'
 import { getEnvironmentGenerator } from '../effect/environment.ts'
 import { WorldShadingEffect } from '../effect/world-shading.ts'
 import { getSettings } from '../settings.ts'
 import type { VehicleType } from '../vehicle-types.ts'
-import { configureInteriorCamera, VehicleInterior } from './vehicle-interior.ts'
+import { configureInteriorCamera, VehicleInterior, WORLD_SHADOW_CASCADES } from './vehicle-interior.ts'
 
 const createSkyEnvironment = (renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget => {
   const scene = new THREE.Scene()
@@ -40,18 +40,17 @@ export class InteriorRender extends Render {
   private readonly _target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: this._depth, stencilBuffer: false, samples: 4 })
   private readonly _sun = new THREE.DirectionalLight(0xfff4df, 2.4)
   private readonly _fill = new THREE.HemisphereLight(0xcddfff, 0x716052, 0.4)
-  private readonly _inverseView = new THREE.Quaternion()
+  private readonly _scale = new THREE.Vector3()
   private readonly _lightDirection = new THREE.Vector3()
+  private _width = 1
+  private _height = 1
+  private _world: Render3D | null = null
   private readonly _clearColor = new THREE.Color()
   private readonly _shading = new WorldShadingEffect(this.camera, this._depth, false, getSettings().graphics.toneMapping === 'filmic')
   private _skyEnvironment: THREE.WebGLRenderTarget | null = null
-  private _worldScene: THREE.Scene | null = null
-  private _worldCamera: THREE.PerspectiveCamera | null = null
 
   public constructor() {
     super()
-    this._sun.target.position.set(0, -0.4, -1.4)
-    this._sun.position.set(-3, 4, 1)
     this._sun.castShadow = true
     this._sun.shadow.mapSize.set(1024, 1024)
     this._sun.shadow.camera.left = -1.8
@@ -66,16 +65,39 @@ export class InteriorRender extends Render {
     this.addEffect(this._shading)
   }
 
-  public setWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
-    this._worldScene = scene
-    this._worldCamera = camera
+  public setWorld(world: Render3D): void {
+    this._world = world
+  }
+
+  private _bindWorldShadows(): void {
+    const lighting = this.interior.lighting
+    const lights = getSettings().graphics.shadows ? (this._world?.shadowLights ?? []) : []
+    const maps = [lighting.worldShadowMap0, lighting.worldShadowMap1, lighting.worldShadowMap2]
+    let count = 0
+    for (let n = 0; n < WORLD_SHADOW_CASCADES; ++n) {
+      const shadow = lights[n]?.shadow
+      const map = shadow?.map?.depthTexture ?? null
+      maps[n].value = map
+      if (shadow == null || map == null || count !== n) {
+        continue
+      }
+      lighting.worldShadowMatrices.value[n].copy(shadow.matrix)
+      lighting.worldShadowTexel.value.setComponent(n, Math.max(shadow.radius * 0.5, 1) / shadow.mapSize.x)
+      lighting.worldShadowBias.value.set(shadow.bias, shadow.normalBias)
+      ++count
+    }
+    lighting.worldShadowCount.value = count
   }
 
   public async show(type: VehicleType, enabled: boolean): Promise<boolean> {
     const shown = await this.interior.show(type, enabled)
     const model = this.interior.model
     if (shown && model != null) {
-      this.scene.add(model)
+      this.camera.add(model)
+      for (const material of this.interior.materials) {
+        this._world?.irradiance?.hook(material)
+      }
+      configureInteriorCamera(this.camera, this._width, this._height, this.interior.frameWidth)
     }
     return shown
   }
@@ -89,27 +111,39 @@ export class InteriorRender extends Render {
   }
 
   public resize(width: number, height: number): void {
+    this._width = width
+    this._height = height
     this._target.setSize(width, height)
-    configureInteriorCamera(this.camera, width, height)
+    configureInteriorCamera(this.camera, width, height, this.interior.frameWidth)
   }
 
   public render(renderer: THREE.WebGLRenderer): void {
-    this._worldCamera?.getWorldQuaternion(this._inverseView).invert()
-    const source = this._worldScene?.children.find(object => object instanceof THREE.DirectionalLight && object.intensity > 0)
+    const worldScene = this._world?.scene ?? null
+    if (this._world != null) {
+      this._world.camera.updateMatrixWorld()
+      this._world.camera.matrixWorld.decompose(this.camera.position, this.camera.quaternion, this._scale)
+    }
+    this.camera.updateMatrixWorld(true)
+    this.interior.updateMeters()
+    this._sun.target.position.set(0, -0.4, -1.4).applyMatrix4(this.camera.matrixWorld)
+    const source = worldScene?.children.find(object => object instanceof THREE.DirectionalLight && object.intensity > 0)
     if (source instanceof THREE.DirectionalLight) {
-      this._lightDirection.subVectors(source.position, source.target.position).normalize().applyQuaternion(this._inverseView)
-      this._sun.position.copy(this._sun.target.position).addScaledVector(this._lightDirection, 5)
+      this._lightDirection.subVectors(source.position, source.target.position).normalize()
       this._sun.color.copy(source.color)
       this._sun.intensity = Math.max(0.35, source.intensity * 1.25)
+    } else {
+      this._lightDirection.set(-3, 4, 1).normalize().transformDirection(this.camera.matrixWorld)
     }
-    this.scene.userData.dayPhase = this._worldScene?.userData.dayPhase ?? 0.5
-    const worldEnvironment = this._worldScene?.environment ?? null
+    this._sun.position.copy(this._sun.target.position).addScaledVector(this._lightDirection, 5)
+    this._bindWorldShadows()
+    this.scene.userData.dayPhase = worldScene?.userData.dayPhase ?? 0.5
+    const worldEnvironment = worldScene?.environment ?? null
     if (worldEnvironment == null && this._skyEnvironment == null) {
       this._skyEnvironment = createSkyEnvironment(renderer)
     }
     this.scene.environment = worldEnvironment ?? this._skyEnvironment?.texture ?? null
-    this.scene.environmentIntensity = worldEnvironment == null ? 0.5 : Math.max(0.3, (this._worldScene?.environmentIntensity ?? 0.4) * 1.1)
-    this.scene.environmentRotation.setFromQuaternion(this._inverseView)
+    this.scene.environmentIntensity = worldEnvironment == null ? 0.5 : Math.max(0.3, (worldScene?.environmentIntensity ?? 0.4) * 1.1)
+    this.scene.environmentRotation.copy(worldScene?.environmentRotation ?? this.scene.environmentRotation)
     const target = renderer.getRenderTarget()
     const shadows = renderer.shadowMap.enabled
     const autoUpdate = renderer.shadowMap.autoUpdate

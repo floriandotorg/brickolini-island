@@ -7,6 +7,7 @@ import { WDB } from '../assets/wdb'
 import { advanceClickState } from '../customization-rules'
 import { engine } from '../engine'
 import type { PlantState, SaveGame } from '../save-game.ts'
+import { canCustomize } from './customization'
 import type { World as WorldType } from './world'
 
 export namespace Plants {
@@ -303,14 +304,8 @@ export namespace Plants {
       animationRoot.add(roi.model)
       group.add(mesh)
       let animating = false
-      world.addClickListener(mesh, async () => {
-        if (world.ignoreEntityClick || engine.currentSaveGame.playerUnsafe == null) {
-          return false
-        }
+      const click = async (): Promise<void> => {
         const player = engine.currentSaveGame.player
-        if (player === 'pepper' && engine.currentSaveGame.act !== 1) {
-          return true
-        }
         Object.assign(plantState, advanceClickState(plantState, player, 'plant'))
         if (player === 'pepper' && plantState.counter === -1) {
           plantState.variant = nextVariant(plantState.variant)
@@ -337,8 +332,8 @@ export namespace Plants {
             animating = false
           }
         }
-        return true
-      })
+      }
+      world.addClickListener(mesh, () => (canCustomize(world) ? click : null))
       const animate = async (): Promise<void> => {
         const animationRoot = mesh.getObjectByName('animation')
         if (animationRoot == null) {

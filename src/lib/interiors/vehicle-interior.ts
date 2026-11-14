@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { shadowFilterFunctions } from '../effect/shadow-filter.ts'
 import type { VehicleType } from '../vehicle-types.ts'
 
 export type InteriorAction = 'exit' | 'horn' | 'info'
@@ -25,11 +26,96 @@ interface Meter {
   length: number
 }
 
-export const configureInteriorCamera = (camera: THREE.PerspectiveCamera, width: number, height: number): void => {
+export const configureInteriorCamera = (camera: THREE.PerspectiveCamera, width: number, height: number, frameWidth = 640): void => {
   const aspect = Math.max(1, width) / Math.max(1, height)
-  const viewWidth = Math.max(640, 480 * aspect)
-  const viewHeight = Math.max(480, 640 / aspect)
+  const viewWidth = Math.max(frameWidth, 480 * aspect)
+  const viewHeight = viewWidth / aspect
   camera.setViewOffset(640, 480, (640 - viewWidth) / 2, 480 - viewHeight, viewWidth, viewHeight)
+}
+
+const HAND_MARGIN = 1.04
+
+const measureFrameWidth = (model: THREE.Group): number => {
+  const reference = new THREE.PerspectiveCamera(50, 4 / 3, 0.01, 10)
+  reference.updateMatrixWorld()
+  model.updateMatrixWorld(true)
+  const point = new THREE.Vector3()
+  let extent = 0
+  model.traverse(object => {
+    if (object instanceof THREE.Mesh && /curved[_ ]hand/i.test(object.name)) {
+      const positions = object.geometry.getAttribute('position')
+      for (let n = 0; n < positions.count; ++n) {
+        extent = Math.max(extent, Math.abs(point.fromBufferAttribute(positions, n).applyMatrix4(object.matrixWorld).project(reference).x))
+      }
+    }
+  })
+  return Math.max(640, extent * 640 * HAND_MARGIN)
+}
+
+export const WORLD_SHADOW_CASCADES = 3
+
+export interface InteriorLighting {
+  worldShadowMap0: { value: THREE.Texture | null }
+  worldShadowMap1: { value: THREE.Texture | null }
+  worldShadowMap2: { value: THREE.Texture | null }
+  worldShadowMatrices: { value: THREE.Matrix4[] }
+  worldShadowTexel: { value: THREE.Vector3 }
+  worldShadowBias: { value: THREE.Vector2 }
+  worldShadowCount: { value: number }
+}
+
+const lightingDeclarations = `
+uniform sampler2DShadow worldShadowMap0;
+uniform sampler2DShadow worldShadowMap1;
+uniform sampler2DShadow worldShadowMap2;
+uniform mat4 worldShadowMatrices[${WORLD_SHADOW_CASCADES}];
+uniform vec3 worldShadowTexel;
+uniform vec2 worldShadowBias;
+uniform int worldShadowCount;
+${shadowFilterFunctions}
+
+float worldShadowCascade(sampler2DShadow map, int cascade, float texel, vec3 position, vec3 positionDx, vec3 positionDy, inout bool found) {
+  vec3 coord = (worldShadowMatrices[cascade] * vec4(position, 1.0)).xyz;
+  coord.z += worldShadowBias.x;
+  found = all(greaterThan(coord.xy, vec2(texel * 3.0))) && all(lessThan(coord.xy, vec2(1.0 - texel * 3.0))) && coord.z > 0.0 && coord.z < 1.0;
+  if (!found) {
+    return 1.0;
+  }
+  mat3 projection = mat3(worldShadowMatrices[cascade]);
+  return filterShadowMap(map, coord, projection * positionDx, projection * positionDy, vec2(texel), vec2(texel));
+}
+
+float worldShadow(vec3 position, vec3 normal) {
+  vec3 offset = position + normal * worldShadowBias.y;
+  vec3 positionDx = dFdx(offset);
+  vec3 positionDy = dFdy(offset);
+  bool found = false;
+  float visibility = worldShadowCount > 0 ? worldShadowCascade(worldShadowMap0, 0, worldShadowTexel.x, offset, positionDx, positionDy, found) : 1.0;
+  if (!found && worldShadowCount > 1) {
+    visibility = worldShadowCascade(worldShadowMap1, 1, worldShadowTexel.y, offset, positionDx, positionDy, found);
+  }
+  if (!found && worldShadowCount > 2) {
+    visibility = worldShadowCascade(worldShadowMap2, 2, worldShadowTexel.z, offset, positionDx, positionDy, found);
+  }
+  return visibility;
+}`
+
+const lightingApplication = `
+float interiorShadow = worldShadow(cameraPosition + transpose(mat3(viewMatrix)) * -vViewPosition, inverseTransformDirection(geometryNormal, viewMatrix));
+reflectedLight.directDiffuse *= interiorShadow;
+reflectedLight.directSpecular *= interiorShadow;
+#include <lights_fragment_end>`
+
+const hookLighting = (material: THREE.MeshStandardMaterial, lighting: InteriorLighting): void => {
+  const previous = material.onBeforeCompile
+  const key = material.customProgramCacheKey()
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer)
+    Object.assign(shader.uniforms, lighting)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${lightingDeclarations}`).replace('#include <lights_fragment_end>', lightingApplication)
+  }
+  material.customProgramCacheKey = () => `${key}:interior-world-shadow`
+  material.needsUpdate = true
 }
 
 const disposeModel = (model: THREE.Group): void => {
@@ -67,6 +153,17 @@ export class VehicleInterior {
   private readonly _pressDirection = new THREE.Vector3()
   private readonly _leanOffset = new THREE.Vector3()
   private _lean = 0
+  private _frameWidth = 640
+  private readonly _fills = { speed: 0, fuel: 0 }
+  public readonly lighting: InteriorLighting = {
+    worldShadowMap0: { value: null },
+    worldShadowMap1: { value: null },
+    worldShadowMap2: { value: null },
+    worldShadowMatrices: { value: Array.from({ length: WORLD_SHADOW_CASCADES }, () => new THREE.Matrix4()) },
+    worldShadowTexel: { value: new THREE.Vector3() },
+    worldShadowBias: { value: new THREE.Vector2() },
+    worldShadowCount: { value: 0 },
+  }
   private readonly _load: (url: string) => Promise<THREE.Group>
 
   public constructor(load: (url: string) => Promise<THREE.Group> = async url => (await new GLTFLoader().loadAsync(url)).scene) {
@@ -75,6 +172,24 @@ export class VehicleInterior {
 
   public get model(): THREE.Group | null {
     return this._model
+  }
+
+  public get frameWidth(): number {
+    return this._frameWidth
+  }
+
+  public get materials(): THREE.MeshStandardMaterial[] {
+    const materials = new Set<THREE.MeshStandardMaterial>()
+    this._model?.traverse(object => {
+      if (object instanceof THREE.Mesh) {
+        for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+          if (material instanceof THREE.MeshStandardMaterial) {
+            materials.add(material)
+          }
+        }
+      }
+    })
+    return [...materials]
   }
 
   public async show(type: VehicleType, enabled: boolean): Promise<boolean> {
@@ -104,7 +219,11 @@ export class VehicleInterior {
         }
       }
     })
+    this._frameWidth = measureFrameWidth(model)
     this._model = model
+    for (const material of this.materials) {
+      hookLighting(material, this.lighting)
+    }
     this._lean = 0
     this.setMeters(0, 0)
     return true
@@ -120,8 +239,14 @@ export class VehicleInterior {
   }
 
   public setMeters(speed: number, fuel: number): void {
+    this._fills.speed = speed
+    this._fills.fuel = fuel
+    this.updateMeters()
+  }
+
+  public updateMeters(): void {
     for (const meter of this._meters) {
-      const fill = THREE.MathUtils.clamp(meter.kind === 'speed' ? speed : fuel, 0, 1)
+      const fill = THREE.MathUtils.clamp(this._fills[meter.kind], 0, 1)
       meter.mesh.visible = fill > 0.001
       meter.mesh.updateWorldMatrix(true, false)
       this._localPlane.normal.set(-1, 0, 0)

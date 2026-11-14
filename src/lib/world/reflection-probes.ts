@@ -2,6 +2,13 @@ import * as THREE from 'three'
 import { markSharedShaderHook } from '../effect/render-batches.ts'
 import { captureProbe } from './probe-capture.ts'
 
+const extent = new THREE.Vector3(24, 8, 24)
+const downward = 4
+const minimumClipDistance = 4
+const clipMargin = 2
+const edgeFade = 4
+const fadeStep = 0.03
+
 const makeProbe = () => ({
   target: new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }),
   position: new THREE.Vector3(),
@@ -11,13 +18,16 @@ const makeProbe = () => ({
   key: '',
 })
 
+type Probe = ReturnType<typeof makeProbe>
+
 export class ReflectionProbes {
   private readonly _probes = [makeProbe(), makeProbe()]
   private readonly _materials = new WeakSet<THREE.Material>()
   private _frame = 0
   private _slot = 0
 
-  private _pending: ReturnType<typeof makeProbe> | null = null
+  private _pending: Probe | null = null
+  private _retiring: Probe | null = null
   private readonly _capture = new THREE.CubeCamera(0.1, 600, this._probes[0].target)
 
   public capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
@@ -39,37 +49,59 @@ export class ReflectionProbes {
       for (let n = 0; n < 2; ++n) {
         this._probes[n].ready.value = ready[n]
       }
-      probe.ready.value = 1
     }
   }
 
   public prepare(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     const position = camera.getWorldPosition(new THREE.Vector3())
-    const key = `${Math.floor(position.x / 24)},${Math.floor(position.y / 8)},${Math.floor(position.z / 24)}`
-    if (++this._frame % 120 === 1 && !this._probes.some(probe => probe.key === key)) {
-      const probe = this._probes[this._slot++ % 2]
-      probe.position.copy(position)
-      probe.key = key
-      probe.min.copy(position).sub(new THREE.Vector3(24, 8, 24))
-      probe.max.copy(position).add(new THREE.Vector3(24, 8, 24))
-      const ray = new THREE.Raycaster()
-      const surfaces: THREE.Mesh[] = []
-      scene.traverse(object => {
-        if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial) {
-          surfaces.push(object)
-        }
-      })
-      for (let n = 0; n < 6; ++n) {
-        ray.set(position, new THREE.Vector3().setComponent(n % 3, n < 3 ? 1 : -1))
-        ray.far = n % 3 === 1 ? 8 : 24
-        const hit = ray.intersectObjects(surfaces, false)[0]
-        if (hit) {
-          const bound = n < 3 ? probe.max : probe.min
-          bound.setComponent(n % 3, hit.point.getComponent(n % 3))
-        }
+    const key = `${Math.floor(position.x / extent.x)},${Math.floor(position.y / extent.y)},${Math.floor(position.z / extent.z)}`
+    ++this._frame
+    const retiring = this._retiring
+    if (retiring != null) {
+      retiring.ready.value = Math.max(0, retiring.ready.value - fadeStep)
+      if (retiring.ready.value === 0) {
+        this._place(scene, retiring, position, key)
+        this._retiring = null
       }
-      this._pending = probe
+      return
     }
+    for (const probe of this._probes) {
+      if (probe !== this._pending && probe.key !== '') {
+        probe.ready.value = Math.min(1, probe.ready.value + fadeStep)
+      }
+    }
+    if (this._frame % 120 === 1 && !this._probes.some(probe => probe.key === key)) {
+      this._retiring = this._probes[this._slot++ % 2]
+    }
+  }
+
+  private _place(scene: THREE.Scene, probe: Probe, position: THREE.Vector3, key: string): void {
+    probe.position.copy(position)
+    probe.key = key
+    probe.min.copy(position).sub(extent)
+    probe.max.copy(position).add(extent)
+    const ray = new THREE.Raycaster()
+    const surfaces: THREE.Mesh[] = []
+    scene.traverse(object => {
+      if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial) {
+        surfaces.push(object)
+      }
+    })
+    for (let n = 0; n < 6; ++n) {
+      if (n === downward) {
+        continue
+      }
+      const direction = new THREE.Vector3().setComponent(n % 3, n < 3 ? 1 : -1)
+      ray.set(position, direction)
+      ray.near = minimumClipDistance
+      ray.far = extent.getComponent(n % 3) - clipMargin
+      const hit = ray.intersectObjects(surfaces, false)[0]
+      if (hit) {
+        const bound = n < 3 ? probe.max : probe.min
+        bound.setComponent(n % 3, hit.point.getComponent(n % 3) + direction.getComponent(n % 3) * clipMargin)
+      }
+    }
+    this._pending = probe
   }
 
   public hook(material: THREE.MeshStandardMaterial): void {
@@ -100,7 +132,7 @@ export class ReflectionProbes {
           float distance = min(min(intersections.x, intersections.y), intersections.z);
           vec3 projected = world + reflectVec * distance - localPosition${n};
           vec3 boundary = min(world - localMin${n}, localMax${n} - world);
-          float weight = localReady${n} * smoothstep(0.0, 1.5, min(min(boundary.x, boundary.y), boundary.z));
+          float weight = localReady${n} * smoothstep(0.0, ${edgeFade.toFixed(1)}, min(min(boundary.x, boundary.y), boundary.z));
           localLight += textureLod(localCube${n}, projected, roughness * 7.0).rgb * weight;
           localWeight += weight;
         }`

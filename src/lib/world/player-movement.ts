@@ -29,6 +29,10 @@ const VEHICLE_MAX_LINEAR_VEL: Record<VehicleType, number> = {
 }
 
 const WALK_SPEED = 6
+const STEER_RESPONSE = 7
+const LEAN_RESPONSE = 6
+
+const leanRatio = (vehicleType: VehicleType | null): number | null => (vehicleType === 'bike' ? 3 : vehicleType === 'moto' ? 1.75 : vehicleType === 'skate' ? 3.5 : vehicleType === 'jetski' ? 2 : null)
 
 export class PlayerMovement {
   public readonly navigation = new NavController()
@@ -49,6 +53,8 @@ export class PlayerMovement {
   private _pitchVel = 0
   private _externalVelocity = new THREE.Vector3()
   private _lookYaw = 0
+  private _steer = 0
+  private _roll = 0
   private _slewMode = false
   private _flightMode = false
   public flightInfo: {
@@ -114,6 +120,19 @@ export class PlayerMovement {
     this._rotVel = 0
     this._verticalVel = 0
     this._pitchVel = 0
+    this._steer = 0
+    this._roll = 0
+  }
+
+  private _updateRoll(vehicleType: VehicleType | null, maximumSpeed: number, delta: number): number {
+    const ratio = leanRatio(vehicleType)
+    const target = ratio == null || this._linearVel <= 0 ? 0 : (-this.navigation.rotationalVelocity * this._linearVel) / (maximumSpeed * ratio)
+    if (!engine.input.vehicleMode) {
+      this._roll = THREE.MathUtils.degToRad(Math.trunc(target))
+      return this._roll
+    }
+    this._roll = THREE.MathUtils.damp(this._roll, THREE.MathUtils.degToRad(-target), LEAN_RESPONSE, delta)
+    return this._roll
   }
 
   public applyExternalVelocity(velocity: THREE.Vector3): void {
@@ -282,9 +301,8 @@ export class PlayerMovement {
       this._camera.quaternion.setFromRotationMatrix(matrix)
     }
     this._camera.position.copy(target).addScaledVector(up, offset)
-    const ratio = vehicleType === 'bike' ? 3 : vehicleType === 'moto' ? 1.75 : vehicleType === 'skate' ? 3.5 : vehicleType === 'jetski' ? 2 : null
-    if (ratio != null && this._linearVel > 0) {
-      const roll = THREE.MathUtils.degToRad(Math.trunc((-this.navigation.rotationalVelocity * this._linearVel) / (this.navigation.maximumSpeed * ratio)))
+    const roll = this._updateRoll(vehicleType, this.navigation.maximumSpeed, delta)
+    if (roll !== 0) {
       this._camera.position.addScaledVector(up, CAM_HEIGHT * (Math.cos(roll) - 1)).addScaledVector(right, -CAM_HEIGHT * Math.sin(roll))
       this._camera.rotateZ(roll)
     }
@@ -303,7 +321,7 @@ export class PlayerMovement {
       this._externalVelocity.multiplyScalar(Math.max(0, 1 - delta * 4))
     }
     const mouseWasd = engine.input.mouseWasd && !engine.isPresenting
-    this._mouseLook.begin(this._camera, engine.input.consumeMouseLook(), mouseWasd)
+    this._mouseLook.begin(this._camera, engine.input.consumeMouseLook(), mouseWasd && !engine.input.vehicleMode)
     this._camera.rotateY(-this._lookYaw)
     if (mouseWasd || !engine.input.dragging) {
       this.navigation.setTargets(320, 240, false)
@@ -343,6 +361,12 @@ export class PlayerMovement {
     } else {
       this.navigation.maximumSpeed = maxLinearVel
       this.navigation.update(delta, flags, pad)
+      if (engine.input.vehicleMode) {
+        this._steer = THREE.MathUtils.damp(this._steer, this.navigation.rotationalVelocity, STEER_RESPONSE, delta)
+        this.navigation.rotationalVelocity = Math.abs(this._steer) < 0.01 ? 0 : this._steer
+      } else {
+        this._steer = this.navigation.rotationalVelocity
+      }
       this._linearVel = this.navigation.linearVelocity
       this._rotVel = this.navigation.rotationalVelocity * 0.4 * NAV_REFERENCE_TICK_HZ
       this._verticalVel = this._calculateNewVel(targetVerticalVel, this._verticalVel, linearAccel, delta)
@@ -373,8 +397,7 @@ export class PlayerMovement {
     } else {
       this._camera.rotation.x = this._calculateSlopeTilt()
     }
-    const leanRatio = vehicleType === 'bike' ? 3 : vehicleType === 'moto' ? 1.75 : vehicleType === 'skate' ? 3.5 : vehicleType === 'jetski' ? 2 : null
-    this._camera.rotation.z = leanRatio != null && this._linearVel > 0 ? THREE.MathUtils.degToRad(Math.trunc(-(this.navigation.rotationalVelocity * this._linearVel) / (maxLinearVel * leanRatio))) : 0
+    this._camera.rotation.z = this._updateRoll(vehicleType, maxLinearVel, delta)
 
     const forward = new THREE.Vector3()
     ;(engine.isPresenting ? (engine.xrHeadCamera ?? this._camera) : this._camera).getWorldDirection(forward)

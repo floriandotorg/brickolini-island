@@ -3,6 +3,7 @@ import type { IsleBase } from '../../../worlds/isle-base'
 import type { Roi3D } from '../../assets/model'
 import { engine } from '../../engine'
 import { Actor } from '../actor'
+import type { ClickAction } from '../world'
 
 let lastBrickHit = Number.NEGATIVE_INFINITY
 export class Act2Brick extends Actor {
@@ -48,16 +49,17 @@ export class Act2Brick extends Actor {
     }
     return null
   }
-  public override async onClick(): Promise<boolean> {
+  public override clickAction(): ClickAction | null {
     if (this._state !== 'placed' || !this.roi.model.visible) {
-      return false
+      return null
     }
-    this._state = 'collected'
-    this._fall = null
-    this.roi.visible = false
-    this.stopWhistle()
-    this._collected(this)
-    return true
+    return () => {
+      this._state = 'collected'
+      this._fall = null
+      this.roi.visible = false
+      this.stopWhistle()
+      this._collected(this)
+    }
   }
   public override onCollision(roi: Roi3D | null): void {
     if (roi != null) {

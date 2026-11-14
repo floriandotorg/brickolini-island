@@ -66,6 +66,10 @@ export class CascadedShadows {
 
   private _intensity = 1
 
+  public get lights(): readonly THREE.DirectionalLight[] {
+    return this._csm?.lights ?? []
+  }
+
   public dispose(): void {
     if (this._csm) {
       for (const light of this._csm.lights) {

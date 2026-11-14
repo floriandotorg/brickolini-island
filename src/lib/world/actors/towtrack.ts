@@ -9,6 +9,7 @@ import type { SpawnLocation } from '../../assets/spawn-location'
 import { engine, type Sentinel } from '../../engine'
 import { towFinishIndex, towScore } from '../../tow-rules.ts'
 import type { IsleMission } from '../isle-mission.ts'
+import type { ClickAction } from '../world'
 import { FuelVehicle } from './fuel-vehicle'
 
 const ambients = [IsleActions.wns057rd_RunAnim, IsleActions.wns048p1_RunAnim, IsleActions.wns049p1_RunAnim, IsleActions.wns051bd_RunAnim, IsleActions.wns053pr_RunAnim, IsleActions.wns045di_RunAnim, IsleActions.pns123pr_RunAnim]
@@ -270,12 +271,11 @@ export class TowTrack extends FuelVehicle implements IsleMission {
     this.reset()
   }
 
-  public override async onClick(): Promise<boolean> {
+  public override clickAction(): ClickAction | null {
     if (act1State.value !== 'towtrack' || this.isInCutscene || !this.missionActive) {
-      return false
+      return null
     }
-    await this.enterAt(this._phase === 'returning' ? 'towTrackHookedUp' : 'garageExited')
-    return true
+    return () => this.enterAt(this._phase === 'returning' ? 'towTrackHookedUp' : 'garageExited')
   }
 
   public handleSpace = (): void => {

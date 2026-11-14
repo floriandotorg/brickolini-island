@@ -390,6 +390,7 @@ import { TowTrack } from '../lib/world/actors/towtrack'
 import { Vehicle } from '../lib/world/actors/vehicle'
 import type { IsleMission } from '../lib/world/isle-mission.ts'
 import { PlayerMovement } from '../lib/world/player-movement'
+import type { ClickAction } from '../lib/world/world'
 import { Isle } from './isle'
 import type { IsleParam } from './isle-base'
 
@@ -855,7 +856,7 @@ export class Act1 extends Isle {
         } else if (data === 310) {
           const buoy = this.findRoi('bouybump')?.actor
           if (buoy instanceof BumpBuoy) {
-            void buoy.onClick()
+            void buoy.clickAction()?.()
           }
         }
       }
@@ -948,17 +949,29 @@ export class Act1 extends Isle {
 
   private static readonly PICKUP_ROI_NAMES = new Set(['ps-gate', 'gd'])
 
-  public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
+  private get pickupAmbulance(): Ambulance | null {
     const ambulance = this.ambulance
-    if (act1State.value === 'ambulance' && ambulance != null && ambulance.isInPickupPhase) {
+    return act1State.value === 'ambulance' && ambulance != null && ambulance.isInPickupPhase ? ambulance : null
+  }
+
+  private pickupClickAction(ambulance: Ambulance, event: NormalizedMouseEvent): ClickAction | null {
+    const name = this.pickRoiNameAt(event.normalizedX, event.normalizedY, Act1.PICKUP_ROI_NAMES)
+    return name == null ? null : ambulance.pickupClickAction(name)
+  }
+
+  public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
+    const ambulance = this.pickupAmbulance
+    if (ambulance != null) {
       this._dashboard.pointerDown(event)
-      const name = this.pickRoiNameAt(event.normalizedX, event.normalizedY, Act1.PICKUP_ROI_NAMES)
-      if (name != null) {
-        ambulance.handlePickupClick(name)
-      }
+      this.pickupClickAction(ambulance, event)?.()
       return
     }
     await super.pointerDown(event)
+  }
+
+  public override hasClickTargetAt(event: NormalizedMouseEvent): boolean {
+    const ambulance = this.pickupAmbulance
+    return ambulance == null ? super.hasClickTargetAt(event) : this.pickupClickAction(ambulance, event) != null
   }
 
   private get ambulance(): Ambulance | null {

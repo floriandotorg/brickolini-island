@@ -101,8 +101,8 @@ import { calculateTransformationMatrix, getGlobalPart, Roi3D, RoiModel } from '.
 import { advanceClickState, clickAnimationId, colorPart } from '../customization-rules'
 import { engine } from '../engine'
 import type { CharacterVariant } from '../save-game'
-import { playCustomizationFeedback } from './customization'
-import type { World } from './world'
+import { canCustomize, playCustomizationFeedback } from './customization'
+import type { ClickAction, World } from './world'
 
 enum Flags {
   UseColor = 1,
@@ -1459,7 +1459,7 @@ export class Character extends Roi3D {
   private _worldPosition = new THREE.Vector3()
   private _worldQuaternion = new THREE.Quaternion()
 
-  public onClicked: () => boolean = () => false
+  public onClicked: () => ClickAction | null = () => null
 
   public get headMaterial() {
     if (this._headMaterial == null) {
@@ -1566,17 +1566,15 @@ export class Character extends Roi3D {
     engine.currentSaveGame.setCharacterVariant(this.name === 'pep' ? 'pepper' : this.name, value)
   }
 
-  private customize = async (world: World, partName: string): Promise<boolean> => {
+  private customizeAction = (world: World, partName: string): ClickAction | null => {
     if (world.ignoreEntityClick || engine.currentSaveGame.playerUnsafe == null) {
-      return false
+      return null
     }
-    if (this.onClicked()) {
-      return true
-    }
+    return this.onClicked() ?? (canCustomize(world) ? () => this.customize(world, partName) : null)
+  }
+
+  private customize = async (world: World, partName: string): Promise<void> => {
     const player = engine.currentSaveGame.player
-    if (player === 'pepper' && engine.currentSaveGame.act !== 1) {
-      return true
-    }
     this._clickState = advanceClickState(this._clickState, player, 'actor')
     let target = ''
     let model = ''
@@ -1633,7 +1631,6 @@ export class Character extends Roi3D {
         this._playingClick = false
       }
     }
-    return true
   }
 
   public static async create(world: World, name: CharacterName): Promise<Character> {
@@ -1701,13 +1698,13 @@ export class Character extends Roi3D {
       const bodyPartRoi = new Roi3D(bodyPartModel, bodyPartName)
       actor.children.push(bodyPartRoi)
 
-      world.addClickListener(bodyPartRoi, () => actor.customize(world, bodyPartName))
+      world.addClickListener(bodyPartRoi, () => actor.customizeAction(world, bodyPartName))
 
       const matrix = calculateTransformationMatrix(part.pos, part.dir, part.up)
       matrix.decompose(bodyPartModel.position, bodyPartModel.quaternion, bodyPartModel.scale)
     }
 
-    world.addClickListener([actor.model], () => actor.customize(world, 'body'))
+    world.addClickListener([actor.model], () => actor.customizeAction(world, 'body'))
 
     return actor
   }

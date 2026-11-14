@@ -5,6 +5,7 @@ import type { Audio } from '../../assets/audio'
 import { type Roi3D, RoiModel } from '../../assets/model'
 import { engine } from '../../engine'
 import { Entity } from '../entity'
+import type { ClickAction } from '../world'
 
 const chestAnimations = [nca001ca_RunAnim, nca002sk_RunAnim, nca003gh_RunAnim]
 const doorVoices = [Avo900Ps_PlayWav, Avo901Ps_PlayWav, Avo902Ps_PlayWav, Avo903Ps_PlayWav, Avo904Ps_PlayWav]
@@ -35,44 +36,48 @@ export class CaveEntity extends Entity {
     }
   }
 
-  public override async onClick(object?: THREE.Object3D): Promise<boolean> {
-    let target = object
-    while (target != null) {
+  private _playChest = (): void => {
+    this._world.stopAnimationsInRange('isle', 800, 802)
+    const action = chestAnimations[nextChest]
+    nextChest = (nextChest + 1) % chestAnimations.length
+    void this._world.playAnimation(action)
+  }
+
+  private _playDoorVoice = async (): Promise<void> => {
+    this._stopVoice()
+    const generation = this._generation
+    const action = doorVoices[nextVoice]
+    nextVoice = (nextVoice + 1) % doorVoices.length
+    this._sentinel = engine.lowerBackgroundMusic()
+    try {
+      const audio = await engine.playAudio(action, 'speech')
+      if (generation !== this._generation) {
+        audio.stop()
+      } else {
+        this._voice = audio
+        audio.onEnded = this._stopVoice
+      }
+    } catch (error) {
+      if (generation === this._generation) {
+        this._stopVoice()
+      }
+      throw error
+    }
+  }
+
+  public override clickAction(object?: THREE.Object3D): ClickAction | null {
+    for (let target = object; target != null; target = target.parent ?? undefined) {
       const name = (target instanceof RoiModel ? (target.roi3dOrNull?.name ?? target.name) : target.name).toLowerCase()
       if (name.startsWith('chest')) {
-        this._world.stopAnimationsInRange('isle', 800, 802)
-        const action = chestAnimations[nextChest]
-        nextChest = (nextChest + 1) % chestAnimations.length
-        void this._world.playAnimation(action)
-        return true
+        return this._playChest
       }
       if (name === 'cavedoor' || name.startsWith('cavedoor-')) {
-        this._stopVoice()
-        const generation = this._generation
-        const action = doorVoices[nextVoice]
-        nextVoice = (nextVoice + 1) % doorVoices.length
-        this._sentinel = engine.lowerBackgroundMusic()
-        try {
-          const audio = await engine.playAudio(action, 'speech')
-          if (generation !== this._generation) {
-            audio.stop()
-          } else {
-            this._voice = audio
-            audio.onEnded = this._stopVoice
-          }
-        } catch (error) {
-          if (generation === this._generation) {
-            this._stopVoice()
-          }
-          throw error
-        }
-        return true
+        return this._playDoorVoice
       }
       if (target === this.roi.model) {
-        break
+        return null
       }
-      target = target.parent ?? undefined
     }
-    return true
+    return null
   }
 }

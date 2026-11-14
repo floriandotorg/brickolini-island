@@ -162,15 +162,28 @@ class Engine {
   public readonly input = new InputManager()
   private readonly _mobile = new MobileControls(keys => this.input.setTouchKeys(keys))
   private _cancelPointer = () => this.input.clear()
+  private readonly _crosshair = Object.assign(document.createElement('div'), { id: 'crosshair' })
+  private _crosshairFrame = 0
+
+  private _updateCrosshair(): void {
+    if (document.pointerLockElement !== this._canvas) {
+      this._crosshair.classList.remove('active')
+      return
+    }
+    if (++this._crosshairFrame % 4 === 0) {
+      this._crosshair.classList.toggle('active', this._world?.hasClickTargetAt({ normalizedX: 0, normalizedY: 0, ndcX: 0, ndcY: 0 }) ?? false)
+    }
+  }
   private _ignoreEscapeUntil = 0
 
   private _updateMouseControls(): void {
     const previous = this.input.mouseWasd
     this.input.mouseWasd = getSettings().mouseWasd && !this.paused && this._state === 'game' && !this.input.inputDisabled && !this.input.buttonDownActsAsSpace && !this.isPresenting && this._worldReady && (this._world?.canMouseLook ?? false)
+    this.input.vehicleMode = this.input.mouseWasd && (this._world?.drivingVehicle ?? false)
     if (previous !== this.input.mouseWasd) {
       this.input.clear()
     }
-    if (!this.input.mouseWasd && document.pointerLockElement === this._canvas) {
+    if ((!this.input.mouseWasd || this.input.vehicleMode) && document.pointerLockElement === this._canvas) {
       document.exitPointerLock()
     }
   }
@@ -456,6 +469,7 @@ class Engine {
       throw new Error('Canvas not found')
     }
     this._canvas = canvas
+    canvas.after(this._crosshair)
 
     this._renderer = new THREE.WebGLRenderer({
       canvas,
@@ -559,7 +573,7 @@ class Engine {
         return
       }
       this._updateMouseControls()
-      if (event.pointerType === 'mouse' && this.input.mouseWasd && document.pointerLockElement !== canvas && this._world?.canCaptureMouse(pointerEvent(event)) && typeof canvas.requestPointerLock === 'function') {
+      if (event.pointerType === 'mouse' && this.input.mouseWasd && !this.input.vehicleMode && document.pointerLockElement !== canvas && this._world?.canCaptureMouse(pointerEvent(event)) && typeof canvas.requestPointerLock === 'function') {
         try {
           const request = canvas.requestPointerLock()
           void request?.catch(() => {})
@@ -655,7 +669,7 @@ class Engine {
         return
       }
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
-        if (!this.input.mouseWasd) {
+        if (!this.input.mouseWasd && (this._world?.canNavigate ?? false)) {
           this.input.toggleSticky()
         }
         return
@@ -931,6 +945,8 @@ class Engine {
     this._canvas.style.top = `${(viewport?.offsetTop ?? 0) + available.top + (available.height - height) / 2}px`
 
     const size = getRenderSize(width, height, window.devicePixelRatio, getSettings().graphics.highDpi, this._renderer.capabilities.maxTextureSize)
+    this._crosshair.style.left = `${(viewport?.offsetLeft ?? 0) + available.left + available.width / 2}px`
+    this._crosshair.style.top = `${(viewport?.offsetTop ?? 0) + available.top + available.height / 2}px`
     this._canvas.style.width = `${width}px`
     this._canvas.style.height = `${height}px`
     this._renderer.setSize(size.width, size.height, false)
@@ -1013,6 +1029,7 @@ class Engine {
     if (this._state === 'game') {
       this._world?.updateWorld(delta)
       this._updateMouseControls()
+      this._updateCrosshair()
       if (this._world != null) {
         this._world.camera.getWorldPosition(this._cameraPosition)
         const sound3d = getSettings().sound3d

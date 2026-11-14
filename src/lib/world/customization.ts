@@ -6,10 +6,17 @@ import { getAction } from '../assets/load'
 import type { Roi3D } from '../assets/model'
 import { WDB } from '../assets/wdb'
 import { type ClickKind, type ClickState, clickSoundIds } from '../customization-rules'
+import { engine } from '../engine'
 import type { World } from './world'
 
 const candidates: readonly unknown[] = Object.values(actions)
 const disabled = new WeakSet<Roi3D>()
+
+export const canCustomize = (world: World): boolean => {
+  const save = engine.currentSaveGame
+  const player = save.playerUnsafe
+  return !world.ignoreEntityClick && player != null && (player !== 'pepper' || save.act === 1)
+}
 
 export const playCustomizationFeedback = async (world: World, roi: Roi3D, kind: ClickKind, state: ClickState, animationId: number, mood: boolean, sounds = true): Promise<void> => {
   if (disabled.has(roi) || world.isCharacterAnimating(roi.name)) {

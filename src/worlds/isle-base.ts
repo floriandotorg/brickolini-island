@@ -145,6 +145,10 @@ export abstract class IsleBase extends World {
     this._currentVehicle = vehicle
   }
 
+  public override get drivingVehicle(): boolean {
+    return this._currentVehicle != null
+  }
+
   public get canExit(): boolean {
     const vehicleType = this._currentVehicle?.type
     if (['elevride', 'elevopen', 'seaview', 'observe', 'elevdown', 'garadoor', 'polidoor'].includes(this.name) || vehicleType === 'ambul' || vehicleType === 'towtk') {
@@ -451,7 +455,7 @@ export abstract class IsleBase extends World {
   public override async activate(composer: Composer, _param?: unknown): Promise<void> {
     super.activate(composer, _param)
 
-    this._dashboard.activate(composer, this.scene, this.camera)
+    this._dashboard.activate(composer, this._render)
     this.extras.resume()
     this.ambient.restore()
     this.islandBuildings.refresh()
@@ -905,12 +909,7 @@ export abstract class IsleBase extends World {
       matrix.decompose(position, quaternion, new THREE.Vector3())
       model.moveRoiTo(position, quaternion)
       const clickEntity = entity
-      this.addClickListener(clickEntity.roi, async object => {
-        if (!this.ignoreEntityClick) {
-          return await clickEntity.onClick(object)
-        }
-        return false
-      })
+      this.addClickListener(clickEntity.roi, object => (this.ignoreEntityClick ? null : clickEntity.clickAction(object)))
     }
 
     let actor: Actor | null = null

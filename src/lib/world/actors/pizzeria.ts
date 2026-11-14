@@ -94,6 +94,7 @@ import type { Audio } from '../../assets/audio'
 import { deliveryScore, isPizzaDestination } from '../../mission-rules.ts'
 import { switchWorld } from '../../switch-world'
 import { Actor } from '../actor'
+import type { ClickAction } from '../world'
 import { Skateboard } from './skateboard'
 
 const introAnimations: {
@@ -234,10 +235,14 @@ export class Pizzeria extends Actor {
     }
   }
 
-  public override async onClick(): Promise<boolean> {
+  public override clickAction(): ClickAction | null {
     if (this.missionActive || !this.act1.canExit) {
-      return false
+      return null
     }
+    return this._startIntroduction
+  }
+
+  private _startIntroduction = async (): Promise<void> => {
     if (this.act1.currentVehicle != null && this.act1.currentVehicle.type !== 'skate') {
       this.act1.currentVehicle.exit()
     }
@@ -260,13 +265,13 @@ export class Pizzeria extends Actor {
         this._timer = engine.createTimeout(5_000)
       }
     })
-    return true
   }
 
-  public onPizzaClicked(): void {
-    if (this._phase !== 'introduction' && this._phase !== 'waiting') {
-      return
-    }
+  public pizzaClickAction(): ClickAction | null {
+    return this._phase === 'introduction' || this._phase === 'waiting' ? this._acceptPizza : null
+  }
+
+  private _acceptPizza = (): void => {
     this._phase = 'accepting'
     const generation = this._generation
     const action = missionAnimations[engine.currentSaveGame.player][7 + this._acceptanceIndices[engine.currentSaveGame.player]]

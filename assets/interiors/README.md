@@ -8,7 +8,7 @@ The interiors are the original dashboards rebuilt in 3D, not reinterpretations. 
 
 ## Files
 
-- Shared generator kit: `assets/interiors/interior_kit.py` (`screen(x, y, depth)` back-projection, lathe/sweep/extrude/sphere-letter helpers, rider hands and arms, export and previews)
+- Shared generator kit: `assets/interiors/interior_kit.py` (`screen(x, y, depth)` back-projection, lathe/sweep/extrude helpers, screen-traced flat decals for printed stickers and meter slots, the embossed Information button, minifig clamp hands with wrist pegs and arms, export and previews)
 - Bike: `build-bike.py`, `bike.blend`, `bike-preview.png` (4:3), `bike-wide-preview.png` (16:9), runtime `public/models/interiors/bike.glb`
 - Motorcycle: `build-moto.py`, `moto.blend`, `moto-preview.png`, `moto-wide-preview.png`, runtime `public/models/interiors/moto.glb`
 - Enlarged original hand reference: `original-bike-hand.png`
@@ -36,14 +36,18 @@ Gauge fills carry `interiorMeter` (`speed` or `fuel`). Each fill mesh grows alon
 
 `src/lib/interiors/vehicle-interior.ts` handles asset selection, cancellable loading, mesh hit testing, button depression, gauge clipping, the turn lean, framing, and disposal. Unsupported vehicles and failed model loads keep the original dashboard.
 
-`src/lib/interiors/interior-render.ts` renders the cockpit into a transparent, multisampled layer after the island and before the 2D HUD. It uses the island's environment map (or a generated sky environment when the preset has none) rotated into rider space for reflections. It also uses the island's active sun, transformed into rider space, plus a hemisphere fill and a 1024-pixel shadow map. Interior shadows and local clipping are enabled only for this pass, and renderer state is restored afterward.
+`src/lib/interiors/interior-render.ts` renders the cockpit into a transparent, multisampled layer after the island and before the 2D HUD. The interior camera copies the island camera's world transform each frame, and the cockpit is parented to it, so lighting works in world space. It uses the island's environment map (or a generated sky environment when the preset has none), the island's active sun direction and colour, a hemisphere fill and a 1024-pixel self-shadow map. With PBR materials the cockpit also samples the island irradiance grid. Interior shadows and local clipping are enabled only for this pass, and renderer state is restored afterward.
 
-When turning, the cockpit rolls up to 2.5° into the turn around a pivot near the ground, damped so it eases in and out. This comes on top of the original game's camera lean.
+`src/lib/interiors/interior-exposure.ts` makes the cockpit react to the island. When shadows are enabled, it casts rays toward the sun from the left hand, the centre and the right hand, and one ray per frame toward a ring of sky directions. The results are damped and fed into the cockpit shader: sun light is interpolated across the handlebar from the three samples, and ambient and reflections scale with sky visibility (down to 22%). Riding under a bridge or through a tunnel darkens the cockpit.
+
+Framing keeps the original 50° vertical field of view and the bottom anchor. The camera widens the view only when needed so that both `curved hand` meshes (plus a 4% margin) fit on screen. In 4:3 the hands and grips are complete instead of cut off; wider screens show more of the island around an unchanged cockpit.
+
+When turning, the cockpit rolls up to 2.5° into the turn around a pivot near the ground, damped so it eases in and out. This comes on top of the camera lean.
 
 ## Manual browser check
 
 1. Open Settings, enable **Interiors > 3D interiors**, then enter the bike and the motorcycle.
-2. Compare with the original dashboards in 4:3. In widescreen, the arms should continue toward the lower corners.
-3. Ride and turn. The cockpit should lean slightly into the turn, and the motorcycle speed and fuel gauges should fill.
+2. Compare with the original dashboards in 4:3. Both hands should be fully visible. In widescreen, the arms should continue toward the lower corners.
+3. Ride and turn. The cockpit should lean slightly into the turn, and the motorcycle speed and fuel gauges should fill. Ride under a bridge: the cockpit should darken and recover smoothly.
 4. Click the bell, click a hand to dismount, re-enter, and click the information button.
 5. Disable the setting and re-enter. The original overlay should return.

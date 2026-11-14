@@ -18,6 +18,11 @@ def pixels(size, depth):
     return size / 240 * vertical_tangent * depth
 
 
+def plane_point(x, y, origin, normal):
+    ray = screen(x, y, 1.0)
+    return ray * (Vector(origin).dot(normal) / ray.dot(normal))
+
+
 def ball(radius, steps=24):
     return [(radius * math.sin(math.pi * n / steps), -radius * math.cos(math.pi * n / steps)) for n in range(steps + 1)]
 
@@ -49,6 +54,12 @@ def material(name, base, metallic=0.0, roughness=0.35, coat=0.0, coat_roughness=
 
 def plastic(name, base, roughness=0.3):
     return material(name, base, roughness=roughness, coat=0.1)
+
+
+def printed(name, base, emission=0.0):
+    value = material(name, base, roughness=0.75, emission=emission)
+    value.node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value = 0.15
+    return value
 
 
 def fillet(points, closed=False, segments=6):
@@ -234,6 +245,14 @@ class Interior:
             modifier.harden_normals = True
         return value
 
+    def decal(self, name, outline, origin, normal, u, lift, surface, parent=None, meter=None, thickness=0.0004):
+        normal = Vector(normal).normalized()
+        u = (Vector(u) - normal * Vector(u).dot(normal)).normalized()
+        v = normal.cross(u)
+        base = Vector(origin) + normal * lift
+        points = [plane_point(x, y, base + normal * thickness, normal) - base for x, y in outline]
+        return self.extrude(name, [(point.dot(u), point.dot(v)) for point in points], thickness, base, u, v, surface, parent, bevel=0, meter=meter)
+
     def solid(self, name, rings, surface, parent=None, bevel=0.0, sharp=30):
         count = len(rings[0])
         vertices = [Vector(point) for ring in rings for point in ring]
@@ -285,45 +304,83 @@ class Interior:
             modifier.harden_normals = True
         return value
 
-    def sphere_letter(self, name, rectangles, center, axis, up, radius, height, surface, parent=None, steps=6):
+    def embossed_letter(self, name, rectangles, center, axis, up, radius, height, bevel, surface, parent=None, spacing=0.03):
         axis, right, up = basis(axis, up)
         center = Vector(center)
-        vertices = []
-        faces = []
-        size = steps + 1
-        layer = size * size
-        for left, bottom, right_edge, top in rectangles:
-            offset = len(vertices)
-            grid = [(left + (right_edge - left) * m / steps, bottom + (top - bottom) * n / steps) for n in range(size) for m in range(size)]
-            for level in [radius * 0.9, radius + height]:
-                for x, y in grid:
-                    direction = (axis * math.sqrt(max(0.0, 1 - (x * x + y * y) / (radius * radius))) + right * x / radius + up * y / radius).normalized()
-                    vertices.append(center + direction * level)
-            for n in range(steps):
-                for m in range(steps):
-                    a = offset + n * size + m
-                    faces.append((a, a + 1, a + size + 1, a + size))
-                    faces.append((a + layer, a + layer + size, a + layer + size + 1, a + layer + 1))
-            border = list(range(size)) + [m * size + steps for m in range(1, size)] + [steps * size + n for n in range(steps - 1, -1, -1)] + [m * size for m in range(steps - 1, 0, -1)]
-            for n in range(len(border)):
-                a = offset + border[n]
-                b = offset + border[(n + 1) % len(border)]
-                faces.append((a, b, b + layer, a + layer))
-        return self.mesh(name, vertices, faces, surface, parent, sharp=50)
 
-    def hand(self, name, action, grip_start, grip_end, outer, length, yellow, sleeve, side, arm, bar_radius, arm_radius):
+        def breaks(edges):
+            edges = sorted(set(edges))
+            result = [edges[0]]
+            for start, end in zip(edges, edges[1:]):
+                count = max(1, math.ceil((end - start) / spacing))
+                result.extend(start + (end - start) * m / count for m in range(1, count + 1))
+            return result
+
+        xs = breaks([value for rectangle in rectangles for value in (rectangle[0], rectangle[2])])
+        ys = breaks([value for rectangle in rectangles for value in (rectangle[1], rectangle[3])])
+
+        def inside(m, n):
+            if not (0 <= m < len(xs) - 1 and 0 <= n < len(ys) - 1):
+                return False
+            x = (xs[m] + xs[m + 1]) / 2
+            y = (ys[n] + ys[n + 1]) / 2
+            return any(left < x < right_edge and bottom < y < top for left, bottom, right_edge, top in rectangles)
+
+        def lift(x, y):
+            depth = max([min(x - left, right_edge - x, y - bottom, top - y) for left, bottom, right_edge, top in rectangles if left - 1e-6 <= x <= right_edge + 1e-6 and bottom - 1e-6 <= y <= top + 1e-6], default=0.0)
+            return height * (0.3 + 0.7 * math.sin(min(1.0, max(0.0, depth) / bevel) * math.pi / 2))
+
+        vertices = []
+        indices = {}
+
+        def vertex(m, n, top):
+            key = (m, n, top)
+            if key not in indices:
+                x = xs[m]
+                y = ys[n]
+                direction = (axis * math.sqrt(max(0.0, 1 - x * x - y * y)) + right * x + up * y).normalized()
+                indices[key] = len(vertices)
+                vertices.append(center + direction * radius * ((1 + lift(x, y)) if top else 0.96))
+            return indices[key]
+
+        faces = []
+        for m in range(len(xs) - 1):
+            for n in range(len(ys) - 1):
+                if not inside(m, n):
+                    continue
+                faces.append((vertex(m, n, True), vertex(m + 1, n, True), vertex(m + 1, n + 1, True), vertex(m, n + 1, True)))
+                for (am, an), (bm, bn), (dm, dn) in [((m, n), (m + 1, n), (0, -1)), ((m + 1, n + 1), (m, n + 1), (0, 1)), ((m, n + 1), (m, n), (-1, 0)), ((m + 1, n), (m + 1, n + 1), (1, 0))]:
+                    if not inside(m + dm, n + dn):
+                        faces.append((vertex(am, an, False), vertex(bm, bn, False), vertex(bm, bn, True), vertex(am, an, True)))
+        return self.mesh(name, vertices, faces, surface, parent, sharp=40, recalc=False)
+
+    def information(self, center, radius, white, letter, outline):
+        group = self.group('Information', self.root, 'info')
+        axis = (-Vector(center)).normalized()
+        self.lathe('Information white face', ball(radius, 32), center, axis, white, group, sides=64)
+        self.lathe('Information outline ring', [(radius * 0.99, -radius * 0.12), (radius * 1.055, -radius * 0.12, radius * 0.03), (radius * 1.055, radius * 0.03, radius * 0.03), (radius * 0.99, radius * 0.03)], center, axis, outline, group, closed=True)
+        rectangles = [(-0.2, -0.69, 0.25, 0.18), (-0.31, 0.04, -0.1, 0.18), (-0.31, -0.75, 0.36, -0.64)]
+        self.embossed_letter('Information letter', rectangles, center, axis, (0, 0, 1), radius, 0.09, 0.13, letter, group)
+        dot_radius = radius * 0.28
+        dot = (axis * math.sqrt(1 - 0.01 ** 2 - 0.58 ** 2) + basis(axis, (0, 0, 1))[1] * 0.01 + basis(axis, (0, 0, 1))[2] * 0.58).normalized()
+        dome = [(0.0, -radius * 0.08), (dot_radius, -radius * 0.08)] + [(dot_radius * math.cos(math.pi / 2 * m / 8), radius * 0.02 + dot_radius * 0.75 * math.sin(math.pi / 2 * m / 8)) for m in range(9)]
+        self.lathe('Information letter dot', dome, Vector(center) + dot * radius, dot, letter, group, sides=40, sharp=50)
+        return group
+
+    def hand(self, name, action, grip_start, grip_end, outer, yellow, sleeve, side, wrist, arm, bar_radius, arm_radius):
         group = self.group(name, self.root, action)
         grip_start = Vector(grip_start)
+        length = (Vector(grip_end) - grip_start).length
         axis = (Vector(grip_end) - grip_start).normalized()
         up = (Vector((0, 0, 1)) - axis * axis.z).normalized()
         forward = up.cross(axis).normalized() * side
         center = grip_start + axis * (length / 2)
-        inner = bar_radius * 1.22
+        inner = bar_radius * 1.03
+        wall = outer - inner
         steps = 72
-        opening = 70
-        middle = 150
-        edge = min(0.012, (outer - inner) * 0.35)
-        profile = fillet([(inner, -length / 2, edge * 0.6), (outer, -length / 2, edge), (outer, length / 2, edge), (inner, length / 2, edge * 0.6)], True, 5)
+        opening = 52
+        middle = 212
+        profile = fillet([(inner, -length / 2, wall * 0.3), (outer, -length / 2, wall * 0.55), (outer, length / 2, wall * 0.55), (inner, length / 2, wall * 0.3)], True, 6)
         vertices = []
         faces = []
         for n in range(steps + 1):
@@ -340,17 +397,19 @@ class Interior:
         faces.append(tuple(range(ring)))
         faces.append(tuple(reversed(range(steps * ring, (steps + 1) * ring))))
         hand = self.mesh(f'{name} curved hand', vertices, faces, yellow, group, sharp=50)
-        bevel = hand.modifiers.new('Rounded slot edges', 'BEVEL')
-        bevel.width = edge * 0.5
-        bevel.segments = 4
+        bevel = hand.modifiers.new('Rounded slot lips', 'BEVEL')
+        bevel.width = wall * 0.22
+        bevel.segments = 5
         bevel.limit_method = 'ANGLE'
         bevel.harden_normals = True
-        wrist_direction = (Vector(arm[0]) - center).normalized()
-        wrist_start = center + wrist_direction * (outer * 0.75)
-        wrist_length = (Vector(arm[0]) - wrist_start).length + arm_radius * 0.4
-        wrist_radius = outer * 0.48
-        self.lathe(f'{name} wrist', [(0.0, 0.0), (wrist_radius * 1.15, 0.0), (wrist_radius, wrist_length * 0.35, wrist_radius * 0.3), (wrist_radius, wrist_length), (0.0, wrist_length)], wrist_start, wrist_direction, yellow, group, sides=40)
-        self.sweep(f'{name} sleeve', bend(arm, 0.08, spacing=0.02), lambda t: arm_radius * (1 + 0.25 * t), sleeve, group, start_cap=arm_radius * 0.3, sides=48)
+        wrist = Vector(wrist).normalized()
+        peg_radius = outer * 0.52
+        peg_start = center + wrist * (outer * 0.7)
+        peg_length = outer * 0.75
+        self.lathe(f'{name} wrist peg', [(0.0, 0.0), (peg_radius * 1.25, 0.0), (peg_radius, outer * 0.32, peg_radius * 0.35), (peg_radius, peg_length + arm_radius * 0.5), (0.0, peg_length + arm_radius * 0.5)], peg_start, wrist, yellow, group, sides=48)
+        cuff = peg_start + wrist * (peg_length + arm_radius * 0.3)
+        path = bend([cuff, cuff + wrist * arm_radius * 1.3, *arm], arm_radius * 1.6, spacing=0.02)
+        self.sweep(f'{name} sleeve', path, lambda t: arm_radius * (1 + 0.3 * t), sleeve, group, start_cap=arm_radius * 0.45, sides=56)
         return group
 
     def camera(self):

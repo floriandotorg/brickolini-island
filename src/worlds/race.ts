@@ -476,6 +476,10 @@ export abstract class Race extends IsleBase {
     }
   }
 
+  public override get drivingVehicle(): boolean {
+    return true
+  }
+
   public override get canMouseLook(): boolean {
     return super.canMouseLook && this.raceState === 'racing' && this._playerJump == null
   }

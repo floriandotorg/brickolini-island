@@ -7,6 +7,7 @@ export class InputManager {
   public allowSpaceWhileDisabled = false
   public buttonDownActsAsSpace = false
   public mouseWasd = false
+  public vehicleMode = false
   private _mouseLook = { x: 0, y: 0 }
   public readonly keys = new Set<string>()
   private readonly _touchKeys = new Set<string>()
@@ -65,15 +66,21 @@ export class InputManager {
 
   public getNavigationFlags(): NavigationFlags {
     const held = (...codes: string[]) => !this.inputDisabled && codes.some(code => this.keys.has(code) || this._touchKeys.has(code))
-    return { up: held('ArrowUp', 'Numpad8') || (this.mouseWasd && held('KeyW')), down: held('ArrowDown', 'Numpad2') || (this.mouseWasd && held('KeyS')), left: held('ArrowLeft', 'Numpad4'), right: held('ArrowRight', 'Numpad6'), ctrl: held('ControlLeft', 'ControlRight') }
+    return {
+      up: held('ArrowUp', 'Numpad8') || (this.mouseWasd && held('KeyW')),
+      down: held('ArrowDown', 'Numpad2') || (this.mouseWasd && held('KeyS')),
+      left: held('ArrowLeft', 'Numpad4') || (this.mouseWasd && this.vehicleMode && held('KeyA')),
+      right: held('ArrowRight', 'Numpad6') || (this.mouseWasd && this.vehicleMode && held('KeyD')),
+      ctrl: held('ControlLeft', 'ControlRight'),
+    }
   }
 
   public get strafe(): number {
-    return this.mouseWasd && !this.inputDisabled ? Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA')) : 0
+    return this.mouseWasd && !this.vehicleMode && !this.inputDisabled ? Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA')) : 0
   }
 
   public mouseMove(x: number, y: number): void {
-    if (this.mouseWasd && !this.inputDisabled && Number.isFinite(x) && Number.isFinite(y)) {
+    if (this.mouseWasd && !this.vehicleMode && !this.inputDisabled && Number.isFinite(x) && Number.isFinite(y)) {
       this._mouseLook.x += x
       this._mouseLook.y += y
     }

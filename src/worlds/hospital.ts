@@ -95,23 +95,24 @@ export class Hospital extends World {
     if (target == null) {
       throw new Error('Hospital quest target actor_ha missing')
     }
-    this.addClickListener(target, async () => {
+    this.addClickListener(target, () => {
       if (this.interactionMode !== 1 || this._leaving) {
-        return false
+        return null
       }
-      this.interactionMode = 3
-      const generation = this._generation
-      this.stopAnimationsInRange('hospital', 500, 515)
-      if (!this._short) {
-        const variant = hospitalVisit(this._visit).acceptance
-        await this.playAnimation(acceptanceLines[engine.currentSaveGame.player][variant])
+      return async () => {
+        this.interactionMode = 3
+        const generation = this._generation
+        this.stopAnimationsInRange('hospital', 500, 515)
+        if (!this._short) {
+          const variant = hospitalVisit(this._visit).acceptance
+          await this.playAnimation(acceptanceLines[engine.currentSaveGame.player][variant])
+        }
+        if (generation === this._generation && !this._leaving) {
+          this._leaving = true
+          act1State.value = 'transitionToAmbulance'
+          void switchWorld({ spawn: 'hospitalExited' })
+        }
       }
-      if (generation === this._generation && !this._leaving) {
-        this._leaving = true
-        act1State.value = 'transitionToAmbulance'
-        void switchWorld({ spawn: 'hospitalExited' })
-      }
-      return true
     })
     this._building.onButtonClicked = (name, event) => {
       if (event.state !== 1 || (name !== 'Door_Ctl' && name !== 'Info_Ctl')) {

@@ -8,6 +8,7 @@ import { engine } from '../../engine'
 import { jukeBoxState } from '../../jukebox-state'
 import { switchWorld } from '../../switch-world'
 import { Entity } from '../entity'
+import type { ClickAction } from '../world'
 
 const BAND_ANIMATIONS: readonly RunAnimationAction[] = [npz001bd_RunAnim, npz006bd_RunAnim, npz003bd_RunAnim, npz002bd_RunAnim, npz007bd_RunAnim, npz004bd_RunAnim]
 const MUSIC_ACTIONS: readonly AudioAction[] = [JBMusic1, JBMusic2, JBMusic3, JBMusic4, JBMusic5, JBMusic6]
@@ -23,12 +24,11 @@ export class JukeBoxEntity extends Entity {
     super(roi)
   }
 
-  public override async onClick(): Promise<boolean> {
-    if (this._isle.currentVehicle != null) {
-      this._isle.currentVehicle.exit()
+  public override clickAction(): ClickAction {
+    return () => {
+      this._isle.currentVehicle?.exit()
+      void switchWorld('jukeboxw')
     }
-    void switchWorld('jukeboxw')
-    return true
   }
 
   public startAction(): void {

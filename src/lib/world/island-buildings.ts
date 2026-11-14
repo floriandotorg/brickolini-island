@@ -3,7 +3,8 @@ import { advanceClickState, clickAnimationId } from '../customization-rules'
 import { engine } from '../engine'
 import type { BuildingState } from '../save-game'
 import { getSettings } from '../settings'
-import { playCustomizationFeedback } from './customization'
+import { canCustomize, playCustomizationFeedback } from './customization'
+import type { ClickAction } from './world'
 
 export const ISLAND_BUILDINGS = [
   { name: 'infocen', flags: 0, y: 8.99999, boundary: 'edg02_74', shot: [-84.79617, 9, -10.2189], downshift: 5 },
@@ -61,21 +62,17 @@ export class IslandBuildings {
       for (const name of names) {
         const roi = this._world.findRoi(name)
         if (roi != null) {
-          this._world.addClickListener(roi, () => this._click(n))
+          this._world.addClickListener(roi, () => this._clickAction(n))
         }
       }
     }
   }
 
-  private _click = async (index: number): Promise<boolean> => {
+  private _clickAction = (index: number): ClickAction | null => (canCustomize(this._world) ? () => this._click(index) : null)
+
+  private _click = async (index: number): Promise<void> => {
     const save = engine.currentSaveGame
-    if (this._world.ignoreEntityClick || save.playerUnsafe == null) {
-      return false
-    }
     const player = save.player
-    if (player === 'pepper' && save.act !== 1) {
-      return true
-    }
     const state = save.buildings ?? defaultBuildingState()
     const info = ISLAND_BUILDINGS[index]
     const entry = state.entries[index]
@@ -97,6 +94,5 @@ export class IslandBuildings {
         this._animating.delete(index)
       }
     }
-    return true
   }
 }

@@ -9,7 +9,7 @@ import { engine, type Interval, type NormalizedMouseEvent } from '../lib/engine'
 import { switchWorld } from '../lib/switch-world'
 import { gasStationVisit } from '../lib/tow-rules.ts'
 import { Building } from '../lib/world/building'
-import { World, type WorldSpawn } from '../lib/world/world'
+import { type ClickAction, World, type WorldSpawn } from '../lib/world/world'
 
 export class Garage extends World {
   private readonly _building = new Building()
@@ -52,10 +52,7 @@ export class Garage extends World {
     }
     for (const roi of this.worldGroup.children) {
       if (roi.name.toLowerCase().replace(/^\*/, '').startsWith('capdb')) {
-        this.addClickListener(this.getRoi(roi.name), async () => {
-          this.accept()
-          return true
-        })
+        this.addClickListener(this.getRoi(roi.name), () => this.acceptAction())
       }
     }
   }
@@ -130,10 +127,9 @@ export class Garage extends World {
     })()
   }
 
+  private acceptAction = (): ClickAction | null => (this._queuedAccept || (this._phase !== 'explanation' && this._phase !== 'waiting') ? null : this.accept)
+
   private accept = (): void => {
-    if (this._queuedAccept || (this._phase !== 'explanation' && this._phase !== 'waiting')) {
-      return
-    }
     this._queuedAccept = true
     if (this._phase === 'waiting') {
       void this.finishAcceptance(this._generation)

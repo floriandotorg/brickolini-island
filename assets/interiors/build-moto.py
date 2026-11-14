@@ -4,7 +4,7 @@ from pathlib import Path
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from interior_kit import Interior, ball, bend, material, pixels, plastic, screen
+from interior_kit import Interior, bend, material, pixels, plastic, printed, screen
 
 interior = Interior('Motorcycle interior', 'moto')
 root = interior.root
@@ -13,20 +13,23 @@ riser = plastic('Motorcycle riser grey', '#a8a8a8', roughness=0.35)
 console = plastic('Motorcycle console white', '#f2f2f2', roughness=0.3)
 recess = plastic('Motorcycle console recess', '#9aa2aa', roughness=0.4)
 cap = plastic('Steering cap white', '#f6f6f6', roughness=0.22)
-pod = plastic('Gauge grey', '#8a8a8a', roughness=0.3)
+pod = material('Gauge grey', '#626262', roughness=0.55)
 yellow = plastic('Rider yellow hands', '#f5c800', roughness=0.34)
 sleeve = plastic('Rider white arms', '#ececec', roughness=0.38)
 white = plastic('Information white ball', '#f6f6f6', roughness=0.18)
 letter = plastic('Information red letter', '#e00010', roughness=0.22)
-outline = material('Information outline', '#303030', roughness=0.5)
-slot = material('Gauge black', '#050505', roughness=0.5)
-fuel_fill = material('Fuel gauge yellow', '#ffce00', roughness=0.4, emission=0.4)
-speed_fill = material('Speed gauge red', '#bd0000', roughness=0.4, emission=0.4)
-pump = plastic('Fuel pump blue', '#9cb0e6', roughness=0.3)
-pump_outline = plastic('Fuel pump outline', '#3c4c9c', roughness=0.35)
-pump_window = plastic('Fuel pump window', '#e8eeff', roughness=0.2)
-puff = plastic('Speed puff white', '#f4f4f4', roughness=0.3)
-car = plastic('Speed car red', '#d00000', roughness=0.3)
+outline = material('Information outline', '#141414', roughness=0.5)
+slot = printed('Gauge black', '#050505')
+fuel_fill = printed('Fuel gauge yellow', '#ffc400', emission=0.2)
+speed_fill = printed('Speed gauge red', '#a00000', emission=0.2)
+pump = printed('Fuel pump blue', '#7088bc')
+pump_outline = printed('Fuel pump outline', '#3a4462')
+pump_window = printed('Fuel pump window', '#b4b4b4')
+sticker_outline = printed('Sticker outline', '#222222')
+puff = printed('Speed puff white', '#f4f4f4')
+puff_shade = printed('Speed puff shade', '#585858')
+car = printed('Speed car red', '#c80000')
+car_top = printed('Speed car dark red', '#560008')
 
 bar_radius = pixels(20, 1.45)
 center_depth = 1.38
@@ -65,64 +68,57 @@ normal = Vector((0, -math.sin(math.radians(16.6)), math.cos(math.radians(16.6)))
 across = Vector((1, 0, 0))
 along = normal.cross(across).normalized()
 
-info = interior.group('Information', root, 'info')
-ball_depth = 1.0
-ball_radius = pixels(27, ball_depth)
-ball_center = screen(319.5, 431, ball_depth)
-ball_axis = (-ball_center).normalized()
-interior.lathe('Information white face', ball(ball_radius, 32), ball_center, ball_axis, white, info, sides=64)
-interior.lathe('Information outline ring', [(ball_radius * 0.99, -0.004), (ball_radius * 1.04, -0.004, 0.002), (ball_radius * 1.04, 0.002, 0.002), (ball_radius * 0.99, 0.002)], ball_center, ball_axis, outline, info, closed=True)
-units = [(-0.13, -0.47, 0.23, 0.1), (-0.36, -0.09, -0.13, 0.1), (-0.3, -0.68, 0.39, -0.47)]
-interior.sphere_letter('Information letter stem', [tuple(value * ball_radius for value in rectangle) for rectangle in units], ball_center, ball_axis, (0, 0, 1), ball_radius, ball_radius * 0.06, letter, info)
-dot = (ball_axis * math.sqrt(1 - 0.376 ** 2) + Vector((0, 0, 1)) * 0.376).normalized()
-interior.lathe('Information letter dot', ball(ball_radius * 0.2, 12), ball_center + dot * ball_radius * 0.98, dot, letter, info, sides=32)
+interior.information(screen(318.75, 433, 1.0), pixels(25.75, 1.0), white, letter, outline)
 
 pod_depth = 0.932
 pod_radius = pixels(30.5, pod_depth)
 pod_height = 0.018
-unit = 0.6218 * pod_depth / 320
-
-
-def on_pod(center, u, v, lift):
-    return center + across * (u * unit) + along * (v * unit / 0.62) + normal * (pod_height + lift)
-
-
+pods = {}
 for label, x in [('Fuel', -0.1413), ('Speed', 0.1376)]:
     base = Vector((x, pod_depth, face_height(pod_depth)))
-    interior.lathe(f'{label} gauge pod', [(0.0, -0.03), (pod_radius, -0.03), (pod_radius, pod_height, 0.004), (0.0, pod_height)], base, normal, pod, sides=72)
-    if label == 'Fuel':
-        fuel_center = base
-    else:
-        speed_center = base
+    interior.lathe(f'{label} gauge pod', [(0.0, -0.03), (pod_radius, -0.03), (pod_radius, pod_height - 0.004, 0.003), (pod_radius - 0.004, pod_height, 0.004), (0.0, pod_height)], base, normal, pod, sides=72)
+    pods[label] = base + normal * pod_height
 
-interior.extrude('Fuel gauge slot', [(-14 * unit / 0.62, -4 * unit, 0.0015), (14 * unit / 0.62, -4 * unit, 0.0015), (14 * unit / 0.62, 4 * unit, 0.0015), (-14 * unit / 0.62, 4 * unit, 0.0015)], 0.0015, on_pod(fuel_center, 17, -2.5, 0), (along * 1 + across * 0.1).normalized(), across * -1, slot, bevel=0)
-interior.extrude('Fuel gauge fill', [(-14 * unit / 0.62, -4 * unit, 0.0015), (14 * unit / 0.62, -4 * unit, 0.0015), (14 * unit / 0.62, 4 * unit, 0.0015), (-14 * unit / 0.62, 4 * unit, 0.0015)], 0.003, on_pod(fuel_center, 17, -2.5, 0), (along * 1 + across * 0.1).normalized(), across * -1, fuel_fill, bevel=0, meter='fuel')
 
-pump_origin = on_pod(fuel_center, -10.5, -2.5, 0)
-pump_v = unit / 0.62
-interior.extrude('Fuel pump outline', [(-11 * unit, -15 * pump_v, 0.002), (12 * unit, -15 * pump_v, 0.002), (12 * unit, 15 * pump_v, 0.003), (-11 * unit, 15 * pump_v, 0.003)], 0.0015, pump_origin, across, along, pump_outline, bevel=0)
-interior.extrude('Fuel pump body', [(-9.5 * unit, -13.5 * pump_v, 0.002), (10.5 * unit, -13.5 * pump_v, 0.002), (10.5 * unit, 13.5 * pump_v, 0.003), (-9.5 * unit, 13.5 * pump_v, 0.003)], 0.0025, pump_origin, across, along, pump, bevel=0)
-interior.extrude('Fuel pump window', [(-6 * unit, 6 * pump_v, 0.001), (7 * unit, 6 * pump_v, 0.001), (7 * unit, 10 * pump_v, 0.001), (-6 * unit, 10 * pump_v, 0.001)], 0.0035, pump_origin, across, along, pump_window, bevel=0)
-for n, offset in enumerate([-4, 0, 4]):
-    interior.extrude(f'Fuel pump stripe {n}', [(offset * unit - 0.8 * unit, -10 * pump_v, 0.0), (offset * unit + 0.8 * unit, -10 * pump_v, 0.0), (offset * unit + 0.8 * unit, 3 * pump_v, 0.0), (offset * unit - 0.8 * unit, 3 * pump_v, 0.0)], 0.0035, pump_origin, across, along, pump_outline, bevel=0)
-hose = [pump_origin + across * (-9 * unit) + along * (10 * pump_v), pump_origin + across * (-15 * unit) + along * (6 * pump_v), pump_origin + across * (-15 * unit) + along * (-4 * pump_v), pump_origin + across * (-12 * unit) + along * (-8 * pump_v)]
-interior.sweep('Fuel pump hose', bend([point + normal * 0.002 for point in hose], 0.006, spacing=0.003), 1.6 * unit, pump_outline, sides=10)
+def sticker(name, layers, label, u=across, meter=None):
+    for n, (outline, surface) in enumerate(layers):
+        interior.decal(f'{name} {n}' if len(layers) > 1 else name, outline, pods[label], normal, u, 0.0004 * n, surface, meter=meter)
 
-arrow = [(-26 * unit, -2.2 * pump_v, 0.0005), (16 * unit, -2.2 * pump_v, 0.0), (16 * unit, -5 * pump_v, 0.0005), (26 * unit, 0.0, 0.0005), (16 * unit, 5 * pump_v, 0.0005), (16 * unit, 2.2 * pump_v, 0.0), (-26 * unit, 2.2 * pump_v, 0.0005)]
-arrow_origin = on_pod(speed_center, 2, -9.5, 0)
-interior.extrude('Speed gauge slot', arrow, 0.0015, arrow_origin, across, along, slot, bevel=0)
-interior.extrude('Speed gauge fill', arrow, 0.003, arrow_origin, across, along, speed_fill, bevel=0, meter='speed')
-car_origin = on_pod(speed_center, 6, 6, 0)
-interior.extrude('Speed car', [(-8 * unit, -5 * pump_v, 0.001), (14 * unit, -6 * pump_v, 0.001), (16 * unit, 2 * pump_v, 0.001), (6 * unit, 3 * pump_v, 0.001), (2 * unit, 7 * pump_v, 0.001), (-6 * unit, 6 * pump_v, 0.001)], 0.0035, car_origin, across, along, car)
-for n, (u, v, length, width) in enumerate([(-12, 7, 20, 6), (-17, 3, 16, 5), (-5, 10, 12, 5)]):
-    start = on_pod(speed_center, u - length / 2, v, 0.001)
-    interior.sweep(f'Speed puff {n}', [start, start + across * (length * unit)], lambda t, w=width: w * unit * math.sin(math.pi * (0.15 + 0.7 * t)), puff, sides=16)
 
-hand_outer = pixels(36, 1.24)
+fuel_outline = [(258, 433), (264, 433), (265, 434), (265, 437), (264, 438.5), (263, 455), (262, 459), (254, 459), (254.5, 452), (256, 437.5), (257, 434)]
+sticker('Fuel gauge slot', [(fuel_outline, slot)], 'Fuel')
+interior.decal('Fuel gauge fill', fuel_outline, pods['Fuel'], normal, along, 0.0004, fuel_fill, meter='fuel')
+sticker('Fuel pump', [
+    ([(229, 432), (251, 432), (252.5, 433.5), (252, 436), (250.5, 438.5), (249.5, 441), (247, 441.5), (246.5, 455), (249, 456), (249.5, 461), (222.5, 461), (222.5, 456), (227.5, 455), (227.5, 452.5), (224, 451), (222.5, 449), (222.5, 441), (224, 438.5), (226, 435.5), (227.5, 433)], pump_outline),
+    ([(229, 433), (251, 433), (251.5, 434), (251, 436.5), (249.5, 438.5), (248.5, 440), (230, 440), (229, 438)], pump),
+    ([(230.5, 441), (245.5, 441), (245, 454.5), (229.5, 454.5)], pump),
+    ([(226, 456), (246, 456), (248, 457), (248, 460), (223.5, 460), (223.5, 457)], pump),
+    ([(225, 437.5), (227, 436.5), (228, 438), (228, 449.5), (226.5, 451), (224.5, 449.5), (223.5, 442), (224, 439.5)], pump),
+    ([(235, 435), (243, 435), (243, 438), (235, 438)], pump_outline),
+    ([(237, 435.8), (242, 435.8), (242, 437), (237, 437)], pump_window),
+    ([(236.8, 443.5), (238.6, 443.5), (238.6, 452.5), (236.8, 452.5)], pump_outline),
+], 'Fuel')
+
+arrow_outline = [(375, 451), (411, 451), (411, 450), (412, 449), (415, 449), (417, 450), (419, 451), (421, 452), (423, 453), (424.5, 454.5), (423, 456), (419, 457), (414, 458), (410, 459.5), (407, 459.5), (408, 457), (408, 456), (373, 456), (373, 454), (374, 452)]
+arrow_ray = screen(398, 454, 1.0)
+arrow_cut = arrow_ray.cross(Vector((0, 0, 1))).cross(normal).normalized()
+speed_axis = (across - arrow_cut * across.dot(arrow_cut)).normalized()
+sticker('Speed gauge slot', [(arrow_outline, slot)], 'Speed')
+interior.decal('Speed gauge fill', arrow_outline, pods['Speed'], normal, speed_axis, 0.0004, speed_fill, meter='speed')
+sticker('Speed puff', [
+    ([(371.5, 438), (374, 435.5), (377, 433.5), (384, 432.5), (386, 431), (389, 430.3), (394, 430.3), (398, 431.5), (401.5, 434), (404, 437), (399, 442), (398, 444), (381, 444), (377, 443), (373, 442.5), (371.5, 440.5)], sticker_outline),
+    ([(373, 438.3), (377, 434.8), (385, 434), (387, 432.2), (390, 431.4), (394, 431.4), (397.5, 432.6), (400.5, 435), (402, 437), (397.5, 441.5), (397, 443), (381, 443), (374, 441.8), (372.8, 440)], puff_shade),
+    ([(372.8, 439), (375.5, 436.8), (378.5, 435.5), (382, 434.6), (386, 435), (390, 436.3), (394, 437.6), (396.5, 439), (398, 441), (397, 442.2), (388, 442.4), (384, 441.6), (380, 441.2), (376, 440.6), (373, 440.3)], puff),
+], 'Speed')
+sticker('Speed car', [
+    ([(396.5, 437), (416, 437), (415.5, 440), (414, 443), (411.5, 445.5), (408.5, 448.5), (407.5, 449), (387, 449), (387, 446), (388.5, 443), (395.5, 442.5), (396, 439.5)], sticker_outline),
+    ([(397.5, 437.8), (415, 437.8), (414.5, 440), (413, 442.8), (399.5, 443), (398.5, 440)], car_top),
+    ([(389, 444), (393, 443.2), (400, 443.4), (407, 442.8), (412, 443.2), (410, 445.8), (407, 447.2), (389, 447.2)], car),
+], 'Speed')
+
+hand_outer = bar_radius * 1.7
+arm_radius = 0.12
 for side, name, center, reach in [(-1, 'LeftHand', center_left, reach_left), (1, 'RightHand', center_right, reach_right)]:
-    grip_start = center + reach * 1.18
-    grip_end = center + reach * 1.66
-    cuff = screen(320 + side * 318, 334, 1.2)
-    interior.hand(name, 'exit', grip_start, grip_end, hand_outer, (grip_end - grip_start).length, yellow, sleeve, side, [cuff, cuff + Vector((side * 0.04, -0.08, -0.1)), Vector((side * 1.0, 0.9, -0.85)), Vector((side * 1.02, 0.5, -1.15))], bar_radius, 0.08)
+    interior.hand(name, 'exit', center + reach * 1.18, center + reach * 1.66, hand_outer, yellow, sleeve, side, (side * 0.68, 0.25, -0.69), [Vector((side * 1.05, 0.9, -0.7)), Vector((side * 1.1, 0.5, -1.05))], bar_radius, arm_radius)
 
 interior.finish()

@@ -3,6 +3,11 @@ import { Water } from 'three/addons/objects/Water.js'
 import { createOpenSeaTexture } from './shoreline.ts'
 
 const openSea = createOpenSeaTexture()
+const HORIZON_EXTENT = 1e6
+const horizonVertexDeclaration = '#undef varying\n#define varying centroid out\nvarying vec2 horizonClipDepth;\n'
+const horizonFragmentDeclaration = '#undef varying\n#define varying centroid in\nvarying vec2 horizonClipDepth;\n'
+const horizonVertex = 'horizonClipDepth = gl_Position.zw;\ngl_Position.z = min(gl_Position.z, gl_Position.w);'
+const horizonFragment = `gl_FragDepth = min(0.5 + 0.5 * horizonClipDepth.x / horizonClipDepth.y, ${1 - 2 ** -22});`
 
 const fragmentShader = `
   uniform float alpha;
@@ -35,6 +40,7 @@ const fragmentShader = `
 
   void main() {
     #include <logdepthbuf_fragment>
+    ${horizonFragment}
     vec3 worldToEye = eye - worldPosition.xyz;
     float distance = length(worldToEye);
     vec3 eyeDirection = worldToEye / distance;
@@ -45,8 +51,9 @@ const fragmentShader = `
     vec3 paint = texture2D(islandWaterMap, position * 0.055 + vec2(-time * 0.017, time * 0.011) + warp).rgb;
     float detail = dot(paint, vec3(0.3, 0.4, 0.3));
 
-    float floorDepth = islandLinearDepth(texture2D(islandSceneDepth, gl_FragCoord.xy / islandViewport).r);
-    float surfaceDepth = islandLinearDepth(gl_FragCoord.z);
+    float floorSample = texture2D(islandSceneDepth, gl_FragCoord.xy / islandViewport).r;
+    float floorDepth = floorSample < 1.0 ? islandLinearDepth(floorSample) : 1e9;
+    float surfaceDepth = horizonClipDepth.y;
     float depth = max(floorDepth - surfaceDepth, 0.0) * distance / surfaceDepth * abs(eyeDirection.y);
     float shore = texture2D(islandShore, vec2((position.x - islandShoreBounds.x) / islandShoreBounds.z, (islandShoreBounds.y - position.y) / islandShoreBounds.w)).r;
 
@@ -90,7 +97,108 @@ const fragmentShader = `
   }
 `
 
-export const createIslandWater = (geometry: THREE.BufferGeometry, map: THREE.Texture): Water => {
+const replaceOnce = (source: string, search: string, replacement: string): string => {
+  if (!source.includes(search)) {
+    throw new Error(`Unsupported ocean shader: ${search}`)
+  }
+  return source.replace(search, replacement)
+}
+
+const createHorizonGeometry = (geometry: THREE.BufferGeometry): THREE.BufferGeometry => {
+  const positions = geometry.getAttribute('position')
+  const normals = geometry.getAttribute('normal')
+  const uvs = geometry.getAttribute('uv')
+  const indices = geometry.getIndex()
+  if (indices == null || indices.count < 3 || !(uvs instanceof THREE.BufferAttribute)) {
+    throw new Error('Ocean geometry needs indexed, textured triangles')
+  }
+  const vertex = (n: number) => new THREE.Vector3().fromBufferAttribute(positions, indices.getX(n))
+  const texel = (n: number) => new THREE.Vector2().fromBufferAttribute(uvs, indices.getX(n))
+  const origin = vertex(0)
+  const originUv = texel(0)
+  const [edgeB, edgeC] = [vertex(1).sub(origin), vertex(2).sub(origin)]
+  const [uvEdgeB, uvEdgeC] = [texel(1).sub(originUv), texel(2).sub(originUv)]
+  const determinant = edgeB.x * edgeC.z - edgeC.x * edgeB.z
+  const gradientX = uvEdgeB.clone().multiplyScalar(edgeC.z).addScaledVector(uvEdgeC, -edgeB.z).divideScalar(determinant)
+  const gradientZ = uvEdgeC.clone().multiplyScalar(edgeB.x).addScaledVector(uvEdgeB, -edgeC.x).divideScalar(determinant)
+  geometry.computeBoundingBox()
+  const bounds = geometry.boundingBox
+  if (bounds == null) {
+    throw new Error('Ocean geometry has no bounds')
+  }
+  const inner = [new THREE.Vector2(bounds.min.x, bounds.min.z), new THREE.Vector2(bounds.max.x, bounds.min.z), new THREE.Vector2(bounds.max.x, bounds.max.z), new THREE.Vector2(bounds.min.x, bounds.max.z)]
+  const outer = inner.map(point => new THREE.Vector2(Math.sign(point.x - (bounds.min.x + bounds.max.x) / 2), Math.sign(point.y - (bounds.min.z + bounds.max.z) / 2)).multiplyScalar(HORIZON_EXTENT).add(point))
+  const points = [...inner, ...outer]
+  const up = normals.getY(0) >= 0
+  const index: number[] = []
+  for (let n = 0; n < 4; ++n) {
+    const next = (n + 1) % 4
+    for (const [first, second, third] of [
+      [n, next, next + 4],
+      [n, next + 4, n + 4],
+    ]) {
+      const cross = (points[second].y - points[first].y) * (points[third].x - points[first].x) - (points[second].x - points[first].x) * (points[third].y - points[first].y)
+      index.push(...(cross > 0 === up ? [first, second, third] : [first, third, second]))
+    }
+  }
+  const horizon = new THREE.BufferGeometry()
+  horizon.setIndex(index)
+  horizon.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      points.flatMap(point => [point.x, origin.y, point.y]),
+      3,
+    ),
+  )
+  horizon.setAttribute(
+    'normal',
+    new THREE.Float32BufferAttribute(
+      points.flatMap(() => [normals.getX(0), normals.getY(0), normals.getZ(0)]),
+      3,
+    ),
+  )
+  const mapped = points.flatMap(point =>
+    originUv
+      .clone()
+      .addScaledVector(gradientX, point.x - origin.x)
+      .addScaledVector(gradientZ, point.y - origin.z)
+      .toArray(),
+  )
+  for (const name of ['uv', 'uv2']) {
+    if (geometry.hasAttribute(name)) {
+      horizon.setAttribute(name, new THREE.Float32BufferAttribute(mapped, 2))
+    }
+  }
+  return horizon
+}
+
+const extendToHorizon = (material: THREE.Material): void => {
+  if (material instanceof THREE.MeshLambertMaterial || material instanceof THREE.MeshStandardMaterial) {
+    material.flatShading = false
+  }
+  const previous = material.onBeforeCompile
+  const key = material.customProgramCacheKey()
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer)
+    shader.vertexShader = horizonVertexDeclaration + replaceOnce(shader.vertexShader, '#include <project_vertex>', `#include <project_vertex>\n${horizonVertex}`)
+    shader.fragmentShader = horizonFragmentDeclaration + replaceOnce(shader.fragmentShader, '#include <logdepthbuf_fragment>', `#include <logdepthbuf_fragment>\n${horizonFragment}`)
+  }
+  material.customProgramCacheKey = () => `${key}:ocean-horizon`
+  material.needsUpdate = true
+}
+
+export const isOceanMaterial = (material: THREE.Material): boolean => material.name.toLowerCase() === 'ocean flat'
+
+export const addOceanHorizon = (ocean: THREE.Mesh<THREE.BufferGeometry, THREE.Material>): void => {
+  extendToHorizon(ocean.material)
+  const horizon = new THREE.Mesh(createHorizonGeometry(ocean.geometry), ocean.material)
+  horizon.name = `${ocean.name}-horizon`
+  horizon.raycast = () => {}
+  horizon.receiveShadow = ocean.receiveShadow
+  ocean.add(horizon)
+}
+
+const createWater = (geometry: THREE.BufferGeometry, map: THREE.Texture): Water => {
   const normals = geometry.getAttribute('normal')
   const normal = new THREE.Vector3(normals.getX(0), normals.getY(0), normals.getZ(0)).normalize()
   const rotation = new THREE.Quaternion().setFromUnitVectors(normal, new THREE.Vector3(0, 0, 1))
@@ -112,9 +220,19 @@ export const createIslandWater = (geometry: THREE.BufferGeometry, map: THREE.Tex
     islandShoreBounds: { value: new THREE.Vector4(0, 0, 1, 1) },
     islandSkyColor: { value: new THREE.Color(0xa8cddd) },
   })
-  water.material.fragmentShader = fragmentShader
+  water.material.vertexShader = horizonVertexDeclaration + replaceOnce(water.material.vertexShader, 'gl_Position = projectionMatrix * mvPosition;', `gl_Position = projectionMatrix * mvPosition;\n${horizonVertex}`)
+  water.material.fragmentShader = horizonFragmentDeclaration + fragmentShader
   water.onBeforeRender = (_renderer, _scene, camera) => {
     water.material.uniforms.eye.value.setFromMatrixPosition(camera.matrixWorld)
   }
+  return water
+}
+
+export const createIslandWater = (geometry: THREE.BufferGeometry, map: THREE.Texture): Water => {
+  const water = createWater(geometry, map)
+  const horizon = createWater(createHorizonGeometry(geometry), map)
+  horizon.quaternion.identity()
+  horizon.raycast = () => {}
+  water.add(horizon)
   return water
 }

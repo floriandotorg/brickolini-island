@@ -18,6 +18,10 @@ vec3 viewPosition(vec2 sampleUv, float depth) {
   return vec3(plane, -1.0) * reciprocalW;
 }
 
+vec2 texelCenter(vec2 sampleUv) {
+  return (floor(sampleUv / depthTexel) + 0.5) * depthTexel;
+}
+
 vec3 surfaceNormal(vec2 sampleUv, vec3 center) {
   vec3 left = viewPosition(sampleUv - vec2(depthTexel.x, 0.0), texture(tDepth, sampleUv - vec2(depthTexel.x, 0.0)).r);
   vec3 right = viewPosition(sampleUv + vec2(depthTexel.x, 0.0), texture(tDepth, sampleUv + vec2(depthTexel.x, 0.0)).r);
@@ -56,7 +60,7 @@ float ambientVisibility(vec2 uv, vec3 position, vec3 normal, float sliceJitter, 
       float direction = side == 0 ? -1.0 : 1.0;
       for (int step = 1; step <= 6; ++step) {
         float fraction = (float(step) - stepJitter) / 6.0;
-        vec2 sampleUv = uv + axis * aspect * direction * projectedRadius * fraction * fraction;
+        vec2 sampleUv = texelCenter(uv + axis * aspect * direction * projectedRadius * fraction * fraction);
         if (any(lessThan(sampleUv, vec2(0.0))) || any(greaterThan(sampleUv, vec2(1.0)))) {
           continue;
         }
@@ -85,7 +89,7 @@ float sunContactVisibility(vec3 position, vec3 normal, float stepJitter) {
     float distance = (float(n) - stepJitter) * 0.0675;
     vec3 samplePosition = position + normal * 0.025 + uContactDirection * distance;
     vec4 clip = uProjection * vec4(samplePosition, 1.0);
-    vec2 sampleUv = clip.xy / clip.w * 0.5 + 0.5;
+    vec2 sampleUv = texelCenter(clip.xy / clip.w * 0.5 + 0.5);
     if (clip.w <= 0.0 || any(lessThan(sampleUv, vec2(0.0))) || any(greaterThan(sampleUv, vec2(1.0)))) {
       break;
     }
@@ -100,8 +104,10 @@ float sunContactVisibility(vec3 position, vec3 normal, float stepJitter) {
 }
 
 void main() {
-  depthTexel = 1.0 / vec2(textureSize(tDepth, 0));
-  vec2 uv = gl_FragCoord.xy / uSize;
+  ivec2 depthSize = textureSize(tDepth, 0);
+  depthTexel = 1.0 / vec2(depthSize);
+  ivec2 depthPixel = min(ivec2(gl_FragCoord.xy) * depthSize / ivec2(uSize), depthSize - 1);
+  vec2 uv = (vec2(depthPixel) + 0.5) * depthTexel;
   float depth = texture(tDepth, uv).r;
   if (depth >= 0.999999) {
     outColor = vec4(1.0, 1.0, 60000.0, 1.0);
@@ -112,7 +118,10 @@ void main() {
   ivec2 pixel = ivec2(gl_FragCoord.xy);
   float sliceJitter = bayer(pixel);
   float stepJitter = bayer(pixel.yx + ivec2(1, 2));
-  float ambient = uAmbientOcclusion ? ambientVisibility(uv, position, normal, sliceJitter, stepJitter) : 1.0;
-  float contact = uContactShadows ? sunContactVisibility(position, normal, stepJitter) : 1.0;
+  float far = uProjection[3][2] / (uProjection[2][2] + 1.0);
+  float ambientFade = smoothstep(0.5, 1.0, -position.z / min(200.0, far * 0.8));
+  float contactFade = smoothstep(0.5, 1.0, -position.z / min(120.0, far * 0.8));
+  float ambient = uAmbientOcclusion && ambientFade < 1.0 ? mix(ambientVisibility(uv, position, normal, sliceJitter, stepJitter), 1.0, ambientFade) : 1.0;
+  float contact = uContactShadows && contactFade < 1.0 ? mix(sunContactVisibility(position, normal, stepJitter), 1.0, contactFade) : 1.0;
   outColor = vec4(ambient, contact, -position.z, 1.0);
 }

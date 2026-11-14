@@ -1,6 +1,7 @@
 import type { IsleBase } from '../../../worlds/isle-base'
 import type { Roi3D } from '../../assets/model'
 import { Entity } from '../entity'
+import type { ClickAction } from '../world'
 
 export class JailEntity extends Entity {
   constructor(
@@ -10,12 +11,13 @@ export class JailEntity extends Entity {
     super(roi)
   }
 
-  public override async onClick(): Promise<boolean> {
+  public override clickAction(): ClickAction | null {
     if (!this._world.canExit) {
-      return false
+      return null
     }
-    this._world.toggleManagedAnimations(false)
-    await this._world.ambient.cameraTrigger(18)
-    return true
+    return async () => {
+      this._world.toggleManagedAnimations(false)
+      await this._world.ambient.cameraTrigger(18)
+    }
   }
 }

@@ -47,6 +47,7 @@ import type { SpawnLocation } from '../../assets/spawn-location'
 import { engine, type Sentinel } from '../../engine'
 import type { PlayerCharacter } from '../../save-game'
 import { type ScoreColor, ScoreColors } from '../../score.ts'
+import type { ClickAction } from '../world'
 import { FuelVehicle } from './fuel-vehicle'
 
 const beachApproachAnimations: Record<PlayerCharacter, RunAnimationAction> = {
@@ -116,7 +117,7 @@ export class Ambulance extends FuelVehicle {
     this.roi.visible = false
     const psGate = this.act1.findRoi('ps-gate')
     if (psGate != null) {
-      this.act1.addClickListener(psGate, async () => this.handlePickupClick('ps-gate'))
+      this.act1.addClickListener(psGate, () => this.pickupClickAction('ps-gate'))
     }
 
     this.act1.boundaryManager.onTrigger((name, data, _direction, roi) => {
@@ -168,31 +169,25 @@ export class Ambulance extends FuelVehicle {
     await this.act1.playCameraAnimation(action, undefined, undefined, true)
   }
 
-  public override async onClick(): Promise<boolean> {
+  public override clickAction(): ClickAction | null {
     if (act1State.value !== 'ambulance' || this._missionState.state !== 'idle') {
-      return false
+      return null
     }
-    await this.startMission()
-    return true
+    return () => this.startMission()
   }
 
   public get isInPickupPhase(): boolean {
     return this._missionState.state === 'pickup'
   }
 
-  public handlePickupClick(name: string): boolean {
-    if (act1State.value !== 'ambulance') {
-      return false
-    }
+  public pickupClickAction(name: string): ClickAction | null {
     const state = this._missionState
-    if (state.state !== 'pickup' || state.phase !== 'waiting') {
-      return false
+    if (act1State.value !== 'ambulance' || state.state !== 'pickup' || state.phase !== 'waiting' || (name !== 'ps-gate' && name !== 'gd')) {
+      return null
     }
-    if (name === 'ps-gate' || name === 'gd') {
+    return () => {
       state.phase = 'finished'
-      return true
     }
-    return false
   }
 
   private async _enterDrivingState(spawn: SpawnLocation, isFirst: boolean): Promise<void> {

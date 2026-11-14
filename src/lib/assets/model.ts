@@ -5,7 +5,7 @@ import { islandModelName, lodIndex } from '../model-quality'
 import { RaycastMesh } from '../raycast-mesh.ts'
 import { getSettings } from '../settings'
 import type { Actor } from '../world/actor'
-import { createIslandWater } from '../world/water.ts'
+import { addOceanHorizon, createIslandWater, isOceanMaterial } from '../world/water.ts'
 import { BinaryReader } from './binary-reader'
 import { getAction, getFile, getFileUrl } from './load'
 import { colorFromName, createGeometryAndMaterials } from './mesh'
@@ -34,6 +34,9 @@ export const setMaximumLod = (maximum: number): void => {
       mesh.name = `${model.name}-${n + 1}`
       mesh.castShadow = getSettings().graphics.shadows
       mesh.receiveShadow = mesh.castShadow
+      if (isOceanMaterial(material)) {
+        addOceanHorizon(mesh)
+      }
       return mesh
     })
     model.remove(...entry.meshes)
@@ -396,7 +399,7 @@ const roiToMesh = async (roi: WDB.Roi, parts: WDB.Part[], animation: WDB.Animati
     let n = 0
     for (const [geometry, material] of createGeometryAndMaterials(lod, customColor, null, 'model')) {
       const waterMap = 'map' in material && material.map instanceof THREE.Texture ? material.map : null
-      if (getSettings().graphics.realisticWater && material.name.toLowerCase() === 'ocean flat' && waterMap != null) {
+      if (getSettings().graphics.realisticWater && isOceanMaterial(material) && waterMap != null) {
         const mesh = createIslandWater(geometry, waterMap)
         geometry.dispose()
         material.dispose()
@@ -421,6 +424,9 @@ const roiToMesh = async (roi: WDB.Roi, parts: WDB.Part[], animation: WDB.Animati
       if (getSettings().graphics.shadows) {
         mesh.castShadow = true
         mesh.receiveShadow = true
+      }
+      if (isOceanMaterial(mesh.material)) {
+        addOceanHorizon(mesh)
       }
       roiModel.add(mesh)
       meshes.push(mesh)

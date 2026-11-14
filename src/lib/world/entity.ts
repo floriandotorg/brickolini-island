@@ -1,5 +1,6 @@
 import type * as THREE from 'three'
 import type { Roi3D } from '../assets/model'
+import type { ClickAction } from './world'
 
 export abstract class Entity {
   constructor(private readonly _roi: Roi3D) {}
@@ -8,7 +9,7 @@ export abstract class Entity {
     return this._roi
   }
 
-  public async onClick(_object?: THREE.Object3D): Promise<boolean> {
-    return false
+  public clickAction(_object?: THREE.Object3D): ClickAction | null {
+    return null
   }
 }

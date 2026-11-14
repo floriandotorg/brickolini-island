@@ -238,3 +238,33 @@ body {
     display: none;
   }
 }
+
+#crosshair {
+  position: fixed;
+  z-index: 10;
+  display: none;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #1a1a1a;
+  border-radius: 9999px;
+  background: #fff;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  transition:
+    width 120ms ease-out,
+    height 120ms ease-out,
+    background-color 120ms ease-out,
+    border-width 120ms ease-out;
+}
+
+body.mouse-look #crosshair {
+  display: block;
+}
+
+#crosshair.active {
+  width: 26px;
+  height: 26px;
+  border-width: 3px;
+  background: radial-gradient(circle, #fff 0 3px, #ffd500 4px);
+  box-shadow: 0 2px 0 rgb(0 0 0 / 0.35);
+}

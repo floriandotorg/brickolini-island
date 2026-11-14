@@ -106,6 +106,7 @@ const createDestination = (image: ImageAction, parent: THREE.Scene, location: Sp
 type NoSelectedCharacter = {
   readonly state: 'idle'
 }
+const BOOK_HIGHLIGHT_DURATION = 350
 const IdleState: NoSelectedCharacter = { state: 'idle' }
 
 type SelectedCharacter = {
@@ -311,7 +312,7 @@ export class InfoMain extends World {
     await Promise.all([
       movie.play(this._building.scene),
       new Promise<void>(resolve => {
-        this._bookTimeout = engine.createTimeout(action.children[1].duration)
+        this._bookTimeout = engine.createTimeout(Math.min(action.children[1].duration, BOOK_HIGHLIGHT_DURATION))
         this._bookResolve = resolve
       }),
     ])
@@ -521,43 +522,46 @@ export class InfoMain extends World {
 
     ;(await this.getCharacter('infoman')).onClicked = () => {
       if (infocenterState.state === 'selectedCharacterAndDestination' || infocenterState.state === 'exiting') {
-        return true
+        return () => undefined
       }
-      const entries: readonly RunAnimationAction[] = engine.currentSaveGame.act === 1 ? ANIMATIONS : act23Tips
-      void this.playInfomainAnimation(this.nextDialogue(`tips${engine.currentSaveGame.act}`, entries))
-      this.hideQueryBricks()
-      return true
+      return () => {
+        const entries: readonly RunAnimationAction[] = engine.currentSaveGame.act === 1 ? ANIMATIONS : act23Tips
+        void this.playInfomainAnimation(this.nextDialogue(`tips${engine.currentSaveGame.act}`, entries))
+        this.hideQueryBricks()
+      }
     }
 
     const red = this.findRoi('2x4red')
     const green = this.findRoi('2x4grn')
     if (red != null) {
-      this.addClickListener(red, async () => {
+      this.addClickListener(red, () => {
         if (infocenterState.state !== 'exitQueried') {
-          return false
+          return null
         }
-        infocenterState.state = 'notRegistered'
-        super.skipAllRunningAnimations(true)
-        this.hideQueryBricks()
-        void this.playAnimation(iicb28in_RunAnim)
-        return true
+        return () => {
+          infocenterState.state = 'notRegistered'
+          super.skipAllRunningAnimations(true)
+          this.hideQueryBricks()
+          void this.playAnimation(iicb28in_RunAnim)
+        }
       })
     }
     if (green != null) {
-      this.addClickListener(green, async () => {
+      this.addClickListener(green, () => {
         if (infocenterState.state !== 'exitQueried') {
-          return false
+          return null
         }
-        infocenterState.state = 'exiting'
-        if (!engine.currentSaveGame.isUnloaded) {
-          engine.storeSaveGames()
+        return async () => {
+          infocenterState.state = 'exiting'
+          if (!engine.currentSaveGame.isUnloaded) {
+            engine.storeSaveGames()
+          }
+          engine.input.disable()
+          engine.input.allowSpaceWhileDisabled = true
+          super.skipAllRunningAnimations(true)
+          await this.playAnimation(iic046in_RunAnim)
+          void switchWorld('credits')
         }
-        engine.input.disable()
-        engine.input.allowSpaceWhileDisabled = true
-        super.skipAllRunningAnimations(true)
-        await this.playAnimation(iic046in_RunAnim)
-        void switchWorld('credits')
-        return true
       })
     }
 

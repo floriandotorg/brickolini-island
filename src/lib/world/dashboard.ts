@@ -96,7 +96,7 @@ import { CanvasSprite, createImageSprite } from '../assets/canvas-sprite'
 import { Control } from '../assets/control'
 import { getImage } from '../assets/image'
 import type { ColorName } from '../assets/mesh'
-import { type Composer, Render2D } from '../effect/composer'
+import { type Composer, Render2D, type Render3D } from '../effect/composer'
 import { engine, type NormalizedMouseEvent } from '../engine'
 import { InteriorRender } from '../interiors/interior-render.ts'
 import { getSettings } from '../settings.ts'
@@ -545,9 +545,9 @@ export class Dashboard {
     this._fuelMeter?.draw(fuel)
   }
 
-  public activate(composer: Composer, scene?: THREE.Scene, camera?: THREE.PerspectiveCamera): void {
-    if (scene != null && camera != null) {
-      this._interior.setWorld(scene, camera)
+  public activate(composer: Composer, world?: Render3D): void {
+    if (world != null) {
+      this._interior.setWorld(world)
     }
     composer.add(this._interior)
     this._render.letterbox = true

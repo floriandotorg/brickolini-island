@@ -33,6 +33,8 @@ const _ptatcamBasis = new THREE.Matrix4()
 const PLAYER_COLLISION_RADIUS = 0
 const MAX_SHOVE_VELOCITY = 40
 const COLLISION_EPSILON = 1e-4
+const SMALL_CLICK_TARGET_SIZE = 4
+const SMALL_CLICK_TARGET_PADDING = 0.15
 const _shoveVel = new THREE.Vector3()
 const _segAb = new THREE.Vector3()
 const _segAp = new THREE.Vector3()
@@ -55,6 +57,8 @@ export enum ElevatorEntrance {
 
 export type NormalWorld = 'jetrace' | 'credits' | 'histbook' | 'hospital' | 'garage' | 'regbook' | 'infodoor' | 'infoscor' | 'elevbott' | 'police' | 'polidoor' | 'garadoor' | 'copter' | 'dunecar' | 'jetski' | 'racecar' | 'elevopen' | 'seaview' | 'observe' | 'elevdown' | 'carrace' | 'act2' | 'act3' | 'jukeboxw'
 export type WorldName = NormalWorld | 'act1' | 'elevride' | 'infomain'
+export type ClickAction = () => unknown
+export type ClickHandler = (object: THREE.Object3D) => ClickAction | null
 export type WorldSpawn =
   | {
       world: NormalWorld
@@ -109,12 +113,16 @@ export abstract class World {
   private readonly _debugPosition: HTMLElement
   private readonly _debugDirection: HTMLElement
   private readonly _debugTime: HTMLElement
+  private readonly _debugGi: HTMLElement
   private readonly _debugSlewMode: HTMLElement
   private readonly _debugSaveGame: HTMLElement
   private readonly _debugPlayer: HTMLElement
 
   private _raycaster = new THREE.Raycaster()
-  private _clickListeners = new Map<THREE.Object3D, (object: THREE.Object3D) => Promise<boolean>>()
+  private readonly _clickTargetBox = new THREE.Box3()
+  private readonly _clickTargetSize = new THREE.Vector3()
+  private readonly _clickTargetPoint = new THREE.Vector3()
+  private _clickListeners = new Map<THREE.Object3D, ClickHandler>()
   private _actors = new Set<Actor>()
   private readonly _pendingActions = new PendingActions()
   private _runningAnimations: {
@@ -172,6 +180,7 @@ export abstract class World {
     this._debugPosition = getElement('debug-position')
     this._debugDirection = getElement('debug-direction')
     this._debugTime = getElement('debug-time')
+    this._debugGi = getElement('debug-gi')
     this._debugSlewMode = getElement('debug-slew-mode')
     this._debugSaveGame = getElement('debug-save-game')
     this._debugPlayer = getElement('debug-player')
@@ -183,8 +192,16 @@ export abstract class World {
     return this.canMouseLook
   }
 
+  public get drivingVehicle(): boolean {
+    return false
+  }
+
+  public get canNavigate(): boolean {
+    return this.playerMovement != null && this.render3d
+  }
+
   public get canMouseLook(): boolean {
-    return this.playerMovement != null && this.render3d && !this.isRunningCameraAnimation
+    return this.canNavigate && !this.isRunningCameraAnimation
   }
 
   public get isRunningCameraAnimation(): boolean {
@@ -385,12 +402,7 @@ export abstract class World {
     if (actor.roi instanceof Character) {
       return
     }
-    this.addClickListener(actor.roi, async () => {
-      if (!this.ignoreEntityClick) {
-        return await actor.onClick()
-      }
-      return false
-    })
+    this.addClickListener(actor.roi, () => (this.ignoreEntityClick ? null : actor.clickAction()))
   }
 
   public removeActor(actor: Actor): void {
@@ -1043,7 +1055,7 @@ export abstract class World {
     }
   }
 
-  public addClickListener(objects: Roi3D | THREE.Object3D | THREE.Object3D[], onClick: (object: THREE.Object3D) => Promise<boolean>): void {
+  public addClickListener(objects: Roi3D | THREE.Object3D | THREE.Object3D[], onClick: ClickHandler): void {
     if (objects instanceof RoiModel) {
       throw new Error(`RoiModel ${objects.name} should not be added a click listener`)
     }
@@ -1066,17 +1078,58 @@ export abstract class World {
     this._allowClick = true
   }
 
-  public async click(event: NormalizedMouseEvent): Promise<void> {
+  private _clickActionAt(event: NormalizedMouseEvent): ClickAction | null {
     this._raycaster.setFromCamera(new THREE.Vector2(event.ndcX, event.ndcY), this._render.camera)
-    let hit: THREE.Object3D | null = this._raycaster.intersectObjects(Array.from(this._clickListeners.keys())).find(hit => this._isVisible(hit.object))?.object ?? null
-    const picked = hit
-    while (hit != null && picked != null) {
-      const onClick = this._clickListeners.get(hit)
-      if (hit.visible && onClick != null && (await onClick(picked))) {
-        break
-      }
-      hit = hit.parent
+    const listeners = Array.from(this._clickListeners.keys())
+    const hit = this._raycaster.intersectObjects(listeners).find(hit => this._isVisible(hit.object))
+    const smallTarget = this._smallClickActionAlongRay(listeners, hit?.distance ?? Number.POSITIVE_INFINITY)
+    if (smallTarget != null || hit == null) {
+      return smallTarget
     }
+    return this._resolveClickAction(hit.object)
+  }
+
+  private _resolveClickAction(picked: THREE.Object3D): ClickAction | null {
+    for (let object: THREE.Object3D | null = picked; object != null; object = object.parent) {
+      const action = this._clickListeners.get(object)?.(picked)
+      if (action != null) {
+        return action
+      }
+    }
+    return null
+  }
+
+  private _smallClickActionAlongRay(listeners: THREE.Object3D[], maximumDistance: number): ClickAction | null {
+    let nearest: ClickAction | null = null
+    let nearestDistance = maximumDistance
+    for (const object of listeners) {
+      if (!this._isVisible(object)) {
+        continue
+      }
+      const box = this._clickTargetBox.setFromObject(object)
+      if (box.isEmpty() || box.getSize(this._clickTargetSize).length() > SMALL_CLICK_TARGET_SIZE) {
+        continue
+      }
+      const point = this._raycaster.ray.intersectBox(box.expandByScalar(SMALL_CLICK_TARGET_PADDING), this._clickTargetPoint)
+      const distance = point?.distanceTo(this._raycaster.ray.origin) ?? Number.POSITIVE_INFINITY
+      if (distance >= nearestDistance) {
+        continue
+      }
+      const action = this._resolveClickAction(object)
+      if (action != null) {
+        nearest = action
+        nearestDistance = distance
+      }
+    }
+    return nearest
+  }
+
+  public async click(event: NormalizedMouseEvent): Promise<void> {
+    await this._clickActionAt(event)?.()
+  }
+
+  public hasClickTargetAt(event: NormalizedMouseEvent): boolean {
+    return this._clickActionAt(event) != null
   }
 
   public pickRoiNameAt(normalizedX: number, normalizedY: number, names: Set<string>): string | null {
@@ -1137,6 +1190,8 @@ export abstract class World {
   }
 
   public updateWorld(delta: number): void {
+    this._render.motionBlur = engine.input.mouseWasd
+    this._render.probeDebug = engine.debugMode
     this._render.cinematic = this._runningAnimations.some(animation => animation.metadata?.hasCameraTrack && !animation.metadata.released)
     this.update(delta)
 
@@ -1163,6 +1218,7 @@ export abstract class World {
     }
     this._debugSlewMode.classList.toggle('hidden', positionDirection == null || !positionDirection.slewMode)
 
+    this._debugGi.textContent = this._render.probeStatus
     const saveGame = engine.currentSaveGame
     this._debugSaveGame.textContent = saveGame.name
     this._debugPlayer.textContent = engine.debugActor ?? saveGame.playerUnsafe ?? ''

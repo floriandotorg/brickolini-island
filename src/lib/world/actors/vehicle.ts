@@ -8,6 +8,7 @@ import { vehicleReturn } from '../../session-state.ts'
 import { switchWorld } from '../../switch-world'
 import { Actor } from '../actor'
 import type { Vehicle as DashboardVehicle, VehicleType } from '../dashboard'
+import type { ClickAction } from '../world'
 
 export abstract class Vehicle extends Actor {
   public abstract readonly type: VehicleType
@@ -22,14 +23,11 @@ export abstract class Vehicle extends Actor {
     return 0
   }
 
-  override async onClick(): Promise<boolean> {
-    if (!this._isle.canExit && !(this.type === 'skate' && act1State.value === 'pizza')) {
-      return true
+  override clickAction(): ClickAction | null {
+    if ((!this._isle.canExit && !(this.type === 'skate' && act1State.value === 'pizza')) || this._isle.currentVehicle === this) {
+      return null
     }
-    if (this._isle.currentVehicle !== this) {
-      await this.enter()
-    }
-    return true
+    return () => this.enter()
   }
 
   public exit(): void {

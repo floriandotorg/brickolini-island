@@ -8,6 +8,7 @@ import { ReflectionProbes } from '../world/reflection-probes.ts'
 import { Bloom, BloomEffect } from './bloom.ts'
 import { DepthOfField } from './depth-of-field.ts'
 import type { Effect } from './effect.ts'
+import { MotionBlur } from './motion-blur.ts'
 import { RenderBatches } from './render-batches.ts'
 import effectFrag from './shader/effect.glsl'
 import { compileFragmentShader } from './shader-pipeline.ts'
@@ -71,8 +72,21 @@ export class Render3D extends Render {
   private readonly _batches = new RenderBatches()
   private readonly _waterDepth = new WaterDepth()
   private readonly _dof = getSettings().graphics.postProcessing ? new DepthOfField(this.camera, this._depth) : null
+  private readonly _motionBlur = new MotionBlur(this._depth)
   private _processed: THREE.Texture | null = null
   private readonly _bloom = getSettings().graphics.postProcessing ? new Bloom(this._depth) : null
+
+  public set probeDebug(value: boolean) {
+    this._probes?.irradiance.showDebug(this.scene, this.camera, value)
+  }
+
+  public get probeStatus(): string {
+    return this._probes?.irradiance.status ?? 'off (needs PBR materials)'
+  }
+
+  public set motionBlur(value: boolean) {
+    this._motionBlur.enabled = value
+  }
 
   public set cinematic(value: boolean) {
     if (this._dof) {
@@ -100,6 +114,17 @@ export class Render3D extends Render {
   private readonly _worldShading: WorldShadingEffect | null = null
   private _probes: { irradiance: IrradianceGrid; reflections: ReflectionProbes } | null = null
 
+  public get irradiance(): IrradianceGrid | null {
+    return this._probes?.irradiance ?? null
+  }
+
+  public get shadowLights(): readonly THREE.DirectionalLight[] {
+    if (this._cascades != null) {
+      return this._cascades.lights
+    }
+    return this.scene.children.filter((object): object is THREE.DirectionalLight => object instanceof THREE.DirectionalLight && object.castShadow)
+  }
+
   public enableProbes(): void {
     if (this._probes == null && getSettings().graphics.pbrMaterials) {
       this._probes = { irradiance: new IrradianceGrid(), reflections: new ReflectionProbes() }
@@ -114,6 +139,7 @@ export class Render3D extends Render {
     this._renderTarget.setSize(width, height)
     this._waterDepth.resize(width, height)
     this._dof?.resize(width, height)
+    this._motionBlur.resize(width, height)
     this._bloom?.setSize(width, height)
     this._worldShading?.resize(width, height)
     this.camera.aspect = width / height
@@ -211,7 +237,8 @@ export class Render3D extends Render {
       this._worldShading?.updateSun(this.scene)
       this._worldShading?.renderScreenSpace(renderer)
       this._bloom?.render(renderer, this._renderTarget.texture)
-      this._processed = this._dof?.render(renderer, this._renderTarget.texture, this.camera) ?? null
+      const focused = this._dof?.render(renderer, this._renderTarget.texture, this.camera) ?? null
+      this._processed = this._motionBlur.render(renderer, focused ?? this._renderTarget.texture, this.camera) ?? focused
       if (this.material.uniforms.tDiffuse) {
         this.material.uniforms.tDiffuse.value = this.texture
       }
@@ -228,6 +255,7 @@ export class Render3D extends Render {
     this._bloom?.dispose()
     this._waterDepth.dispose()
     this._dof?.dispose()
+    this._motionBlur.dispose()
     this._probes?.reflections.dispose()
     this._probes?.irradiance.dispose()
     this._batches.dispose()
