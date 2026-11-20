@@ -58,8 +58,7 @@ export class Police extends World {
   }
 
   public override activate(composer: Composer): void {
-    this._building.activate(composer)
-    super.activate(composer)
+    this._building.activateWithWorld(composer, () => super.activate(composer))
 
     this._playing = false
     ++this._generation

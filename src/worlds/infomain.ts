@@ -70,6 +70,7 @@ import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type NormalizedRect, normalizePoint, normalizeRect, type Timeout } from '../lib/engine'
 import { act23Tips, bricksterDialogues, leaveDialogues, mapAnnouncements, returnDialogues } from '../lib/infocenter-content'
 import { infoEntry, infoReturnRule } from '../lib/infocenter-rules'
+import { turnToInfoCenterView } from '../lib/interiors/infocenter-turn.ts'
 import { radio } from '../lib/radio'
 import { type PlayerCharacter, PlayerCharacters } from '../lib/save-game'
 import { act1State, helicopterState, infocenterState, vehicleReturn } from '../lib/session-state.ts'
@@ -473,7 +474,7 @@ export class InfoMain extends World {
           radio.stop()
           infocenterState.state = 'exitingToIsland'
           if (engine.currentSaveGame.act === 1) {
-            void switchWorld(buttonName === 'LeftArrow_Ctl' ? 'elevbott' : 'infoscor')
+            void turnToInfoCenterView(this, this._building, buttonName === 'LeftArrow_Ctl' ? 'elevbott' : 'infoscor')
           } else {
             void this.playLine(this.nextDialogue('brickster', bricksterDialogues))
           }
@@ -569,8 +570,7 @@ export class InfoMain extends World {
   }
 
   public override activate(composer: Composer, ending: 'bad' | 'good' | null = null): void {
-    this._building.activate(composer)
-    super.activate(composer)
+    this._building.activateWithWorld(composer, () => super.activate(composer))
     this.stopCurrentAction()
     const state = infocenterState.state
     if (state === 'selectedSave') {

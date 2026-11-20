@@ -4,6 +4,8 @@ import { setCursor } from './cursor.ts'
 import { engine } from './engine'
 import { radio } from './radio.ts'
 import { onSessionReset } from './session-state.ts'
+import { getSettings } from './settings.ts'
+import type { TransitionOptions } from './transition.ts'
 import type { ElevatorEntrance, NormalWorld, World, WorldName, WorldSpawn } from './world/world'
 
 const worlds = new Map<WorldName, World>()
@@ -72,7 +74,7 @@ onSessionReset(() => {
   savedPreviousWorld = previous
 })
 
-export const switchWorld = async (spawn: WorldSpawn | NormalWorld) => {
+export const switchWorld = async (spawn: WorldSpawn | NormalWorld, transition?: TransitionOptions) => {
   radio.stop()
   if (engine.hasWorld) {
     engine.currentWorld.skipAllRunningAnimations(true)
@@ -81,19 +83,19 @@ export const switchWorld = async (spawn: WorldSpawn | NormalWorld) => {
   lastWorld = currentWorld
 
   if (typeof spawn === 'string') {
-    return await switchWorldInner({ name: spawn })
+    return await switchWorldInner({ name: spawn }, transition)
   }
   if ('world' in spawn) {
-    return await switchWorldInner({ name: spawn.world })
+    return await switchWorldInner({ name: spawn.world }, transition)
   }
   if ('floor' in spawn) {
-    return await switchWorldInner({ name: 'elevride', floor: spawn.floor })
+    return await switchWorldInner({ name: 'elevride', floor: spawn.floor }, transition)
   }
   if ('spawn' in spawn) {
-    return await switchWorldInner({ name: 'act1', spawn: getSpawnLocation(spawn.spawn) })
+    return await switchWorldInner({ name: 'act1', spawn: getSpawnLocation(spawn.spawn) }, transition)
   }
   if ('ending' in spawn) {
-    return await switchWorldInner({ name: 'infomain', ending: spawn.ending })
+    return await switchWorldInner({ name: 'infomain', ending: spawn.ending }, transition)
   }
   const _exhaustiveCheck: never = spawn
   throw new Error(`Unknown world spawn ${spawn}`)
@@ -101,14 +103,14 @@ export const switchWorld = async (spawn: WorldSpawn | NormalWorld) => {
 
 let switching = false
 
-const switchWorldInner = async (normalizedSpawn: WorldSpawnInner) => {
+const switchWorldInner = async (normalizedSpawn: WorldSpawnInner, transition?: TransitionOptions) => {
   if (switching) {
     return
   }
   switching = true
   setCursor('busy')
   try {
-    await loadWorld(normalizedSpawn)
+    await loadWorld(normalizedSpawn, transition)
   } catch (error) {
     engine.finishTransition()
     throw error
@@ -117,12 +119,16 @@ const switchWorldInner = async (normalizedSpawn: WorldSpawnInner) => {
   }
 }
 
-const loadWorld = async (normalizedSpawn: WorldSpawnInner) => {
+const loadWorld = async (normalizedSpawn: WorldSpawnInner, transitionOptions?: TransitionOptions) => {
   const previousName = engine.hasWorld ? engine.currentWorld.name : null
-  const transition = engine.hasWorld ? engine.transition() : Promise.resolve()
+  const transition = engine.hasWorld ? engine.transition(transitionOptions) : Promise.resolve()
 
   if (staleActiveWorld != null && worlds.get(normalizedSpawn.name) === staleActiveWorld) {
     worlds.delete(normalizedSpawn.name)
+  }
+  const cached = worlds.get(normalizedSpawn.name)
+  if (cached?.buildingInteriorPreference != null && cached.buildingInteriorPreference !== getSettings().interiors3d && previousName !== normalizedSpawn.name) {
+    discardWorld(normalizedSpawn.name)
   }
   if (!worlds.has(normalizedSpawn.name)) {
     const newWorld = await (() => {

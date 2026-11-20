@@ -96,9 +96,11 @@ import { CanvasSprite, createImageSprite } from '../assets/canvas-sprite'
 import { Control } from '../assets/control'
 import { getImage } from '../assets/image'
 import type { ColorName } from '../assets/mesh'
+import { isColorTableName } from '../color-table.ts'
 import { type Composer, Render2D, type Render3D } from '../effect/composer'
 import { engine, type NormalizedMouseEvent } from '../engine'
 import { InteriorRender } from '../interiors/interior-render.ts'
+import type { InteriorOptions } from '../interiors/vehicle-interior.ts'
 import { getSettings } from '../settings.ts'
 import type { VehicleType } from '../vehicle-types.ts'
 
@@ -128,6 +130,20 @@ const vehicleToDashboard: {
 
 const DashboardColorNames = ['lego green', 'lego red', 'lego yellow', 'lego black', 'lego blue', 'lego white'] as const
 type DashboardColorName = (typeof DashboardColorNames)[number]
+
+const interiorPaint: Record<DashboardColorName, string> = {
+  'lego green': '#006c29',
+  'lego red': '#c40000',
+  'lego yellow': '#ffce00',
+  'lego black': '#141414',
+  'lego blue': '#003dd0',
+  'lego white': '#f4f4f4',
+}
+
+const getInteriorOptions = (vehicle: Vehicle): InteriorOptions => ({
+  variants: vehicle.type === 'helicopter' ? ['act1'] : vehicle.type === 'skate' ? [vehicle.showPizza ? 'pizza' : 'empty'] : [],
+  paint: key => (isColorTableName(key) ? getDashboardMap(engine.currentSaveGame.getColor(key), interiorPaint) : null),
+})
 
 const getDashboardMap = <T>(color: ColorName, record: Record<DashboardColorName, T>): T => {
   const dashboardColor: DashboardColorName = DashboardColorNames.includes(color as DashboardColorName) ? (color as DashboardColorName) : 'lego green'
@@ -370,6 +386,12 @@ export class Dashboard {
           case 'info':
             this.onInfoButtonClicked()
             break
+          case 'takeoff':
+            this.onFlightModeClick('taking-off')
+            break
+          case 'land':
+            this.onFlightModeClick('landing')
+            break
         }
       }
       return action != null
@@ -416,7 +438,7 @@ export class Dashboard {
     this.clear()
     const generation = this._generation
     try {
-      const shown = await this._interior.show(vehicle.type, getSettings().interiors3d)
+      const shown = await this._interior.show(vehicle.type, getSettings().interiors3d, getInteriorOptions(vehicle))
       if (generation !== this._generation || shown) {
         return
       }

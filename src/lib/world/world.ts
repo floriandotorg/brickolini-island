@@ -108,7 +108,9 @@ export abstract class World {
   private readonly _roiModels = new SceneIndex(this._render.scene, (object): object is RoiModel => object instanceof RoiModel)
   private _environment: THREE.WebGLRenderTarget | null = null
   private _disposed = false
+  public buildingInteriorPreference: boolean | null = null
   public fixedAspectRatio = false
+  public fovReferenceAspect: number | null = null
 
   private readonly _debugGroup: THREE.Group = new THREE.Group()
   private readonly _debugBox: HTMLElement
@@ -247,7 +249,7 @@ export abstract class World {
   }
 
   protected setVerticalFOV(fov: number): void {
-    this._render.camera.fov = 2 * Math.atan(Math.tan((fov * Math.PI) / 180 / 2) / this._render.camera.aspect) * (180 / Math.PI)
+    this._render.camera.fov = 2 * Math.atan(Math.tan((fov * Math.PI) / 180 / 2) / (this.fovReferenceAspect ?? this._render.camera.aspect)) * (180 / Math.PI)
     this._render.camera.updateProjectionMatrix()
   }
 
@@ -1379,7 +1381,17 @@ export abstract class World {
     this._runningAudios.length = 0
   }
 
+  private readonly _disposeListeners = new Set<() => void>()
+
+  public onDispose(callback: () => void): void {
+    this._disposeListeners.add(callback)
+  }
+
   public dispose(): void {
+    for (const callback of this._disposeListeners) {
+      callback()
+    }
+    this._disposeListeners.clear()
     this._disposed = true
     this.deactivate()
     this._environment?.dispose()

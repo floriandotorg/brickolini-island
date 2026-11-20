@@ -72,6 +72,8 @@ interface Handler {
   pointerUp(): boolean
 
   get image(): ImageAction | null
+
+  get pressed(): boolean
 }
 
 class MapControl implements Handler {
@@ -128,6 +130,10 @@ class MapControl implements Handler {
 
   public get image(): ImageAction | null {
     return this._state === 0 || this._images.length === 0 ? null : this._images[this._state - 1].image
+  }
+
+  public get pressed(): boolean {
+    return this._state !== 0
   }
 }
 
@@ -186,6 +192,10 @@ class GridControl implements Handler {
   public get image(): ImageAction | null {
     return this._state === 0 ? this._idleImage.action.image : this._stateImages[this._state - 1].image
   }
+
+  public get pressed(): boolean {
+    return this._state !== 0
+  }
 }
 
 class ToggleControl implements Handler {
@@ -240,6 +250,10 @@ class ToggleControl implements Handler {
 
   public get image(): ImageAction {
     return this._placedImage.action.image
+  }
+
+  public get pressed(): boolean {
+    return this._pressedState
   }
 }
 
@@ -379,6 +393,10 @@ export class Control {
     return this._z
   }
 
+  public get pressed(): boolean {
+    return this._handler.pressed
+  }
+
   public test(normalizedX: number, normalizedY: number): boolean {
     return this._handler.test(normalizedX, normalizedY)
   }
@@ -438,6 +456,10 @@ export class ControlsCollection {
       this._controls.push(control)
       this._render.scene.add(control.sprite)
     })
+  }
+
+  public get controls(): readonly Control[] {
+    return this._controls
   }
 
   public getControl(name: string): Control | null {

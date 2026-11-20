@@ -139,8 +139,7 @@ export class Hospital extends World {
   }
 
   public override activate(composer: Composer): void {
-    this._building.activate(composer)
-    super.activate(composer)
+    this._building.activateWithWorld(composer, () => super.activate(composer))
     const generation = ++this._generation
     this._leaving = false
     this._flashing = false

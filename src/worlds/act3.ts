@@ -84,7 +84,6 @@ export class Act3 extends IsleBase {
     this.ambient.setAllActive(false)
     this.destruction.applyToWorld()
     this.buildingTargets = this.destruction.resolveBuildings()
-    await this._act3Dashboard.init()
     this._act3Dashboard.onPizza = () => void this.shoot('pizza')
     this._act3Dashboard.onDonut = () => void this.shoot('donut')
     this._act3Dashboard.onInfo = () => void switchWorld({ ending: null })
@@ -176,6 +175,7 @@ export class Act3 extends IsleBase {
     this.camera.far = 125
     this.camera.fov = this._phase === 'briefing' ? 90 : 45
     this.camera.updateProjectionMatrix()
+    await this._act3Dashboard.init(this._render)
     this._act3Dashboard.visible = this._phase !== 'briefing'
     this._act3Dashboard.activate(composer)
     this._act3Dashboard.setDotCount(this._dotCount)
@@ -202,6 +202,11 @@ export class Act3 extends IsleBase {
       }
     }
   }
+  public override dispose(): void {
+    this._act3Dashboard.dispose()
+    super.dispose()
+  }
+
   public override deactivate(): void {
     this._enabled = false
     ++this._generation
@@ -354,6 +359,7 @@ export class Act3 extends IsleBase {
     }
     const from = this.camera.position.clone()
     const movement = this._phase === 'flying' ? this._playerMovement.update(delta, 'helicopter') : { fromPos: from, toPos: from.clone(), normalizedSpeed: 0 }
+    this._act3Dashboard.update(this._phase === 'flying' ? this._playerMovement.turn : 0, delta)
     void this.updateActors(delta, movement.fromPos, movement.toPos)
     this.destruction.update(delta)
   }

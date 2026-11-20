@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { Effect } from './effect.ts'
+import motionBlurFrag from './shader/motion-blur.glsl'
 
 const SHUTTER = 0.6
 const REFERENCE_FRAME = 1 / 60
@@ -94,5 +96,21 @@ export class MotionBlur {
     this._target.dispose()
     this._material.dispose()
     this._quad.dispose()
+  }
+}
+
+export class MotionBlurEffect extends Effect {
+  private readonly _blur = new THREE.Vector2()
+
+  public get fragmentShader(): string {
+    return motionBlurFrag
+  }
+
+  public override get uniforms(): Record<string, THREE.IUniform> {
+    return { uMotionBlur: { value: this._blur } }
+  }
+
+  public setBlur(x: number, y: number): void {
+    this._blur.set(x, y)
   }
 }

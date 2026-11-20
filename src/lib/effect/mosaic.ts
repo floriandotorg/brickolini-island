@@ -3,7 +3,7 @@ import type { Transition, TransitionType } from '../transition.ts'
 import { Effect } from './composer'
 import mosaicFrag from './shader/mosaic.glsl'
 
-const types: TransitionType[] = ['mosaic', 'dissolve', 'wipeDown', 'windows', 'none']
+const types: TransitionType[] = ['mosaic', 'dissolve', 'wipeDown', 'windows', 'none', 'cut']
 
 export class MosaicEffect extends Effect {
   private _order: THREE.DataTexture | null = null

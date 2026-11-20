@@ -96,7 +96,7 @@ export class Copter extends World {
     if (this._building.pointerDown(event.normalizedX, event.normalizedY)) {
       return
     }
-    this._carbuild?.pointerDown(event.normalizedX, event.normalizedY)
+    this._carbuild?.pointerDown(event.ndcX, event.ndcY)
     await super.pointerDown(event)
   }
 
@@ -109,7 +109,7 @@ export class Copter extends World {
   }
 
   public override pointerMove(event: NormalizedMouseEvent): void {
-    this._carbuild?.pointerMove(event.normalizedX, event.normalizedY)
+    this._carbuild?.pointerMove(event.ndcX, event.ndcY)
   }
 
   protected override handleSkipKey(): void {

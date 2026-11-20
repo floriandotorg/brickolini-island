@@ -4,7 +4,7 @@ import { getEnvironmentGenerator } from '../effect/environment.ts'
 import { WorldShadingEffect, type WorldShadingOptions } from '../effect/world-shading.ts'
 import { getSettings } from '../settings.ts'
 import type { VehicleType } from '../vehicle-types.ts'
-import { configureInteriorCamera, VehicleInterior, WORLD_SHADOW_CASCADES } from './vehicle-interior.ts'
+import { configureInteriorCamera, type InteriorOptions, VehicleInterior, WORLD_SHADOW_CASCADES } from './vehicle-interior.ts'
 
 const createSkyEnvironment = (renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget => {
   const scene = new THREE.Scene()
@@ -96,8 +96,8 @@ export class InteriorRender extends Render {
     lighting.worldShadowCount.value = count
   }
 
-  public async show(type: VehicleType, enabled: boolean): Promise<boolean> {
-    const shown = await this.interior.show(type, enabled)
+  public async show(type: VehicleType, enabled: boolean, options?: InteriorOptions): Promise<boolean> {
+    const shown = await this.interior.show(type, enabled, options)
     const model = this.interior.model
     if (shown && model != null) {
       this.camera.add(model)
@@ -110,7 +110,7 @@ export class InteriorRender extends Render {
   }
 
   public override get empty(): boolean {
-    return this.interior.model == null
+    return !this.scene.visible || this.interior.model == null
   }
 
   public get texture(): THREE.Texture {

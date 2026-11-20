@@ -1,4 +1,4 @@
-export type TransitionType = 'none' | 'dissolve' | 'mosaic' | 'wipeDown' | 'windows'
+export type TransitionType = 'none' | 'dissolve' | 'mosaic' | 'wipeDown' | 'windows' | 'cut'
 export type TransitionOptions = { type?: TransitionType; speedMs?: number; keepMusic?: boolean }
 
 export class Transition {
@@ -15,7 +15,7 @@ export class Transition {
     }
     this.type = type
     this.speedMs = speedMs
-    this.totalTicks = type === 'mosaic' ? 16 : type === 'dissolve' ? 40 : type === 'none' ? 1 : 240
+    this.totalTicks = type === 'mosaic' ? 16 : type === 'dissolve' ? 40 : type === 'none' || type === 'cut' ? 1 : 240
     const columns = type === 'dissolve' ? 640 : 64
     this.order = Array.from({ length: columns }, (_, n) => n)
     for (let n = columns - 1; n > 0; --n) {

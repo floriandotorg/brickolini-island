@@ -2,6 +2,7 @@ import { _StartUp } from '../actions/elevbott'
 import { InformationCenter_Music } from '../actions/jukebox'
 import type { Composer } from '../lib/effect/composer'
 import type { NormalizedMouseEvent } from '../lib/engine'
+import { turnToInfoCenterView } from '../lib/interiors/infocenter-turn.ts'
 import { switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
 import { Plants } from '../lib/world/plants'
@@ -35,10 +36,10 @@ export class ElevBott extends World {
           void switchWorld({ floor: ElevatorEntrance.First })
           return true
         case 'LeftArrow_Ctl':
-          void switchWorld('infodoor')
+          void turnToInfoCenterView(this, this._building, 'infodoor')
           return true
         case 'RightArrow_Ctl':
-          void switchWorld({ ending: null })
+          void turnToInfoCenterView(this, this._building, 'infomain')
           return true
       }
       return false
@@ -46,8 +47,7 @@ export class ElevBott extends World {
   }
 
   public override activate(composer: Composer): void {
-    this._building.activate(composer)
-    super.activate(composer)
+    this._building.activateWithWorld(composer, () => super.activate(composer))
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {

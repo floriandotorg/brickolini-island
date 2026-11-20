@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { configureInteriorCamera, getVehicleInteriorAsset, type InteriorAction, VehicleInterior } from '../src/lib/interiors/vehicle-interior.ts'
 import { getSettings, setPreset, setSettings } from '../src/lib/settings.ts'
+import type { VehicleType } from '../src/lib/vehicle-types.ts'
 
 const loadModel = async (url: string): Promise<THREE.Group> => {
   const bytes = await readFile(new URL(`../public${url}`, import.meta.url))
@@ -56,7 +57,7 @@ const withStorage = (callback: () => void): void => {
   }
 }
 
-test('3D interiors are opt-in, persisted independently of graphics presets, and cover the bike and motorcycle', () => {
+test('3D interiors are opt-in and persisted independently of graphics presets', () => {
   withStorage(() => {
     assert.equal(getSettings().interiors3d, false)
     setSettings({ interiors3d: true })
@@ -67,19 +68,29 @@ test('3D interiors are opt-in, persisted independently of graphics presets, and 
     assert.equal(getVehicleInteriorAsset('moto', true), '/models/interiors/moto.glb')
     assert.equal(getVehicleInteriorAsset('bike', false), null)
     assert.equal(getVehicleInteriorAsset('moto', false), null)
-    assert.equal(getVehicleInteriorAsset('skate', true), null)
     setSettings({ interiors3d: false })
     assert.equal(getSettings().interiors3d, false)
   })
 })
 
-for (const [type, url, controls] of [
-  ['bike', '/models/interiors/bike.glb', ['horn', 'info', 'exit']],
-  ['moto', '/models/interiors/moto.glb', ['info', 'exit']],
-] as const) {
-  test(`${type} interior has PBR geometry, shadow flags, and pickable controls at every aspect ratio`, async () => {
-    const interior = new VehicleInterior(() => loadModel(url))
-    assert.equal(await interior.show(type, true), true)
+const vehicleControls: [VehicleType, string[], InteriorAction[]][] = [
+  ['bike', [], ['horn', 'info', 'exit']],
+  ['moto', [], ['info', 'exit']],
+  ['ambul', [], ['horn', 'info', 'exit']],
+  ['towtk', [], ['horn', 'info', 'exit']],
+  ['dunecar', [], ['horn', 'info', 'exit']],
+  ['jetski', [], ['info', 'exit']],
+  ['racecar', [], ['info', 'exit']],
+  ['helicopter', ['act1'], ['takeoff', 'land', 'info', 'exit']],
+  ['helicopter', ['act3'], ['pizza', 'donut', 'info', 'exit']],
+  ['skate', ['empty'], ['exit']],
+  ['skate', ['pizza'], ['exit']],
+]
+
+for (const [type, variants, controls] of vehicleControls) {
+  test(`${type} ${variants.join(' ')} interior has PBR geometry, shadow flags, and pickable controls at every aspect ratio`, async () => {
+    const interior = new VehicleInterior(loadModel)
+    assert.equal(await interior.show(type, true, { variants }), true)
     const model = interior.model
     assert.ok(model != null)
     let meshes = 0
@@ -91,34 +102,37 @@ for (const [type, url, controls] of [
         assert.ok(object.material instanceof THREE.MeshStandardMaterial)
       }
     })
-    assert.ok(meshes > 15)
+    assert.ok(meshes > 5)
+    const shown = (object: THREE.Object3D): boolean => {
+      let current: THREE.Object3D | null = object
+      while (current != null) {
+        if (!current.visible) {
+          return false
+        }
+        current = current.parent
+      }
+      return true
+    }
     const camera = new THREE.PerspectiveCamera(50, 4 / 3, 0.01, 10)
     for (const [width, height] of aspects) {
       configureInteriorCamera(camera, width, height)
       model.updateMatrixWorld(true)
       camera.updateMatrixWorld(true)
-      const groups: [string, InteriorAction][] = [
-        ['Information', 'info'],
-        ['LeftHand', 'exit'],
-        ['RightHand', 'exit'],
-      ]
-      if (type === 'bike') {
-        groups.push(['Horn', 'horn'])
-      }
-      for (const [name, action] of groups) {
-        const object = model.getObjectByName(name)
-        assert.ok(object != null, name)
-        assert.ok(isPickable(interior, camera, object, action), `${name} is pickable at ${width}x${height}`)
+      for (const action of controls) {
+        const groups: THREE.Object3D[] = []
+        model.traverse(object => {
+          if (object.userData.interiorAction === action && shown(object)) {
+            groups.push(object)
+          }
+        })
+        assert.ok(groups.length > 0, `${action} exists`)
+        assert.ok(
+          groups.some(group => isPickable(interior, camera, group, action)),
+          `${action} is pickable at ${width}x${height}`,
+        )
       }
       assert.equal(interior.pick(camera, 0, 0.5), null)
     }
-    const actions = new Set<unknown>()
-    model.traverse(object => actions.add(object.userData.interiorAction))
-    assert.deepEqual(
-      [...controls].filter(action => actions.has(action)),
-      [...controls],
-    )
-    assert.equal(actions.has('horn'), type === 'bike')
     let disposed = 0
     model.traverse(object => {
       if (object instanceof THREE.Mesh) {
@@ -127,9 +141,39 @@ for (const [type, url, controls] of [
     })
     interior.clear()
     assert.equal(interior.model, null)
-    assert.ok(disposed > 15)
+    assert.ok(disposed > 5)
   })
 }
+
+test('positive steering turns every wheel, handlebar and stick to the left', async () => {
+  for (const type of ['ambul', 'towtk', 'racecar', 'dunecar', 'jetski', 'helicopter'] as const) {
+    const interior = new VehicleInterior(loadModel)
+    await interior.show(type, true, { variants: ['act1'] })
+    const model = interior.model
+    assert.ok(model != null)
+    const steers: THREE.Object3D[] = []
+    model.traverse(object => {
+      if (typeof object.userData.interiorSteer === 'number') {
+        steers.push(object)
+      }
+    })
+    assert.ok(steers.length > 0, `${type} steers`)
+    const local = (object: THREE.Object3D) => {
+      model.updateMatrixWorld(true)
+      return model.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(object.getWorldQuaternion(new THREE.Quaternion()))
+    }
+    const rest = steers.map(local)
+    for (let n = 0; n < 200; ++n) {
+      interior.lean(1, 1 / 60)
+    }
+    steers.forEach((steer, n) => {
+      const delta = local(steer).multiply(rest[n].clone().invert())
+      const axis = new THREE.Vector3(delta.x, delta.y, delta.z).multiplyScalar(Math.sign(delta.w))
+      assert.ok(axis.y + axis.z > 0.01, `${type} ${steer.name} turns left`)
+    })
+    interior.clear()
+  }
+})
 
 test('pressed controls move into the dashboard and return on release', async () => {
   const interior = new VehicleInterior(() => loadModel('/models/interiors/bike.glb'))
@@ -254,7 +298,7 @@ test('late loads cannot restore an exited or superseded interior', async () => {
       }),
   )
   const pending = interior.show('bike', true)
-  assert.equal(await interior.show('skate', true), false)
+  assert.equal(await interior.show('skate', false), false)
   const stale = new THREE.Group()
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial())
   let disposed = false

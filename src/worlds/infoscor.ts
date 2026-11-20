@@ -6,6 +6,7 @@ import { createImageSprite } from '../lib/assets/canvas-sprite'
 import { MovieSprite } from '../lib/assets/movie-sprite'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent } from '../lib/engine'
+import { turnToInfoCenterView } from '../lib/interiors/infocenter-turn.ts'
 import { paintScoreCube } from '../lib/score-cube.ts'
 import { scoreState } from '../lib/session-state.ts'
 import { switchWorld } from '../lib/switch-world'
@@ -50,12 +51,12 @@ export class InfoScor extends World {
         case 'LeftArrow_Ctl':
           this.stopTutorial()
           this._leaving = true
-          void switchWorld({ ending: null })
+          void turnToInfoCenterView(this, this._building, 'infomain')
           return true
         case 'RightArrow_Ctl':
           this.stopTutorial()
           this._leaving = true
-          void switchWorld('infodoor')
+          void turnToInfoCenterView(this, this._building, 'infodoor')
           return true
         case 'Book_Ctl':
           void this.openBook()
@@ -100,8 +101,7 @@ export class InfoScor extends World {
   }
 
   public override async activate(composer: Composer): Promise<void> {
-    this._building.activate(composer)
-    super.activate(composer)
+    this._building.activateWithWorld(composer, () => super.activate(composer))
     this._leaving = false
     const visit = ++this._visit
     const texture = await paintScoreCube(this.worldGroup, engine.currentSaveGame)
