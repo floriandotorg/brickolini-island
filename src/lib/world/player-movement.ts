@@ -7,6 +7,7 @@ import type { BoundaryManager } from './boundary-manager'
 import type { VehicleType } from './dashboard'
 import { MouseLook, planarMovement } from './mouse-navigation.ts'
 import { NAV_REFERENCE_TICK_HZ, NavController } from './nav-controller.ts'
+import { limitClimb } from './slope-limit.ts'
 
 const CAM_HEIGHT = 1.25
 const MAX_ROT_VEL = 80
@@ -166,6 +167,13 @@ export class PlayerMovement {
       return hit.point.clone().add(offset)
     }
     return null
+  }
+
+  private _groundNormalAt(position: THREE.Vector3): THREE.Vector3 | null {
+    const downRay = new THREE.Raycaster(position.clone().add(new THREE.Vector3(0, 3, 0)), new THREE.Vector3(0, -1, 0), 0, 1000)
+    updateRaycastMatrices(this._groundGroup)
+    const hit = downRay.intersectObjects(this._groundGroup)[0]
+    return hit?.face == null ? null : hit.face.normal.clone().transformDirection(hit.object.matrixWorld)
   }
 
   private _calculateNewVel = (targetVel: number, currentVel: number, accel: number, delta: number): number => {
@@ -410,6 +418,13 @@ export class PlayerMovement {
     let toPos = fromPos.clone()
     const moveVec = (mouseWasd ? planarMovement(forward, new THREE.Vector3(0, 1, 0), this._linearVel, this._strafeVel, maxVelCurrent) : forward.clone().multiplyScalar(this._linearVel)).multiplyScalar(delta)
     moveVec.y += this._verticalVel * delta
+
+    if (!this._slewMode && !this._flightMode && moveVec.lengthSq() > 0) {
+      const groundNormal = this._groundNormalAt(fromPos.clone().add(moveVec))
+      if (groundNormal != null) {
+        moveVec.copy(limitClimb(moveVec, groundNormal))
+      }
+    }
 
     if (moveVec.length() > 0) {
       if (this._slewMode) {

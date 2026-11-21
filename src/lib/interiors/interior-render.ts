@@ -83,7 +83,9 @@ export class InteriorRender extends Render {
       }
       lighting.worldShadowMatrices.value[n].copy(shadow.matrix)
       lighting.worldShadowTexel.value.setComponent(n, Math.max(shadow.radius * 0.5, 1) / shadow.mapSize.x)
-      lighting.worldShadowBias.value.set(shadow.bias, shadow.normalBias)
+      if (n === 0) {
+        lighting.worldShadowBias.value.set(shadow.bias, shadow.normalBias)
+      }
       ++count
     }
     lighting.worldShadowCount.value = count

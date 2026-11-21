@@ -2,6 +2,17 @@ import * as THREE from 'three'
 import { CSM } from 'three/addons/csm/CSM.js'
 import { markSharedShaderHook } from '../effect/render-batches.ts'
 
+const SHADOW_MAP_SIZE = 2048
+const CASCADE_DISTANCES = [16, 72]
+const NORMAL_BIAS_TEXELS = 1.5
+
+const splitCascades = (_cascades: number, _near: number, far: number, target: number[]): void => {
+  for (const distance of CASCADE_DISTANCES) {
+    target.push(Math.min(distance / far, 1))
+  }
+  target.push(1)
+}
+
 export class CascadedShadows {
   private _csm: CSM | null = null
   private _sun: THREE.DirectionalLight | null = null
@@ -19,7 +30,7 @@ export class CascadedShadows {
       created = true
       this._sun = sun
       sun.castShadow = false
-      this._csm = new CSM({ camera, parent: scene, cascades: 3, maxFar: 600, mode: 'practical', shadowMapSize: 2048, shadowBias: -0.00005, lightDirection: new THREE.Vector3().subVectors(sun.target.position, sun.position).normalize() })
+      this._csm = new CSM({ camera, parent: scene, cascades: 3, maxFar: 600, mode: 'custom', customSplitsCallback: splitCascades, shadowMapSize: SHADOW_MAP_SIZE, shadowBias: -0.00005, lightDirection: new THREE.Vector3().subVectors(sun.target.position, sun.position).normalize() })
       this._csm.fade = true
       this._csm.updateFrustums()
     }
@@ -32,7 +43,7 @@ export class CascadedShadows {
     for (const light of csm.lights) {
       light.color.copy(sun.color)
       light.intensity = sun.intensity || this._intensity
-      light.shadow.normalBias = 0.025
+      light.shadow.normalBias = ((light.shadow.camera.right - light.shadow.camera.left) / SHADOW_MAP_SIZE) * NORMAL_BIAS_TEXELS
       light.shadow.radius = 2
     }
     this._intensity = sun.intensity || this._intensity

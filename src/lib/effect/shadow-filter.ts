@@ -6,7 +6,7 @@ export const shadowFilterFunctions = `
 float filterShadowMap(sampler2DShadow shadowMap, vec3 coord, vec3 coordDx, vec3 coordDy, vec2 spacing, vec2 texel) {
   float determinant = coordDx.x * coordDy.y - coordDx.y * coordDy.x;
   vec2 depthSlope = abs(determinant) > 1e-14 ? vec2(coordDy.y * coordDx.z - coordDx.y * coordDy.z, coordDx.x * coordDy.z - coordDy.x * coordDx.z) / determinant : vec2(0.0);
-  depthSlope = clamp(depthSlope * spacing, vec2(-0.002), vec2(0.002)) / spacing;
+  depthSlope = clamp(depthSlope * spacing, vec2(-0.0005), vec2(0.0005)) / spacing;
   float depth = coord.z - dot(abs(depthSlope), texel);
   float visibility = 0.0;
   for (int y = 0; y < 4; ++y) {

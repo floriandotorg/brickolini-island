@@ -261,6 +261,10 @@ body.mouse-look #crosshair {
   display: block;
 }
 
+body.mouse-look #crosshair.suspended {
+  display: none;
+}
+
 #crosshair.active {
   width: 26px;
   height: 26px;

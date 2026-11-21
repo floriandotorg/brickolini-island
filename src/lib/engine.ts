@@ -183,9 +183,15 @@ class Engine {
     if (previous !== this.input.mouseWasd) {
       this.input.clear()
     }
-    if ((!this.input.mouseWasd || this.input.vehicleMode) && document.pointerLockElement === this._canvas) {
+    this._crosshair.classList.toggle('suspended', !this.input.mouseWasd)
+    if (!this._keepsPointerLock && document.pointerLockElement === this._canvas) {
       document.exitPointerLock()
     }
+  }
+
+  private get _keepsPointerLock(): boolean {
+    const loading = !this._worldReady || this._state === 'transition'
+    return getSettings().mouseWasd && !this.paused && !this.isPresenting && (loading || (this._world?.canNavigate ?? false)) && !(this._world?.drivingVehicle ?? false)
   }
   public readonly music = new BackgroundMusic<AudioAction>(action => this.getAudio(action, 'music'))
   private readonly _pauseReasons = new Set<string>()
@@ -527,6 +533,9 @@ class Engine {
       activePointer = null
       lastPointerEvent = null
       this.input.clear()
+    }
+    const releasePointer = () => {
+      cancelPointer()
       if (document.pointerLockElement === canvas) {
         document.exitPointerLock()
       }
@@ -551,7 +560,7 @@ class Engine {
       }
     })
     this._cancelPointer = cancelPointer
-    window.addEventListener('resize', cancelPointer)
+    window.addEventListener('resize', releasePointer)
     canvas.addEventListener('pointerdown', event => {
       canvas.focus({ preventScroll: true })
       if (this._audioListener.context.state !== 'running') {
@@ -626,17 +635,17 @@ class Engine {
         this.input.pointerMove(point(event))
       }
     })
-    canvas.addEventListener('pointercancel', cancelPointer)
+    canvas.addEventListener('pointercancel', releasePointer)
     canvas.addEventListener('lostpointercapture', () => {
       if (activePointer != null) {
-        cancelPointer()
+        releasePointer()
       }
     })
     canvas.addEventListener('contextmenu', event => event.preventDefault())
-    window.addEventListener('blur', cancelPointer)
+    window.addEventListener('blur', releasePointer)
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
-        cancelPointer()
+        releasePointer()
       }
     })
     document.addEventListener('keydown', event => {
@@ -654,7 +663,7 @@ class Engine {
       }
       if (event.code === 'Escape' && (document.pointerLockElement === canvas || performance.now() < this._ignoreEscapeUntil)) {
         event.preventDefault()
-        cancelPointer()
+        releasePointer()
         return
       }
       this._updateMouseControls()
