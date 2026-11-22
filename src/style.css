@@ -15,16 +15,6 @@
   font-family: "w95fa", "Tahoma", "Verdana", sans-serif;
 }
 
-#settings-dialog {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  max-width: 500px;
-  max-height: 90dvh;
-  overflow-y: auto;
-}
-
 .xr-button {
   position: fixed;
   bottom: 1rem;
@@ -76,23 +66,323 @@ body {
 }
 
 #settings-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   box-sizing: border-box;
-  width: min(500px, calc(100vw - 24px));
-  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  width: min(600px, calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  min-width: 0;
+  max-width: none;
+  max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   margin: 0;
+  padding: 4px;
+  overflow: hidden;
+  border: none;
   color: #000;
+  background: #c3c3c3;
+  box-shadow:
+    inset -1px -1px #000,
+    inset 1px 1px #dedede,
+    inset -2px -2px #808080,
+    inset 2px 2px #fff;
   overscroll-behavior: contain;
+}
+
+#settings-dialog:not([open]) {
+  display: none;
+}
+
+#settings-dialog.is-dragged {
+  transform: none;
+}
+
+#settings-dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+#settings-dialog .settings-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 3px 3px 6px;
+  color: #fff;
+  background: linear-gradient(to right, #000080, #1084d0);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#settings-dialog .settings-titlebar h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: bold;
+  line-height: 20px;
+}
+
+@media (pointer: fine) {
+  #settings-dialog .settings-titlebar {
+    cursor: move;
+  }
+}
+
+#settings-dialog .settings-x {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+}
+
+#settings-dialog .settings-x::before,
+#settings-dialog .settings-x::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 2px;
+  background: #000;
+}
+
+#settings-dialog .settings-x::before {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+#settings-dialog .settings-x::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+#settings-dialog .settings-tabs {
+  flex: none;
+  margin: 10px 8px 0;
+  padding-inline: 4px;
+}
+
+#settings-dialog .settings-tabs .tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
+
+#settings-dialog .settings-tabs .tab:not(.is-active) {
+  z-index: auto;
+  height: 32px;
+  margin: 0;
+  padding: 8px 4px;
+}
+
+#settings-dialog .settings-tabs .tab:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: -6px;
+}
+
+#settings-dialog .settings-panels {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 8px;
+  padding: 14px 12px;
+  overflow-y: auto;
+  box-shadow:
+    inset -1px -1px #000,
+    inset -2px -2px #808080,
+    inset 2px 0 #fff;
   touch-action: pan-y;
 }
 
-#settings-dialog .dialog,
 #settings-dialog fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
   min-width: 0;
-  max-width: 100%;
+  margin: 0;
+  padding: 10px 12px 12px;
 }
 
-#settings-dialog input,
-#settings-dialog select {
+#settings-dialog .settings-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+#settings-dialog .settings-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+#settings-dialog .settings-panel > fieldset {
+  align-self: stretch;
+}
+
+#settings-dialog .settings-columns {
+  display: block;
+  columns: 2 240px;
+  column-gap: 14px;
+}
+
+#settings-dialog .settings-columns > * {
+  margin-bottom: 14px;
+  break-inside: avoid;
+}
+
+#settings-dialog .settings-columns > .settings-row {
+  column-span: all;
+}
+
+#settings-dialog .settings-panel.is-inactive {
+  display: none;
+}
+
+@media (min-width: 600px) and (min-height: 700px) {
+  #settings-dialog .settings-panels {
+    display: grid;
+  }
+
+  #settings-dialog .settings-panel {
+    grid-area: 1 / 1;
+  }
+
+  #settings-dialog .settings-panel.is-inactive {
+    display: flex;
+    visibility: hidden;
+  }
+
+  #settings-dialog .settings-columns.is-inactive {
+    display: block;
+  }
+}
+
+#settings-dialog .win98-select {
+  width: 100%;
+}
+
+#settings-dialog .win98-select-button {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 30px;
+  padding: 3px;
+  color: #000;
+  text-align: left;
+  background: #fff;
+  box-shadow:
+    inset -1px -1px #fff,
+    inset 1px 1px #808080,
+    inset -2px -2px #dedede,
+    inset 2px 2px #000;
+}
+
+#settings-dialog .win98-select-button::after {
+  content: none;
+}
+
+#settings-dialog .win98-select-value {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#settings-dialog .win98-select-button:focus-visible .win98-select-value,
+#settings-dialog .win98-select-button[aria-expanded="true"] .win98-select-value {
+  color: #fff;
+  background: #000080;
+}
+
+#settings-dialog .win98-select-arrow {
+  position: relative;
+  flex: none;
+  width: 20px;
+  background: #c3c3c3;
+  box-shadow:
+    inset -1px -1px #000,
+    inset 1px 1px #dedede,
+    inset -2px -2px #808080,
+    inset 2px 2px #fff;
+}
+
+#settings-dialog .win98-select-arrow::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border-top: 4px solid #000;
+  border-right: 4px solid transparent;
+  border-left: 4px solid transparent;
+  transform: translate(-50%, -25%);
+}
+
+#settings-dialog .win98-select-button:active .win98-select-arrow,
+#settings-dialog .win98-select-button[aria-expanded="true"] .win98-select-arrow {
+  box-shadow:
+    inset 1px 1px #808080,
+    inset -1px -1px #808080;
+}
+
+#settings-dialog .win98-select-list {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  max-height: min(50dvh, 320px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  color: #000;
+  font: inherit;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #000;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+#settings-dialog .win98-select-list li {
+  padding: 3px 6px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+#settings-dialog .win98-select-list li.is-active {
+  color: #fff;
+  background: #000080;
+}
+
+#settings-dialog .win98-select-button:disabled {
+  color: #808080;
+  background: #c3c3c3;
+}
+
+#settings-dialog .settings-hint {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.3;
+  color: #404040;
+}
+
+#settings-dialog .settings-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 8px 6px;
+}
+
+#settings-dialog .settings-ok {
+  min-width: 96px;
+}
+
+#settings-dialog input {
   max-width: 100%;
 }
 
@@ -201,19 +491,51 @@ body {
 }
 
 @media (pointer: coarse) {
-  #settings-dialog button,
-  #settings-dialog select,
+  #settings-dialog button:not(.settings-x),
   #settings-dialog .checkbox {
     min-height: 44px;
   }
 
-  #settings-dialog input[type="range"] {
-    height: 36px;
+  #settings-dialog .win98-select-button {
+    height: 44px;
   }
 
-  #settings-dialog input[type="number"],
-  #settings-dialog select {
-    font-size: 16px;
+  #settings-dialog .win98-select-arrow {
+    width: 32px;
+  }
+
+  #settings-dialog .win98-select-list li {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+
+  #settings-dialog .settings-x {
+    width: 36px;
+    height: 32px;
+  }
+
+  #settings-dialog .settings-titlebar {
+    padding-block: 4px;
+  }
+
+  #settings-dialog .settings-panels {
+    scrollbar-width: thin;
+  }
+}
+
+@media (max-height: 500px) {
+  #settings-dialog .settings-tabs {
+    margin-top: 6px;
+  }
+
+  #settings-dialog .settings-panels {
+    padding-block: 10px;
+  }
+
+  #settings-dialog .settings-footer {
+    padding-block: 6px 4px;
   }
 }
 

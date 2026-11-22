@@ -9,6 +9,7 @@ import { addOceanHorizon, createIslandWater, isOceanMaterial } from '../world/wa
 import { BinaryReader } from './binary-reader'
 import { getAction, getFile, getFileUrl } from './load'
 import { colorFromName, createGeometryAndMaterials } from './mesh'
+import { prepareVehicleLods } from './vehicle-wheels'
 import { WDB } from './wdb'
 
 let wdb: WDB.File | null = null
@@ -17,7 +18,7 @@ type CreatedMeshes = { meshes: THREE.Mesh[]; lod: WDB.Lod; texture: string | THR
 const createdMeshes: CreatedMeshes[] = []
 const modelLods = new Map<RoiModel, { lods: readonly WDB.Lod[]; entry: CreatedMeshes }>()
 let maximumLod: number | null = null
-const selectLod = (lods: readonly WDB.Lod[]): WDB.Lod | undefined => lods[lodIndex(lods.length, maximumLod, getSettings().islandQuality)]
+const selectLod = (lods: readonly WDB.Lod[]): WDB.Lod | undefined => lods[lodIndex(lods.length, maximumLod)]
 const trackLods = (model: RoiModel, lods: readonly WDB.Lod[], entry: CreatedMeshes): void => {
   createdMeshes.push(entry)
   modelLods.set(model, { lods, entry })
@@ -32,8 +33,8 @@ export const setMaximumLod = (maximum: number): void => {
     const meshes = createGeometryAndMaterials(lod, entry.customColor, entry.texture, entry.type).map(([geometry, material], n) => {
       const mesh = new RaycastMesh(geometry, material)
       mesh.name = `${model.name}-${n + 1}`
-      mesh.castShadow = getSettings().graphics.shadows
-      mesh.receiveShadow = mesh.castShadow
+      mesh.castShadow = true
+      mesh.receiveShadow = true
       if (isOceanMaterial(material)) {
         addOceanHorizon(mesh)
       }
@@ -377,20 +378,24 @@ const roiToMesh = async (roi: WDB.Roi, parts: WDB.Part[], animation: WDB.Animati
     }
   }
 
-  const lods = (() => {
-    switch (roi.data.type) {
-      case 'lods':
-        return roi.data.lods
-      case 'reference':
-        for (const part of parts) {
-          if (part.name.toLowerCase() === roi.data.reference.toLowerCase()) {
-            return part.lods
+  const lods = await prepareVehicleLods(
+    roi3d.name,
+    (() => {
+      switch (roi.data.type) {
+        case 'lods':
+          return roi.data.lods
+        case 'reference':
+          for (const part of parts) {
+            if (part.name.toLowerCase() === roi.data.reference.toLowerCase()) {
+              return part.lods
+            }
           }
-        }
-        console.warn(`${roi.name} wanted to reference ${roi.data.reference}`)
-        return null
-    }
-  })()
+          console.warn(`${roi.name} wanted to reference ${roi.data.reference}`)
+          return null
+      }
+    })(),
+    getWdb,
+  )
   const lod = lods == null ? undefined : selectLod(lods)
   if (lod != null) {
     roiModel.offsetIndex = lod.meshesBeforeOffset.length
@@ -408,23 +413,10 @@ const roiToMesh = async (roi: WDB.Roi, parts: WDB.Part[], animation: WDB.Animati
         continue
       }
 
-      let newMaterial: THREE.Material | null = null
-      if (getSettings().graphics.pbrMaterials && (roi3d.name === 'rcgreen' || roi3d.name === 'rcblack') && material.name === 'lego black') {
-        newMaterial = new THREE.MeshPhysicalMaterial({
-          color: 0x1a1a1a,
-          roughness: 0.7,
-          metalness: 0.0,
-          clearcoat: 0.1,
-          clearcoatRoughness: 0.5,
-        })
-      }
-
-      const mesh = new RaycastMesh(geometry, newMaterial ?? material)
+      const mesh = new RaycastMesh(geometry, material)
       mesh.name = `${roiModel.name}-${++n}`.toLowerCase()
-      if (getSettings().graphics.shadows) {
-        mesh.castShadow = true
-        mesh.receiveShadow = true
-      }
+      mesh.castShadow = true
+      mesh.receiveShadow = true
       if (isOceanMaterial(mesh.material)) {
         addOceanHorizon(mesh)
       }
@@ -460,10 +452,7 @@ export const getWorld = async (name: WdbWorldName): Promise<THREE.Group> => {
   }
   const group = new THREE.Group()
   group.name = `${name.toLowerCase()}_world`
-  const island = islandModelName(
-    world.models.map(model => model.roi.name),
-    getSettings().islandQuality,
-  )
+  const island = islandModelName(world.models.map(model => model.roi.name))
   for (const model of world.models) {
     if (['isle', 'isle_lo', 'isle_hi'].includes(model.roi.name.toLowerCase()) && model.roi.name !== island) {
       continue
@@ -502,10 +491,8 @@ const getPart = async (name: string, part: WDB.Part, color: WDB.Color | null, te
   for (const [geometry, material] of createGeometryAndMaterials(lod, color, texture, 'part')) {
     const mesh = new RaycastMesh(geometry, material)
     mesh.name = `${name}-${++n}`.toLowerCase()
-    if (getSettings().graphics.shadows) {
-      mesh.castShadow = true
-      mesh.receiveShadow = true
-    }
+    mesh.castShadow = true
+    mesh.receiveShadow = true
     result.model.add(mesh)
     meshes.push(mesh)
   }

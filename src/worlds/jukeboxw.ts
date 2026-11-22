@@ -122,9 +122,7 @@ export class JukeBox extends World {
   }
 
   private adjustVolume(delta: number): void {
-    const volume = getSettings().volume
-    const music = Math.min(1, Math.max(0, volume.music + delta))
-    setSettings({ volume: { ...volume, music } })
+    setSettings({ musicVolume: Math.min(1, Math.max(0, getSettings().musicVolume + delta)) })
     engine.updateVolumes(false)
   }
 }

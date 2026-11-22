@@ -94,8 +94,9 @@ float sunContactVisibility(vec3 position, vec3 normal, float stepJitter) {
       break;
     }
     float depth = texture(tDepth, sampleUv).r;
-    float separation = viewPosition(sampleUv, depth).z - samplePosition.z;
-    if (depth < 0.999999 && separation > 0.015 && separation < 0.16) {
+    vec3 occluder = viewPosition(sampleUv, depth);
+    float separation = occluder.z - samplePosition.z;
+    if (depth < 0.999999 && separation > 0.015 && separation < 0.16 && dot(occluder - position, normal) > 0.02) {
       float border = smoothstep(0.0, 0.04, min(min(sampleUv.x, sampleUv.y), min(1.0 - sampleUv.x, 1.0 - sampleUv.y)));
       visibility = min(visibility, 1.0 - 0.45 * border * (1.0 - distance / 0.6));
     }

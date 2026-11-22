@@ -22,6 +22,10 @@ const fragmentShader = `
   uniform sampler2D islandShore;
   uniform vec4 islandShoreBounds;
   uniform vec3 islandSkyColor;
+  uniform sampler2D islandHistory;
+  uniform mat4 islandHistoryView;
+  uniform mat4 islandHistoryViewProjection;
+  uniform float islandHistoryValid;
 
   varying vec4 worldPosition;
 
@@ -36,6 +40,58 @@ const fragmentShader = `
 
   float islandLinearDepth(float value) {
     return islandCameraRange.x * islandCameraRange.y / (islandCameraRange.y - value * (islandCameraRange.y - islandCameraRange.x));
+  }
+
+  vec3 islandHistoryUv(vec3 point) {
+    vec4 clip = islandHistoryViewProjection * vec4(point, 1.0);
+    return clip.w <= 0.0 ? vec3(-1.0) : vec3(clip.xy / clip.w * 0.5 + 0.5, -(islandHistoryView * vec4(point, 1.0)).z);
+  }
+
+  float islandHistoryBehind(vec3 point, out vec2 uv) {
+    vec3 projected = islandHistoryUv(point);
+    uv = projected.xy;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+      return -1e5;
+    }
+    return projected.z - texture2D(islandHistory, uv).a;
+  }
+
+  vec4 islandScreenReflection(vec3 origin, vec3 direction) {
+    float travelled = 0.0;
+    float stride = 0.3;
+    bool inFront = false;
+    for (int n = 0; n < 40; ++n) {
+      float previous = travelled;
+      travelled += stride;
+      stride *= 1.1;
+      vec2 uv;
+      float behind = islandHistoryBehind(origin + direction * travelled, uv);
+      if (behind < -1e4) {
+        return vec4(0.0);
+      }
+      if (behind <= 0.0) {
+        inFront = true;
+        continue;
+      }
+      float thickness = stride * 2.0 + 0.5;
+      if (inFront && behind < thickness) {
+        float near = previous;
+        float far = travelled;
+        for (int m = 0; m < 5; ++m) {
+          float middle = 0.5 * (near + far);
+          if (islandHistoryBehind(origin + direction * middle, uv) > 0.0) {
+            far = middle;
+          } else {
+            near = middle;
+          }
+        }
+        islandHistoryBehind(origin + direction * far, uv);
+        float border = smoothstep(0.0, 0.08, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+        float reach = 1.0 - smoothstep(25.0, 40.0, float(n));
+        return vec4(texture2D(islandHistory, uv).rgb, border * reach * (1.0 - smoothstep(0.5, 1.0, behind / thickness)));
+      }
+    }
+    return vec4(0.0);
   }
 
   void main() {
@@ -71,7 +127,14 @@ const fragmentShader = `
     float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
     vec3 reflected = reflect(-eyeDirection, normal);
     vec3 sky = mix(islandSkyColor * vec3(0.85, 0.95, 1.05), islandSkyColor * vec3(0.6, 0.78, 1.0), clamp(reflected.y * 1.5, 0.0, 1.0)) * daylight;
-    color = mix(color, sky, clamp(fresnel, 0.0, 0.55));
+    float reflectance = clamp(fresnel, 0.0, 0.55);
+    if (islandHistoryValid > 0.5 && distance < 160.0) {
+      vec4 hit = islandScreenReflection(worldPosition.xyz + vec3(0.0, 0.05, 0.0), normalize(reflected + vec3(0.0, 0.02, 0.0)));
+      float strength = hit.a * (1.0 - smoothstep(110.0, 160.0, distance));
+      sky = mix(sky, hit.rgb, strength * 0.6);
+      reflectance = max(reflectance, strength * 0.18);
+    }
+    color = mix(color, sky, reflectance);
 
     vec3 halfway = normalize(sunDirection + eyeDirection);
     float glint = pow(max(dot(normal, halfway), 0.0), 600.0) * smoothstep(0.55, 0.85, detail);
@@ -189,6 +252,8 @@ const extendToHorizon = (material: THREE.Material): void => {
 
 export const isOceanMaterial = (material: THREE.Material): boolean => material.name.toLowerCase() === 'ocean flat'
 
+export const isWaterSurface = (object: THREE.Object3D): boolean => object instanceof Water || (object instanceof THREE.Mesh && object.material instanceof THREE.Material && isOceanMaterial(object.material))
+
 export const addOceanHorizon = (ocean: THREE.Mesh<THREE.BufferGeometry, THREE.Material>): void => {
   extendToHorizon(ocean.material)
   const horizon = new THREE.Mesh(createHorizonGeometry(ocean.geometry), ocean.material)
@@ -219,6 +284,10 @@ const createWater = (geometry: THREE.BufferGeometry, map: THREE.Texture): Water 
     islandShore: { value: openSea },
     islandShoreBounds: { value: new THREE.Vector4(0, 0, 1, 1) },
     islandSkyColor: { value: new THREE.Color(0xa8cddd) },
+    islandHistory: { value: null },
+    islandHistoryView: { value: new THREE.Matrix4() },
+    islandHistoryViewProjection: { value: new THREE.Matrix4() },
+    islandHistoryValid: { value: 0 },
   })
   water.material.vertexShader = horizonVertexDeclaration + replaceOnce(water.material.vertexShader, 'gl_Position = projectionMatrix * mvPosition;', `gl_Position = projectionMatrix * mvPosition;\n${horizonVertex}`)
   water.material.fragmentShader = horizonFragmentDeclaration + fragmentShader

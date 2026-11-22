@@ -119,7 +119,7 @@ export abstract class Race extends IsleBase {
     this.camera,
     this._groundGroup,
     () => this.boundaryManager.walls,
-    () => this._isleMesh,
+    () => this.freeRoamObstacles,
   )
   private readonly _controlsRender = new Render2D()
   private readonly _controls = new ControlsCollection(this._controlsRender)

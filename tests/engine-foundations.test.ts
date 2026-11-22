@@ -117,11 +117,21 @@ test('gamepad centers the dead zone, prefers keyboard input, and maps diagonal P
   const input = new InputManager()
   const buttons = Array.from({ length: 16 }, (_, n) => ({ pressed: n === 12 || n === 15, touched: false, value: 0 }))
   const pad = { axes: [0.05, -0.05], buttons, connected: true, index: 0, id: 'test', mapping: 'standard', timestamp: 0, hapticActuators: [], vibrationActuator: null }
-  assert.deepEqual(input.getGamepad([pad], -1), { x: 50, y: 50, pov: 45 })
+  assert.deepEqual(input.getGamepad([pad]), { x: 50, y: 50, pov: 45 })
   input.keyDown('ArrowUp')
-  assert.equal(input.getGamepad([pad], 0), null)
+  assert.equal(input.getGamepad([pad]), null)
   input.keyUp('ArrowUp')
-  assert.equal(input.getGamepad([], -1), null)
+  assert.equal(input.getGamepad([]), null)
+})
+
+test('gamepad is picked automatically from the first pad that is being used', () => {
+  const input = new InputManager()
+  const idleButtons = Array.from({ length: 16 }, () => ({ pressed: false, touched: false, value: 0 }))
+  const idle = { axes: [0.02, -0.03], buttons: idleButtons, connected: true, index: 0, id: 'idle', mapping: 'standard', timestamp: 0, hapticActuators: [], vibrationActuator: null }
+  const active = { ...idle, axes: [1, 0], index: 1, id: 'active' }
+  assert.equal(input.getGamepad([idle]), null)
+  assert.deepEqual(input.getGamepad([null, idle, active]), { x: 100, y: 50, pov: null })
+  assert.equal(input.getGamepad([{ ...active, connected: false }]), null)
 })
 
 test('transition durations match the scan line and no-animation modes', () => {

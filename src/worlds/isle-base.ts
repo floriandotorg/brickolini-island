@@ -123,6 +123,10 @@ export abstract class IsleBase extends World {
   private _shoreline: Shoreline | null = null
   private _temporarySkyColor: { h: number; s: number; l: number } | null = null
   protected _isleMesh: THREE.Object3D | null = null
+
+  protected get freeRoamObstacles(): THREE.Object3D[] {
+    return [this.worldGroup]
+  }
   protected _bikeRoi: Roi3D | null = null
   protected _motobkRoi: Roi3D | null = null
   protected _skateRoi: Roi3D | null = null
@@ -323,63 +327,9 @@ export abstract class IsleBase extends World {
         this._waters.add(object)
       }
     })
-    if (settings.graphics.distanceFog) {
-      this.scene.fog = new THREE.Fog(0xa8cddd, 100, 380)
-    }
-    if (settings.graphics.contactShadows) {
-      this._contactShadows = new ContactShadows(this.scene, settings.graphics.shadows ? 0.12 : 0.25)
-    }
-    if (settings.graphics.sun) {
-      const sky = new Sky()
-      sky.scale.setScalar(10000)
-      this.scene.add(sky)
-      const skyOutput = 'gl_FragColor = vec4( texColor, 1.0 );'
-      if (!sky.material.fragmentShader.includes(skyOutput)) {
-        throw new Error('Unsupported sky shader')
-      }
-      sky.material.fragmentShader = sky.material.fragmentShader.replace(skyOutput, 'gl_FragColor = vec4( min( texColor * 0.3, vec3( 24.0 ) ), 1.0 );')
-      sky.material.uniforms.turbidity.value = 3
-      sky.material.uniforms.rayleigh.value = 1.5
-      sky.material.uniforms.mieCoefficient.value = 0.005
-      sky.material.uniforms.mieDirectionalG.value = 0.8
-
-      if (!settings.graphics.pbrMaterials) {
-        this._ambientLight = new THREE.AmbientLight()
-        this.scene.add(this._ambientLight)
-      }
-
-      const sunLight = new THREE.DirectionalLight()
-      if (settings.graphics.shadows) {
-        configureShadow(sunLight)
-      }
-      this.scene.add(sunLight)
-
-      this._sun = {
-        type: 'modern',
-        sunLight,
-        sky,
-      }
-
-      this._updateSun()
-    } else {
-      const ambientLight = new THREE.AmbientLight(new THREE.Color(0.3, 0.3, 0.3))
-      this.scene.add(ambientLight)
-      const sunLight = new THREE.PointLight(0xffffff, 1, 1000, 0)
-      this.scene.add(sunLight)
-      const directionalLight = new THREE.DirectionalLight(0xffffff)
-      if (settings.graphics.shadows) {
-        configureShadow(directionalLight)
-      }
-      this.scene.add(directionalLight)
-
-      this._sun = {
-        type: 'original',
-        sunLight,
-        directionalLight,
-      }
-
-      this._updateSun()
-    }
+    this._applyFog(settings.graphics.distanceFog)
+    this._applyContactShadows(settings.graphics.contactShadows, settings.graphics.shadows)
+    this._createSun(settings.graphics.sun, settings.graphics.pbrMaterials)
 
     // spell-checker: ignore brdg jailbrdg racebrdg
     for (const name of ['isle_hi', 'isle', 'isle_lo', 'inf-brdg', 'jailbrdg', 'racebrdg']) {
@@ -392,10 +342,8 @@ export abstract class IsleBase extends World {
       }
       this._groundGroup.push(object)
     }
-    if (settings.graphics.grass) {
-      this._grass = new Grass(this._groundGroup.filter(object => object.name.startsWith('isle')))
-      this.scene.add(this._grass.group)
-    }
+    this._applyGrass(settings.graphics.grass)
+    this._graphicsReady = true
     if (this._waters.size > 0) {
       const level = Math.max(...[...this._waters].map(water => new THREE.Box3().setFromObject(water).max.y))
       const terrain = this._groundGroup.filter(object => object.name.startsWith('isle'))
@@ -410,8 +358,136 @@ export abstract class IsleBase extends World {
     if (settings.graphics.pbrMaterials) {
       await manager.whenIdle()
       engine.renderer.shadowMap.needsUpdate = true
-      this.replaceEnvironment(getEnvironmentGenerator(engine.renderer).fromScene(this.scene, 0, 0.1, 1000, { size: 1024, position: new THREE.Vector3(-15, 10, -1) }), 0.3)
+      this._captureEnvironment()
     }
+  }
+
+  private _graphicsReady = false
+  private _contactShadowsOpacity: number | null = null
+
+  private _captureEnvironment(): void {
+    this.replaceEnvironment(getEnvironmentGenerator(engine.renderer).fromScene(this.scene, 0, 0.1, 1000, { size: 1024, position: new THREE.Vector3(-15, 10, -1) }), 0.3)
+  }
+
+  public override applyGraphicsSettings(): void {
+    super.applyGraphicsSettings()
+    if (!this._graphicsReady) {
+      return
+    }
+    const graphics = getSettings().graphics
+    this._applyFog(graphics.distanceFog)
+    this._applyContactShadows(graphics.contactShadows, graphics.shadows)
+    this._applyGrass(graphics.grass)
+    if (graphics.sun !== (this._sun.type === 'modern')) {
+      this._removeSun()
+      this._createSun(graphics.sun, graphics.pbrMaterials)
+      this._render.resetShadows()
+      if (graphics.pbrMaterials) {
+        this._captureEnvironment()
+      }
+    }
+  }
+
+  private _applyFog(enabled: boolean): void {
+    if (enabled === (this.scene.fog != null)) {
+      return
+    }
+    this.scene.fog = enabled ? new THREE.Fog(0xa8cddd, 100, 380) : null
+  }
+
+  private _applyContactShadows(enabled: boolean, shadows: boolean): void {
+    const opacity = enabled ? (shadows ? 0.12 : 0.25) : null
+    if (opacity === this._contactShadowsOpacity) {
+      return
+    }
+    this._contactShadows?.dispose()
+    this._contactShadows = opacity == null ? null : new ContactShadows(this.scene, opacity)
+    this._contactShadowsOpacity = opacity
+  }
+
+  private _applyGrass(enabled: boolean): void {
+    if (enabled === (this._grass != null)) {
+      return
+    }
+    this._grass?.dispose()
+    this._grass = enabled ? new Grass(this._groundGroup.filter(object => object.name.startsWith('isle'))) : null
+    if (this._grass != null) {
+      this.scene.add(this._grass.group)
+    }
+  }
+
+  private _createSun(modern: boolean, pbrMaterials: boolean): void {
+    if (modern) {
+      const sky = new Sky()
+      sky.scale.setScalar(10000)
+      this.scene.add(sky)
+      const skyOutput = 'gl_FragColor = vec4( texColor, 1.0 );'
+      if (!sky.material.fragmentShader.includes(skyOutput)) {
+        throw new Error('Unsupported sky shader')
+      }
+      sky.material.fragmentShader = sky.material.fragmentShader.replace(skyOutput, 'gl_FragColor = vec4( min( texColor * 0.3, vec3( 24.0 ) ), 1.0 );')
+      sky.material.uniforms.turbidity.value = 3
+      sky.material.uniforms.rayleigh.value = 1.5
+      sky.material.uniforms.mieCoefficient.value = 0.005
+      sky.material.uniforms.mieDirectionalG.value = 0.8
+
+      if (!pbrMaterials) {
+        this._ambientLight = new THREE.AmbientLight()
+        this.scene.add(this._ambientLight)
+      }
+
+      const sunLight = new THREE.DirectionalLight()
+      configureShadow(sunLight, getSettings().graphics.shadows)
+      this.scene.add(sunLight)
+
+      this._sun = {
+        type: 'modern',
+        sunLight,
+        sky,
+      }
+      if (this._temporarySkyColor == null) {
+        this.scene.background = null
+      }
+    } else {
+      this._ambientLight = new THREE.AmbientLight(new THREE.Color(0.3, 0.3, 0.3))
+      this.scene.add(this._ambientLight)
+      const sunLight = new THREE.PointLight(0xffffff, 1, 1000, 0)
+      this.scene.add(sunLight)
+      const directionalLight = new THREE.DirectionalLight(0xffffff)
+      configureShadow(directionalLight, getSettings().graphics.shadows)
+      this.scene.add(directionalLight)
+
+      this._sun = {
+        type: 'original',
+        sunLight,
+        directionalLight,
+      }
+    }
+    this._updateSun()
+  }
+
+  private _removeSun(): void {
+    this._ambientLight?.removeFromParent()
+    this._ambientLight?.dispose()
+    this._ambientLight = null
+    switch (this._sun.type) {
+      case 'modern':
+        this._sun.sky.removeFromParent()
+        this._sun.sky.geometry.dispose()
+        this._sun.sky.material.dispose()
+        this._sun.sunLight.removeFromParent()
+        this._sun.sunLight.dispose()
+        break
+      case 'original':
+        this._sun.sunLight.removeFromParent()
+        this._sun.sunLight.dispose()
+        this._sun.directionalLight.removeFromParent()
+        this._sun.directionalLight.dispose()
+        break
+      case 'none':
+        break
+    }
+    this._sun = { type: 'none' }
   }
 
   private readonly _mutedActorSounds = new Map<THREE.PositionalAudio, number>()

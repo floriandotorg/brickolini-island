@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as THREE from 'three'
 import { createAmbientOcclusionSamples, getRenderSize, getSurfaceProperties } from '../src/lib/graphics.ts'
-import { getSettings, setPreset } from '../src/lib/settings.ts'
+import { getSettings, setPreset, setSettings } from '../src/lib/settings.ts'
 import { ContactShadows } from '../src/lib/world/contact-shadows.ts'
 import { configureShadow, updateFocusedShadow } from '../src/lib/world/lighting.ts'
 import { computeShoreDistances } from '../src/lib/world/shoreline.ts'
@@ -137,6 +137,41 @@ test('graphics presets preserve original and migrate existing enhanced settings'
     setPreset('original')
     values.delete('settings.graphics.highDpi')
     assert.equal(getSettings().graphics.highDpi, false)
+  } finally {
+    if (previous != null) {
+      Object.defineProperty(globalThis, 'localStorage', previous)
+    } else {
+      Reflect.deleteProperty(globalThis, 'localStorage')
+    }
+  }
+})
+
+test('post-processing effects are separate options that migrate from the old combined toggle', () => {
+  const values = new Map<string, string>()
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) } })
+  try {
+    setPreset('hd')
+    assert.deepEqual(
+      [getSettings().graphics.bloom, getSettings().graphics.depthOfField, getSettings().graphics.filmGrain, getSettings().graphics.plasticEdges, getSettings().graphics.screenSpaceShadows, getSettings().graphics.motionBlur, getSettings().graphics.globalIllumination],
+      [false, false, false, false, false, true, false],
+    )
+    setPreset('next-gen')
+    for (const key of ['bloom', 'depthOfField', 'filmGrain', 'plasticEdges', 'screenSpaceShadows', 'motionBlur', 'globalIllumination'] as const) {
+      assert.equal(getSettings().graphics[key], true)
+    }
+    values.clear()
+    values.set('settings.graphics.preset', 'custom')
+    values.set('settings.graphics.postProcessing', 'true')
+    values.set('settings.graphics.pbrMaterials', 'true')
+    assert.equal(getSettings().graphics.bloom, true)
+    assert.equal(getSettings().graphics.filmGrain, true)
+    assert.equal(getSettings().graphics.globalIllumination, true)
+    values.set('settings.graphics.postProcessing', 'false')
+    assert.equal(getSettings().graphics.depthOfField, false)
+    assert.equal(getSettings().musicVolume, 1)
+    setSettings({ musicVolume: 0.4 })
+    assert.equal(getSettings().musicVolume, 0.4)
   } finally {
     if (previous != null) {
       Object.defineProperty(globalThis, 'localStorage', previous)

@@ -6,7 +6,7 @@ import * as THREE from 'three'
 import { engine } from '../engine'
 import { getSurfaceProperties } from '../graphics.ts'
 import { VehicleTextureSlots } from '../save-game'
-import { getSettings } from '../settings'
+import { getSettings, onGraphicsSettingsChange } from '../settings'
 import { getFileUrl, manager } from './load'
 import { RoiModel } from './model'
 import { WDB } from './wdb'
@@ -76,6 +76,28 @@ export const replaceNamedTexture = (name: string, texture: THREE.Texture): void 
   }
 }
 
+const configureTextureFiltering = (texture: THREE.Texture): void => {
+  const smooth = getSettings().graphics.textureFiltering
+  texture.magFilter = smooth ? THREE.LinearFilter : THREE.NearestFilter
+  texture.minFilter = smooth ? THREE.LinearMipmapLinearFilter : THREE.NearestFilter
+  texture.anisotropy = smooth ? Math.min(8, engine.renderer.capabilities.getMaxAnisotropy()) : 1
+}
+
+const applyTextureFiltering = (): void => {
+  for (const texture of textures.values()) {
+    if (texture.image == null) {
+      continue
+    }
+    const minFilter = texture.minFilter
+    configureTextureFiltering(texture)
+    if (texture.minFilter !== minFilter) {
+      texture.needsUpdate = true
+    }
+  }
+}
+
+onGraphicsSettingsChange(applyTextureFiltering)
+
 const createTexture = (name: string, source: 'model' | 'part' | 'image'): THREE.Texture => {
   const sourceToPath = {
     model: 'model_textures',
@@ -95,13 +117,7 @@ const createTexture = (name: string, source: 'model' | 'part' | 'image'): THREE.
     texture.colorSpace = THREE.SRGBColorSpace
     texture.wrapS = THREE.RepeatWrapping
     texture.wrapT = THREE.RepeatWrapping
-    texture.magFilter = THREE.NearestFilter
-    texture.minFilter = THREE.NearestFilter
-    if (getSettings().graphics.textureFiltering) {
-      texture.magFilter = THREE.LinearFilter
-      texture.minFilter = THREE.LinearMipmapLinearFilter
-      texture.anisotropy = Math.min(8, engine.renderer.capabilities.getMaxAnisotropy())
-    }
+    configureTextureFiltering(texture)
   })
   loaded.name = name.toLowerCase()
   textures.set(url, loaded)

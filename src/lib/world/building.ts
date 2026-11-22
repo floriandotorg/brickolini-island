@@ -146,9 +146,7 @@ export class Building {
         const sunLight = new THREE.PointLight(0xffffff, 1, 1000, 0)
         world.scene.add(sunLight)
         const directionalLight = new THREE.DirectionalLight(0xffffff)
-        if (getSettings().graphics.shadows) {
-          configureShadow(directionalLight)
-        }
+        configureShadow(directionalLight, getSettings().graphics.shadows)
         world.scene.add(directionalLight)
       }
     }

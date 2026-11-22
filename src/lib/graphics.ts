@@ -14,10 +14,13 @@ export const getSurfaceProperties = (name: string) => {
   const rubber = surface.includes('rubber') || surface.includes('tire')
   return {
     metalness: 0,
-    roughness: terrain ? 0.95 : road ? 0.85 : rubber ? 0.8 : glass ? 0.12 : 0.32,
+    roughness: terrain ? 0.95 : road ? 0.85 : rubber ? 0.68 : glass ? 0.12 : 0.32,
     clearcoat: terrain || road || rubber ? 0 : glass ? 0.4 : 0.25,
     clearcoatRoughness: 0.2,
     specularIntensity: glass ? 0.8 : 0.45,
+    sheen: rubber ? 0.5 : 0,
+    sheenRoughness: 0.5,
+    sheenColor: 0x5a5a5a,
     iridescence: 0,
   }
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { Render, type Render3D } from '../effect/composer.ts'
 import { getEnvironmentGenerator } from '../effect/environment.ts'
-import { WorldShadingEffect } from '../effect/world-shading.ts'
+import { WorldShadingEffect, type WorldShadingOptions } from '../effect/world-shading.ts'
 import { getSettings } from '../settings.ts'
 import type { VehicleType } from '../vehicle-types.ts'
 import { configureInteriorCamera, VehicleInterior, WORLD_SHADOW_CASCADES } from './vehicle-interior.ts'
@@ -32,6 +32,11 @@ void main() {
   return target
 }
 
+const interiorShading = (): WorldShadingOptions => {
+  const graphics = getSettings().graphics
+  return { ambientOcclusion: false, toneMapping: graphics.toneMapping === 'filmic', plasticEdges: graphics.plasticEdges, contactShadows: graphics.shadows && graphics.screenSpaceShadows }
+}
+
 export class InteriorRender extends Render {
   public readonly scene = new THREE.Scene()
   public readonly camera = new THREE.PerspectiveCamera(50, 4 / 3, 0.01, 10)
@@ -46,7 +51,7 @@ export class InteriorRender extends Render {
   private _height = 1
   private _world: Render3D | null = null
   private readonly _clearColor = new THREE.Color()
-  private readonly _shading = new WorldShadingEffect(this.camera, this._depth, false, getSettings().graphics.toneMapping === 'filmic')
+  private readonly _shading = new WorldShadingEffect(this.camera, this._depth, interiorShading())
   private _skyEnvironment: THREE.WebGLRenderTarget | null = null
 
   public constructor() {
@@ -160,6 +165,7 @@ export class InteriorRender extends Render {
       renderer.setRenderTarget(this._target)
       renderer.render(this.scene, this.camera)
       this._shading.updateSun(this.scene)
+      this._shading.configure(interiorShading())
     } finally {
       renderer.setRenderTarget(target)
       renderer.setClearColor(this._clearColor, alpha)

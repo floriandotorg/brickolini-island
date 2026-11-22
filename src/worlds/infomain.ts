@@ -76,6 +76,7 @@ import { act1State, helicopterState, infocenterState, vehicleReturn } from '../l
 import { getSettings } from '../lib/settings'
 import { discardCachedWorlds, discardWorld, getPreviousWorldName, rememberPreviousWorld, restorePreviousWorld, switchToPreviousWorld, switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
+import { registerShadowCaster } from '../lib/world/lighting.ts'
 import { Plants } from '../lib/world/plants'
 import { World, type WorldSpawn } from '../lib/world/world'
 import { Name } from './regbook'
@@ -509,13 +510,9 @@ export class InfoMain extends World {
     centerPointLight.position.set(1.5, -4, 1)
     this.scene.add(centerPointLight)
 
-    if (getSettings().graphics.shadows) {
-      leftPointLight.castShadow = true
-      leftPointLight.shadow.radius = 1.5
-      rightPointLight.castShadow = true
-      rightPointLight.shadow.radius = 1.5
-      centerPointLight.castShadow = true
-      centerPointLight.shadow.radius = 1.5
+    for (const light of [leftPointLight, rightPointLight, centerPointLight]) {
+      registerShadowCaster(light, getSettings().graphics.shadows)
+      light.shadow.radius = 1.5
     }
 
     this.scene.add(await Plants.place(this, Plants.World.IMAIN))

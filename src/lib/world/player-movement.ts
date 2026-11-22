@@ -3,11 +3,13 @@ import type { Boundary } from '../assets/boundary'
 import { engine } from '../engine'
 import { updateRaycastMatrices } from '../matrix-cache.ts'
 import { getSettings } from '../settings'
+import { intersectVisible } from '../visible-raycast.ts'
 import type { BoundaryManager } from './boundary-manager'
 import type { VehicleType } from './dashboard'
 import { MouseLook, planarMovement } from './mouse-navigation.ts'
 import { NAV_REFERENCE_TICK_HZ, NavController } from './nav-controller.ts'
 import { limitClimb } from './slope-limit.ts'
+import { isWaterSurface } from './water.ts'
 
 const CAM_HEIGHT = 1.25
 const MAX_ROT_VEL = 80
@@ -66,13 +68,13 @@ export class PlayerMovement {
   private readonly _camera: THREE.PerspectiveCamera
   private readonly _groundGroup: THREE.Object3D[]
   private readonly _getBoundaryWalls: () => THREE.Object3D
-  private readonly _getIsleMesh: () => THREE.Object3D | null
+  private readonly _getFreeRoamObstacles: () => readonly THREE.Object3D[]
 
-  constructor(camera: THREE.PerspectiveCamera, groundGroup: THREE.Object3D[], getBoundaryWalls: () => THREE.Object3D, getIsleMesh: () => THREE.Object3D | null) {
+  constructor(camera: THREE.PerspectiveCamera, groundGroup: THREE.Object3D[], getBoundaryWalls: () => THREE.Object3D, getFreeRoamObstacles: () => readonly THREE.Object3D[]) {
     this._camera = camera
     this._groundGroup = groundGroup
     this._getBoundaryWalls = getBoundaryWalls
-    this._getIsleMesh = getIsleMesh
+    this._getFreeRoamObstacles = getFreeRoamObstacles
   }
 
   get slewMode(): boolean {
@@ -159,20 +161,23 @@ export class PlayerMovement {
     }
   }
 
-  private _tryGetGroundPosition(position: THREE.Vector3, offset = new THREE.Vector3(0, CAM_HEIGHT, 0)): THREE.Vector3 | null {
-    const downRay = new THREE.Raycaster(position.clone().add(new THREE.Vector3(0, 1, 0)), new THREE.Vector3(0, -1, 0), 0, 1000)
+  private _groundHitAt(position: THREE.Vector3, height = 1): THREE.Intersection | undefined {
+    const downRay = new THREE.Raycaster(position.clone().add(new THREE.Vector3(0, height, 0)), new THREE.Vector3(0, -1, 0), 0, 1000)
     updateRaycastMatrices(this._groundGroup)
-    const hit = downRay.intersectObjects(this._groundGroup)[0]
-    if (hit) {
-      return hit.point.clone().add(offset)
-    }
-    return null
+    return downRay.intersectObjects(this._groundGroup)[0]
+  }
+
+  private _tryGetGroundPosition(position: THREE.Vector3, offset = new THREE.Vector3(0, CAM_HEIGHT, 0)): THREE.Vector3 | null {
+    return this._groundHitAt(position)?.point.add(offset) ?? null
+  }
+
+  private _overWater(position: THREE.Vector3): boolean {
+    const hit = this._groundHitAt(position)
+    return hit != null && isWaterSurface(hit.object)
   }
 
   private _groundNormalAt(position: THREE.Vector3): THREE.Vector3 | null {
-    const downRay = new THREE.Raycaster(position.clone().add(new THREE.Vector3(0, 3, 0)), new THREE.Vector3(0, -1, 0), 0, 1000)
-    updateRaycastMatrices(this._groundGroup)
-    const hit = downRay.intersectObjects(this._groundGroup)[0]
+    const hit = this._groundHitAt(position, 3)
     return hit?.face == null ? null : hit.face.normal.clone().transformDirection(hit.object.matrixWorld)
   }
 
@@ -189,12 +194,12 @@ export class PlayerMovement {
     const pos = startPos.clone()
     const MAX_ITERATIONS = 5
     const COLLISION_BUFFER = 0.5
-    const isleMesh = this._getIsleMesh()
+    const obstacles = getSettings().freeRoam ? this._getFreeRoamObstacles() : []
 
     for (let n = 0; n < MAX_ITERATIONS && remaining.length() > EPSILON; ++n) {
       const dir = remaining.clone().normalize()
       const ray = new THREE.Raycaster(pos, dir, 0, remaining.length() + COLLISION_BUFFER)
-      const hit = getSettings().freeRoam && isleMesh != null ? ray.intersectObject(isleMesh)[0] : ray.intersectObject(this._getBoundaryWalls())[0]
+      const hit = obstacles.length > 0 ? intersectVisible(ray, obstacles)[0] : ray.intersectObject(this._getBoundaryWalls())[0]
 
       if (!hit) {
         totalMove.add(remaining)
@@ -242,13 +247,11 @@ export class PlayerMovement {
   }
 
   getGroundPosition(position: THREE.Vector3, offset = new THREE.Vector3(0, CAM_HEIGHT, 0)): THREE.Vector3 {
-    const downRay = new THREE.Raycaster(position.clone().add(new THREE.Vector3(0, 1, 0)), new THREE.Vector3(0, -1, 0), 0, 1000)
-    updateRaycastMatrices(this._groundGroup)
-    const hit = downRay.intersectObjects(this._groundGroup)[0]
-    if (hit) {
-      return hit.point.clone().add(offset)
+    const ground = this._tryGetGroundPosition(position, offset)
+    if (ground == null) {
+      throw new Error('No ground hit')
     }
-    throw new Error('No ground hit')
+    return ground
   }
 
   placeOnGround(object: THREE.Object3D, offset = new THREE.Vector3(0, CAM_HEIGHT, 0)): void {
@@ -275,6 +278,7 @@ export class PlayerMovement {
     if (boundary == null) {
       return null
     }
+    const fromBoundary = boundary
     const oldUp = boundary.normal
     const offset = this._flightMode || engine.isPresenting ? 0 : CAM_HEIGHT
     const position = fromPos.clone().addScaledVector(oldUp, -offset)
@@ -298,7 +302,8 @@ export class PlayerMovement {
         }
       }
     }
-    if (!this.canMove(position, target)) {
+    if (!this.canMove(position, target) || (vehicleType == null && !target.equals(position) && this._overWater(target))) {
+      boundary = fromBoundary
       target = position
     }
     const up = boundary.normal
@@ -325,7 +330,10 @@ export class PlayerMovement {
 
   update(delta: number, vehicleType: VehicleType | null, maximumSpeed?: number): { fromPos: THREE.Vector3; toPos: THREE.Vector3; normalizedSpeed: number } {
     if (this._externalVelocity.lengthSq() > 0.0001) {
-      this._camera.position.copy(this.constrainDisplacement(this._camera.position, this._externalVelocity.clone().multiplyScalar(delta)))
+      const pushed = this.constrainDisplacement(this._camera.position, this._externalVelocity.clone().multiplyScalar(delta))
+      if (vehicleType != null || this._slewMode || this._flightMode || !this._overWater(pushed)) {
+        this._camera.position.copy(pushed)
+      }
       this._externalVelocity.multiplyScalar(Math.max(0, 1 - delta * 4))
     }
     const mouseWasd = engine.input.mouseWasd && !engine.isPresenting
@@ -348,8 +356,7 @@ export class PlayerMovement {
       flags.right = false
       this.navigation.setTargets(320, 240, false)
     }
-    const settings = getSettings()
-    const pad = settings.gamepad ? engine.input.getGamepad(navigator.getGamepads(), settings.gamepadIndex) : null
+    const pad = engine.input.getGamepad(navigator.getGamepads?.() ?? [])
     if (!mouseWasd && pad?.pov != null) {
       this._lookYaw = -THREE.MathUtils.degToRad(pad.pov)
     }
@@ -432,14 +439,23 @@ export class PlayerMovement {
       } else {
         const slideMove = this._collideAndSlide(this._camera.position, moveVec)
         if (slideMove.length() > EPSILON) {
-          this._camera.position.add(slideMove)
-          toPos = this._camera.position.clone()
+          toPos.add(slideMove)
         }
       }
     }
 
-    if (!this._slewMode && !this._flightMode) {
-      this.placeOnGround(this._camera, new THREE.Vector3(0, engine.isPresenting ? 0 : CAM_HEIGHT, 0))
+    if (!this._slewMode) {
+      if (this._flightMode) {
+        this._camera.position.copy(toPos)
+      } else {
+        const hit = this._groundHitAt(toPos)
+        if (hit != null && (vehicleType != null || !isWaterSurface(hit.object))) {
+          this._camera.position.copy(hit.point)
+          this._camera.position.y += engine.isPresenting ? 0 : CAM_HEIGHT
+        } else {
+          toPos = fromPos.clone()
+        }
+      }
     }
 
     this._camera.rotateY(this._lookYaw)

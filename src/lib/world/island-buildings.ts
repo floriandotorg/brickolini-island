@@ -2,7 +2,6 @@ import type { IsleBase } from '../../worlds/isle-base'
 import { advanceClickState, clickAnimationId } from '../customization-rules'
 import { engine } from '../engine'
 import type { BuildingState } from '../save-game'
-import { getSettings } from '../settings'
 import { canCustomize, playCustomizationFeedback } from './customization'
 import type { ClickAction } from './world'
 
@@ -27,7 +26,7 @@ export const ISLAND_BUILDINGS = [
 
 export const HOUSE_VARIANTS = ['haus1', 'haus4', 'haus5', 'haus6', 'haus7'] as const
 
-export const activeHouseVariant = (state: BuildingState): number => (getSettings().islandQuality === 'high' ? state.nextVariant : 0)
+export const activeHouseVariant = (state: BuildingState): number => state.nextVariant
 
 export const defaultBuildingState = (): BuildingState => ({ nextVariant: 0, entries: ISLAND_BUILDINGS.map(() => ({ sound: 4, move: 0, mood: 1, counter: -1 })) })
 
@@ -80,7 +79,7 @@ export class IslandBuildings {
     if (allowed) {
       state.entries[index] = advanceClickState(entry, player, 'building')
     }
-    if (player === 'pepper' && (info.flags & 1) !== 0 && entry.counter === -1 && getSettings().islandQuality === 'high') {
+    if (player === 'pepper' && (info.flags & 1) !== 0 && entry.counter === -1) {
       state.nextVariant = (state.nextVariant + 1) % HOUSE_VARIANTS.length
     }
     save.buildings = state

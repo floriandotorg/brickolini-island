@@ -71,7 +71,7 @@ export class Act2 extends IsleBase {
     this.camera,
     this._groundGroup,
     () => this.boundaryManager.walls,
-    () => this._isleMesh,
+    () => this.freeRoamObstacles,
   )
   public readonly destruction = new Destruction(this)
   private _phase: Phase = 'initial'

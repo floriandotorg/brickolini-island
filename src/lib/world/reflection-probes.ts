@@ -52,6 +52,12 @@ export class ReflectionProbes {
     }
   }
 
+  public suspend(): void {
+    for (const probe of this._probes) {
+      probe.ready.value = 0
+    }
+  }
+
   public prepare(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     const position = camera.getWorldPosition(new THREE.Vector3())
     const key = `${Math.floor(position.x / extent.x)},${Math.floor(position.y / extent.y)},${Math.floor(position.z / extent.z)}`

@@ -24,7 +24,7 @@ const { PlayerMovement }: { PlayerMovement: typeof PlayerMovementType } = await 
 const { engine }: { engine: { input: InputManager } } = await import(engineUrl)
 hooks.deregister()
 
-const createMovement = () => {
+const createMovement = (surfaces: Mesh[] = []) => {
   engine.input.clear()
   engine.input.mouseWasd = false
   const camera = new PerspectiveCamera()
@@ -34,12 +34,40 @@ const createMovement = () => {
   ground.rotateX(-Math.PI / 2)
   const movement = new PlayerMovement(
     camera,
-    [ground],
+    [ground, ...surfaces],
     () => new Group(),
-    () => null,
+    () => [],
   )
   return { camera, movement, input: engine.input }
 }
+
+const surfaceAhead = (height: number, name: string) => {
+  const surface = new Mesh(new PlaneGeometry(20, 20), new MeshBasicMaterial({ name }))
+  surface.rotateX(-Math.PI / 2)
+  surface.position.set(0, height, -10.25)
+  return surface
+}
+
+test('walking stops at exposed water but a jetski can cross it', () => {
+  const { camera, movement, input } = createMovement([surfaceAhead(0.1, 'Ocean flat')])
+  input.keyDown('ArrowUp')
+  for (let n = 0; n < 60; ++n) {
+    movement.update(1 / 60, null)
+  }
+  assert.ok(camera.position.z < 0 && camera.position.z >= -0.25)
+  movement.update(0.2, 'jetski')
+  assert.ok(camera.position.z < -0.25)
+})
+
+test('a bridge above water remains walkable', () => {
+  const { camera, movement, input } = createMovement([surfaceAhead(0.1, 'Ocean flat'), surfaceAhead(0.2, 'bridge')])
+  input.keyDown('ArrowUp')
+  for (let n = 0; n < 60; ++n) {
+    movement.update(1 / 60, null)
+  }
+  assert.ok(camera.position.z < -0.25)
+  assert.ok(Math.abs(camera.position.y - 1.45) < 1e-6)
+})
 
 test('inactive mouse targets cannot resume movement after arrow keys are released', () => {
   const { camera, movement, input } = createMovement()

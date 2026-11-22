@@ -13,6 +13,7 @@ import { type AudioType, engine, type NormalizedMouseEvent } from '../engine'
 import { PendingActions } from '../pending-actions'
 import { ReferenceCache } from '../reference-cache'
 import { SceneIndex } from '../scene-index.ts'
+import { intersectVisible, isRenderedIn } from '../visible-raycast.ts'
 import { Actor, ColliderType } from './actor'
 import { ExtraActor } from './actors/extra-actor'
 import { BoundaryManager } from './boundary-manager'
@@ -35,6 +36,7 @@ const MAX_SHOVE_VELOCITY = 40
 const COLLISION_EPSILON = 1e-4
 const SMALL_CLICK_TARGET_SIZE = 4
 const SMALL_CLICK_TARGET_PADDING = 0.15
+const CLICK_COPLANAR_TOLERANCE = 0.05
 const _shoveVel = new THREE.Vector3()
 const _segAb = new THREE.Vector3()
 const _segAp = new THREE.Vector3()
@@ -1078,15 +1080,42 @@ export abstract class World {
     this._allowClick = true
   }
 
+  private _clickRoots(): THREE.Object3D[] {
+    const roots = new Set<THREE.Object3D>(this._worldGroup == null ? [] : [this._worldGroup])
+    for (const object of this._clickListeners.keys()) {
+      if (isRenderedIn(object, this.scene)) {
+        roots.add(object)
+      }
+    }
+    return [...roots].filter(root => {
+      for (let parent = root.parent; parent != null; parent = parent.parent) {
+        if (roots.has(parent)) {
+          return false
+        }
+      }
+      return true
+    })
+  }
+
   private _clickActionAt(event: NormalizedMouseEvent): ClickAction | null {
+    this._render.camera.updateWorldMatrix(true, false)
     this._raycaster.setFromCamera(new THREE.Vector2(event.ndcX, event.ndcY), this._render.camera)
-    const listeners = Array.from(this._clickListeners.keys())
-    const hit = this._raycaster.intersectObjects(listeners).find(hit => this._isVisible(hit.object))
-    const smallTarget = this._smallClickActionAlongRay(listeners, hit?.distance ?? Number.POSITIVE_INFINITY)
-    if (smallTarget != null || hit == null) {
+    const hits = intersectVisible(this._raycaster, this._clickRoots())
+    const occluderDistance = (hits[0]?.distance ?? Number.POSITIVE_INFINITY) + CLICK_COPLANAR_TOLERANCE
+    const smallTarget = this._smallClickActionAlongRay(occluderDistance)
+    if (smallTarget != null) {
       return smallTarget
     }
-    return this._resolveClickAction(hit.object)
+    for (const hit of hits) {
+      if (hit.distance > occluderDistance) {
+        break
+      }
+      const action = this._resolveClickAction(hit.object)
+      if (action != null) {
+        return action
+      }
+    }
+    return null
   }
 
   private _resolveClickAction(picked: THREE.Object3D): ClickAction | null {
@@ -1099,11 +1128,11 @@ export abstract class World {
     return null
   }
 
-  private _smallClickActionAlongRay(listeners: THREE.Object3D[], maximumDistance: number): ClickAction | null {
+  private _smallClickActionAlongRay(maximumDistance: number): ClickAction | null {
     let nearest: ClickAction | null = null
     let nearestDistance = maximumDistance
-    for (const object of listeners) {
-      if (!this._isVisible(object)) {
+    for (const object of this._clickListeners.keys()) {
+      if (!isRenderedIn(object, this.scene)) {
         continue
       }
       const box = this._clickTargetBox.setFromObject(object)
@@ -1136,7 +1165,7 @@ export abstract class World {
     this._raycaster.setFromCamera(new THREE.Vector2(normalizedX, normalizedY), this._render.camera)
     const hits = this._raycaster.intersectObjects(Array.from(this._clickListeners.keys()))
     for (const hit of hits) {
-      if (!this._isVisible(hit.object)) {
+      if (!isRenderedIn(hit.object, this.scene)) {
         continue
       }
       let obj: THREE.Object3D | null = hit.object
@@ -1150,16 +1179,6 @@ export abstract class World {
       return null
     }
     return null
-  }
-  private _isVisible(object: THREE.Object3D): boolean {
-    let current: THREE.Object3D | null = object
-    while (current != null) {
-      if (!current.visible) {
-        return false
-      }
-      current = current.parent
-    }
-    return true
   }
   public pointerUp(_event: NormalizedMouseEvent): void {}
   public pointerMove(_event: NormalizedMouseEvent): void {}
@@ -1325,7 +1344,12 @@ export abstract class World {
   }
 
   public activate(composer: Composer, _param?: unknown): void {
+    this.applyGraphicsSettings()
     composer.add(this._render)
+  }
+
+  public applyGraphicsSettings(): void {
+    this._render.applyGraphicsSettings()
   }
 
   private readonly _delays = new Set<{ remaining: number; resolve: (completed: boolean) => void }>()

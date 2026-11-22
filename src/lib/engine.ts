@@ -18,7 +18,7 @@ import { PlayerDirectory } from './player-directory.ts'
 import { isPlayerCharacter, SaveGame } from './save-game'
 import { getScoreHistory } from './score-history.ts'
 import { resetSession } from './session-state.ts'
-import { getSettings, withSettingsSnapshot } from './settings'
+import { getSettings, onGraphicsSettingsChange, withSettingsSnapshot } from './settings'
 import { Transition, type TransitionOptions } from './transition.ts'
 import type { VehicleType } from './world/dashboard'
 import type { World } from './world/world'
@@ -111,6 +111,7 @@ export const normalizeRect = (x: number, y: number, w: number, h: number, totalS
 
 export const AudioTypes = ['music', 'effects', 'speech', 'animations', 'cutscene'] as const
 export type AudioType = (typeof AudioTypes)[number]
+const AUDIO_MIX: Record<AudioType, number> = { music: 1, effects: 1, speech: 1, animations: 1, cutscene: 1 }
 
 export type Timeout = {
   get isExpired(): boolean
@@ -154,6 +155,7 @@ class Engine {
   private _renderer: THREE.WebGLRenderer
   private _composer: Composer
   private _mosaicEffect = new MosaicEffect()
+  private _filmGrainEffect = new FilmGrainEffect()
   private _cutsceneComposer: Composer
   private _cutsceneRender = new Render2D()
   private _cutsceneMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
@@ -185,8 +187,26 @@ class Engine {
     }
     this._crosshair.classList.toggle('suspended', !this.input.mouseWasd)
     if (!this._keepsPointerLock && document.pointerLockElement === this._canvas) {
+      this._resumePointerLock = true
+      this._exitingPointerLock = true
       document.exitPointerLock()
+    } else if (this._resumePointerLock && this.input.mouseWasd && !this.input.vehicleMode && this._keepsPointerLock && document.pointerLockElement == null) {
+      this._resumePointerLock = false
+      this._requestPointerLock()
     }
+  }
+
+  private _resumePointerLock = false
+  private _exitingPointerLock = false
+
+  private _requestPointerLock(): void {
+    if (typeof this._canvas.requestPointerLock !== 'function') {
+      return
+    }
+    try {
+      const request = this._canvas.requestPointerLock()
+      void request?.catch(() => {})
+    } catch {}
   }
 
   private get _keepsPointerLock(): boolean {
@@ -399,7 +419,7 @@ class Engine {
         stop()
       }
     }
-    const volumes = getSettings().volume
+    const volumes: Record<AudioType, number> = { ...AUDIO_MIX, music: getSettings().musicVolume }
     for (const audioType of AudioTypes) {
       const volume = volumes[audioType]
       const gain = this._gains[audioType].gain
@@ -485,18 +505,10 @@ class Engine {
       powerPreference: 'high-performance',
     })
 
-    if (getSettings().graphics.shadows) {
-      this._renderer.shadowMap.enabled = true
-      this._renderer.shadowMap.type = THREE.PCFShadowMap
-    }
-
+    this._renderer.shadowMap.type = THREE.PCFShadowMap
     this._composer = new Composer(this._canvas, this._renderer)
-
-    if (getSettings().graphics.postProcessing) {
-      this._composer.addEffect(new FilmGrainEffect())
-    }
-
-    this._composer.addEffect(this._mosaicEffect)
+    this._applyEngineGraphics()
+    onGraphicsSettingsChange(this._applyGraphicsSettings)
 
     this._cutsceneComposer = new Composer(this._canvas, this._renderer)
     this._cutsceneComposer.add(this._cutsceneRender)
@@ -535,6 +547,7 @@ class Engine {
       this.input.clear()
     }
     const releasePointer = () => {
+      this._resumePointerLock = false
       cancelPointer()
       if (document.pointerLockElement === canvas) {
         document.exitPointerLock()
@@ -545,6 +558,8 @@ class Engine {
       document.body.classList.toggle('mouse-look', locked)
       if (!locked) {
         this._ignoreEscapeUntil = performance.now() + 200
+        this._resumePointerLock &&= this._exitingPointerLock
+        this._exitingPointerLock = false
       }
       if (activePointer != null && lastPointerEvent != null) {
         this._world?.pointerUp(lastPointerEvent)
@@ -583,10 +598,7 @@ class Engine {
       }
       this._updateMouseControls()
       if (event.pointerType === 'mouse' && this.input.mouseWasd && !this.input.vehicleMode && document.pointerLockElement !== canvas && this._world?.canCaptureMouse(pointerEvent(event)) && typeof canvas.requestPointerLock === 'function') {
-        try {
-          const request = canvas.requestPointerLock()
-          void request?.catch(() => {})
-        } catch {}
+        this._requestPointerLock()
         return
       }
       activePointer = event.pointerId
@@ -931,6 +943,26 @@ class Engine {
 
   public resize = () => {
     this._setRendererSize()
+    this._redrawWhilePaused()
+  }
+
+  private _redrawWhilePaused(): void {
+    if (this.paused && this._state === 'game' && this._world != null) {
+      this._composer.render(this._elapsed)
+    }
+  }
+
+  private _applyEngineGraphics(): void {
+    const graphics = getSettings().graphics
+    this._renderer.shadowMap.enabled = graphics.shadows
+    this._composer.setEffects(graphics.filmGrain ? [this._filmGrainEffect, this._mosaicEffect] : [this._mosaicEffect])
+  }
+
+  private _applyGraphicsSettings = (): void => {
+    this._applyEngineGraphics()
+    this._setRendererSize()
+    this._world?.applyGraphicsSettings()
+    this._redrawWhilePaused()
   }
 
   private _setRendererSize = () => {
@@ -1041,13 +1073,12 @@ class Engine {
       this._updateCrosshair()
       if (this._world != null) {
         this._world.camera.getWorldPosition(this._cameraPosition)
-        const sound3d = getSettings().sound3d
-        this._world.soundCache.update(this._cameraPosition, sound3d)
+        this._world.soundCache.update(this._cameraPosition)
         for (const audio of this._positionalSounds) {
           if (audio.parent == null && !audio.isPlaying) {
             this._positionalSounds.delete(audio)
           } else {
-            audio.updateSpatial(this._cameraPosition, sound3d)
+            audio.updateSpatial(this._cameraPosition)
           }
         }
       }

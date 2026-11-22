@@ -16,7 +16,7 @@ const splitCascades = (_cascades: number, _near: number, far: number, target: nu
 export class CascadedShadows {
   private _csm: CSM | null = null
   private _sun: THREE.DirectionalLight | null = null
-  private readonly _materials = new WeakSet<THREE.Material>()
+  private readonly _previousHooks = new Map<THREE.Material, THREE.Material['onBeforeCompile']>()
   private _aspect = 0
   private _fov = 0
 
@@ -60,11 +60,11 @@ export class CascadedShadows {
 
   public setupMaterial(material: THREE.Material): void {
     const csm = this._csm
-    if (csm == null || !(material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshLambertMaterial || material instanceof THREE.MeshPhongMaterial) || this._materials.has(material)) {
+    if (csm == null || !(material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshLambertMaterial || material instanceof THREE.MeshPhongMaterial) || this._previousHooks.has(material)) {
       return
     }
-    this._materials.add(material)
     const previous = material.onBeforeCompile
+    this._previousHooks.set(material, previous)
     csm.setupMaterial(material)
     const compile = material.onBeforeCompile
     material.onBeforeCompile = (shader, renderer) => {
@@ -88,6 +88,16 @@ export class CascadedShadows {
       }
       this._csm.remove()
       this._csm.dispose()
+      this._csm = null
+    }
+    for (const [material, previous] of this._previousHooks) {
+      material.onBeforeCompile = previous
+    }
+    this._previousHooks.clear()
+    if (this._sun != null) {
+      this._sun.castShadow = true
+      this._sun.intensity = this._intensity
+      this._sun = null
     }
   }
 }

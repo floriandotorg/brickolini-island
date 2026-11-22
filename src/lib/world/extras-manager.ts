@@ -4,7 +4,6 @@ import type { Boundary } from '../assets/boundary'
 import { engine } from '../engine'
 import { allowedExtraLifetime, extraCycleIndices, initialExtraLocations, nextExtraPopulation } from '../extras-policy'
 import { locations } from '../locations'
-import { getSettings } from '../settings'
 import { ExtraActor } from './actors/extra-actor'
 import { CHARACTER_CYCLES, type CharacterName } from './character'
 import { extraCharacters, extraVehicles } from './extras-data'
@@ -96,7 +95,7 @@ export class ExtrasManager {
     if (this._time - this.lastActionTime > 10) {
       void this.addExtra()
     }
-    const population = nextExtraPopulation(this.numAllowedExtras, getSettings().islandQuality === 'high' ? 20 : 10, this._smoothed, delta)
+    const population = nextExtraPopulation(this.numAllowedExtras, 20, this._smoothed, delta)
     this.numAllowedExtras = population.count
     this._smoothed = population.smoothed
   }

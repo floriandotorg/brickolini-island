@@ -9,11 +9,18 @@ const up = new THREE.Vector3()
 const worldUp = new THREE.Vector3(0, 1, 0)
 const radius = 70
 
-export const configureShadow = (light: THREE.DirectionalLight, smoothFilter = true): void => {
+export const registerShadowCaster = (light: THREE.Light, castShadow: boolean): void => {
+  light.userData.shadowCaster = true
+  light.castShadow = castShadow
+}
+
+export const isShadowCaster = (object: THREE.Object3D): object is THREE.Light => object instanceof THREE.Light && object.userData.shadowCaster === true
+
+export const configureShadow = (light: THREE.DirectionalLight, castShadow = true, smoothFilter = true): void => {
   if (smoothFilter) {
     installSmoothShadowFilter()
   }
-  light.castShadow = true
+  registerShadowCaster(light, castShadow)
   light.shadow.mapSize.set(4096, 4096)
   light.shadow.bias = -0.0001
   light.shadow.normalBias = 0.04

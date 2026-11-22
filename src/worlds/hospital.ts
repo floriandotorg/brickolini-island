@@ -31,6 +31,7 @@ import type { PlayerCharacter } from '../lib/save-game'
 import { getSettings } from '../lib/settings'
 import { switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
+import { registerShadowCaster } from '../lib/world/lighting.ts'
 import { World } from '../lib/world/world'
 
 const introAnimations: RunAnimationAction[] = [hho002cl_RunAnim, hho004jk_RunAnim, hho007p1_RunAnim]
@@ -86,10 +87,8 @@ export class Hospital extends World {
     leftPointLight.position.set(-0.25, 1, 1)
     this.scene.add(leftPointLight)
 
-    if (getSettings().graphics.shadows) {
-      leftPointLight.castShadow = true
-      leftPointLight.shadow.radius = 1.5
-    }
+    registerShadowCaster(leftPointLight, getSettings().graphics.shadows)
+    leftPointLight.shadow.radius = 1.5
 
     const target = this.findRoi('actor_ha') ?? this.findRoi('*actor_ha')
     if (target == null) {

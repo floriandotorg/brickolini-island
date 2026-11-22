@@ -242,6 +242,10 @@ export class IrradianceGrid {
     return Math.min(1, (this._bounce * count + this._index) / (bounces * count))
   }
 
+  public suspend(): void {
+    this._ready.value = 0
+  }
+
   public prepare(scene: THREE.Scene): void {
     if (this._bounds.isEmpty()) {
       this._measureBounds(scene)

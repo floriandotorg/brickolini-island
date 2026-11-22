@@ -3,7 +3,7 @@ import { type LetterboxAnchor, letterboxBounds, RESOLUTION_RATIO } from '../engi
 import { getSettings } from '../settings.ts'
 import { CascadedShadows } from '../world/cascaded-shadows.ts'
 import { IrradianceGrid } from '../world/irradiance-grid.ts'
-import { updateFocusedShadow } from '../world/lighting.ts'
+import { isShadowCaster, updateFocusedShadow } from '../world/lighting.ts'
 import { ReflectionProbes } from '../world/reflection-probes.ts'
 import { Bloom, BloomEffect } from './bloom.ts'
 import { DepthOfField } from './depth-of-field.ts'
@@ -13,12 +13,13 @@ import { RenderBatches } from './render-batches.ts'
 import effectFrag from './shader/effect.glsl'
 import { compileFragmentShader } from './shader-pipeline.ts'
 import { WaterDepth } from './water-depth.ts'
-import { WorldShadingEffect } from './world-shading.ts'
+import { WorldShadingEffect, type WorldShadingOptions } from './world-shading.ts'
 
 export { Effect } from './effect.ts'
 
 export abstract class Render {
   private _effects: Effect[] = []
+  private _effectsRevision = 0
 
   public material = new THREE.ShaderMaterial()
 
@@ -35,10 +36,20 @@ export abstract class Render {
 
   public addEffect(effect: Effect): void {
     this._effects.push(effect)
+    ++this._effectsRevision
+  }
+
+  protected setEffects(effects: Effect[]): void {
+    this._effects = effects
+    ++this._effectsRevision
   }
 
   public get effects(): readonly Effect[] {
     return this._effects
+  }
+
+  public get effectsRevision(): number {
+    return this._effectsRevision
   }
 
   public get shader(): string {
@@ -71,47 +82,155 @@ export class Render3D extends Render {
   })
   private readonly _batches = new RenderBatches()
   private readonly _waterDepth = new WaterDepth()
-  private readonly _dof = getSettings().graphics.postProcessing ? new DepthOfField(this.camera, this._depth) : null
+  private _dof: DepthOfField | null = null
   private readonly _motionBlur = new MotionBlur(this._depth)
   private _processed: THREE.Texture | null = null
-  private readonly _bloom = getSettings().graphics.postProcessing ? new Bloom(this._depth) : null
+  private _bloom: { bloom: Bloom; effect: BloomEffect } | null = null
+  private _width = 1
+  private _height = 1
 
   public set probeDebug(value: boolean) {
     this._probes?.irradiance.showDebug(this.scene, this.camera, value)
   }
 
   public get probeStatus(): string {
-    return this._probes?.irradiance.status ?? 'off (needs PBR materials)'
+    if (!this._probesAvailable) {
+      return 'off (needs PBR materials)'
+    }
+    return this._globalIllumination ? (this._probes?.irradiance.status ?? 'off') : 'off (disabled in settings)'
   }
 
   public set motionBlur(value: boolean) {
-    this._motionBlur.enabled = value
+    this._motionBlurRequested = value
+    this._motionBlur.enabled = value && this._motionBlurAllowed
   }
 
+  private _motionBlurRequested = false
+  private _motionBlurAllowed = false
+  private _probesAvailable = false
+  private _globalIllumination = false
+
   public set cinematic(value: boolean) {
+    this._cinematic = value
     if (this._dof) {
       this._dof.cinematic = value
     }
   }
-  private _focusedShadows = getSettings().graphics.preset !== 'original'
-  private readonly _cascades = getSettings().graphics.shadows && getSettings().graphics.preset !== 'original' ? new CascadedShadows() : null
+  private _cinematic = false
+  private _focusedShadows = false
+  private _cascades: CascadedShadows | null = null
+  private _shadows: boolean | null = null
 
   constructor() {
     super()
     this.scene.add(this.camera)
     this.camera.name = 'camera'
     this.camera.rotation.order = 'YXZ'
+    this.applyGraphicsSettings()
+  }
+
+  public applyGraphicsSettings(): void {
     const graphics = getSettings().graphics
-    if (this._bloom != null) {
-      this.addEffect(new BloomEffect(this._bloom))
-    }
-    if (graphics.ambientOcclusion || graphics.toneMapping === 'filmic') {
-      this._worldShading = new WorldShadingEffect(this.camera, this._depth, graphics.ambientOcclusion, graphics.toneMapping === 'filmic')
-      this.addEffect(this._worldShading)
+    this._focusedShadows = graphics.preset !== 'original'
+    this._applyShadows(graphics.shadows, this._focusedShadows)
+    this._motionBlurAllowed = graphics.motionBlur
+    this._motionBlur.enabled = this._motionBlurRequested && graphics.motionBlur
+    this._applyGlobalIllumination(graphics.globalIllumination)
+    this._applyDepthOfField(graphics.depthOfField)
+    const bloomChanged = this._applyBloom(graphics.bloom)
+    const shadingChanged = this._applyWorldShading({ ambientOcclusion: graphics.ambientOcclusion, toneMapping: graphics.toneMapping === 'filmic', plasticEdges: graphics.plasticEdges, contactShadows: graphics.shadows && graphics.screenSpaceShadows })
+    if (bloomChanged || shadingChanged) {
+      this.setEffects([this._bloom?.effect, this._worldShading].filter(effect => effect != null))
     }
   }
 
-  private readonly _worldShading: WorldShadingEffect | null = null
+  private _applyGlobalIllumination(enabled: boolean): void {
+    this._globalIllumination = enabled && this._probesAvailable
+    if (this._globalIllumination && this._probes == null) {
+      this._probes = { irradiance: new IrradianceGrid(), reflections: new ReflectionProbes() }
+      this._preparedMaterials = new WeakSet()
+    }
+    if (!this._globalIllumination) {
+      this._probes?.irradiance.suspend()
+      this._probes?.reflections.suspend()
+    }
+  }
+
+  public resetShadows(): void {
+    this._cascades?.dispose()
+    this._cascades = this._shadows === true && this._focusedShadows ? new CascadedShadows() : null
+    this._preparedMaterials = new WeakSet()
+  }
+
+  private _applyShadows(enabled: boolean, cascaded: boolean): void {
+    if (this._shadows === enabled) {
+      return
+    }
+    const initial = this._shadows == null
+    this._shadows = enabled
+    this._cascades?.dispose()
+    this._cascades = enabled && cascaded ? new CascadedShadows() : null
+    this._preparedMaterials = new WeakSet()
+    if (initial) {
+      return
+    }
+    this.scene.traverse(object => {
+      if (isShadowCaster(object)) {
+        object.castShadow = enabled
+      }
+      if (object instanceof THREE.Mesh) {
+        for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+          if (material instanceof THREE.Material) {
+            material.needsUpdate = true
+          }
+        }
+      }
+    })
+  }
+
+  private _applyBloom(enabled: boolean): boolean {
+    if (enabled === (this._bloom != null)) {
+      return false
+    }
+    this._bloom?.bloom.dispose()
+    this._bloom = null
+    if (enabled) {
+      const bloom = new Bloom(this._depth)
+      bloom.setSize(this._width, this._height)
+      this._bloom = { bloom, effect: new BloomEffect(bloom) }
+    }
+    return true
+  }
+
+  private _applyDepthOfField(enabled: boolean): void {
+    if (enabled === (this._dof != null)) {
+      return
+    }
+    this._dof?.dispose()
+    this._dof = null
+    if (enabled) {
+      this._dof = new DepthOfField(this.camera, this._depth)
+      this._dof.resize(this._width, this._height)
+      this._dof.cinematic = this._cinematic
+    }
+  }
+
+  private _applyWorldShading(options: WorldShadingOptions): boolean {
+    this._worldShading?.configure(options)
+    const enabled = options.ambientOcclusion || options.toneMapping || options.plasticEdges || options.contactShadows
+    if (enabled === (this._worldShading != null)) {
+      return false
+    }
+    this._worldShading?.dispose()
+    this._worldShading = null
+    if (enabled) {
+      this._worldShading = new WorldShadingEffect(this.camera, this._depth, options)
+      this._worldShading.resize(this._width, this._height)
+    }
+    return true
+  }
+
+  private _worldShading: WorldShadingEffect | null = null
   private _probes: { irradiance: IrradianceGrid; reflections: ReflectionProbes } | null = null
 
   public get irradiance(): IrradianceGrid | null {
@@ -126,9 +245,8 @@ export class Render3D extends Render {
   }
 
   public enableProbes(): void {
-    if (this._probes == null && getSettings().graphics.pbrMaterials) {
-      this._probes = { irradiance: new IrradianceGrid(), reflections: new ReflectionProbes() }
-    }
+    this._probesAvailable = getSettings().graphics.pbrMaterials
+    this._applyGlobalIllumination(getSettings().graphics.globalIllumination)
   }
 
   public get texture(): THREE.Texture {
@@ -136,11 +254,13 @@ export class Render3D extends Render {
   }
 
   public resize(width: number, height: number): void {
+    this._width = width
+    this._height = height
     this._renderTarget.setSize(width, height)
     this._waterDepth.resize(width, height)
     this._dof?.resize(width, height)
     this._motionBlur.resize(width, height)
-    this._bloom?.setSize(width, height)
+    this._bloom?.bloom.setSize(width, height)
     this._worldShading?.resize(width, height)
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
@@ -180,8 +300,10 @@ export class Render3D extends Render {
     if (created || this._hookFrame++ % 4 === 0) {
       this._hookMaterials()
     }
-    this._probes?.irradiance.prepare(this.scene)
-    this._probes?.reflections.prepare(this.scene, this.camera)
+    if (this._globalIllumination) {
+      this._probes?.irradiance.prepare(this.scene)
+      this._probes?.reflections.prepare(this.scene, this.camera)
+    }
   }
 
   public async precompile(renderer: THREE.WebGLRenderer): Promise<void> {
@@ -205,18 +327,19 @@ export class Render3D extends Render {
 
   public render(renderer: THREE.WebGLRenderer): void {
     this._prepareMaterials()
-    const sun = this._probes == null ? null : this.scene.children.find(object => object instanceof THREE.DirectionalLight)
+    const probes = this._globalIllumination ? this._probes : null
+    const sun = probes == null ? null : this.scene.children.find(object => object instanceof THREE.DirectionalLight)
     const batching = renderer.extensions.has('WEBGL_multi_draw')
     try {
       if (batching && this._batches.prepare(this.scene)) {
         this._hookMaterials()
       }
-      if (this._probes != null) {
+      if (probes != null) {
         const phase = sun instanceof THREE.DirectionalLight ? Math.round(Math.atan2(sun.position.y - sun.target.position.y, sun.position.x - sun.target.position.x) * 8) : 0
-        this._probes.reflections.capture(renderer, this.scene)
-        this._probes.irradiance.update(renderer, this.scene, phase)
+        probes.reflections.capture(renderer, this.scene)
+        probes.irradiance.update(renderer, this.scene, phase)
       }
-      this._waterDepth.render(renderer, this.scene, this.camera)
+      this._waterDepth.render(renderer, this.scene, this.camera, this._renderTarget.texture, this._depth)
       renderer.setRenderTarget(this._renderTarget)
       if (this._focusedShadows && this._cascades == null) {
         if (batching) {
@@ -236,7 +359,7 @@ export class Render3D extends Render {
       renderer.render(this.scene, this.camera)
       this._worldShading?.updateSun(this.scene)
       this._worldShading?.renderScreenSpace(renderer)
-      this._bloom?.render(renderer, this._renderTarget.texture)
+      this._bloom?.bloom.render(renderer, this._renderTarget.texture)
       const focused = this._dof?.render(renderer, this._renderTarget.texture, this.camera) ?? null
       this._processed = this._motionBlur.render(renderer, focused ?? this._renderTarget.texture, this.camera) ?? focused
       if (this.material.uniforms.tDiffuse) {
@@ -252,7 +375,7 @@ export class Render3D extends Render {
     super.dispose()
     this._worldShading?.dispose()
     this._cascades?.dispose()
-    this._bloom?.dispose()
+    this._bloom?.bloom.dispose()
     this._waterDepth.dispose()
     this._dof?.dispose()
     this._motionBlur.dispose()
@@ -335,6 +458,7 @@ export class Composer {
 
   private _pipeline: Render[] = []
   private readonly _layers = new Map<Render, THREE.Mesh>()
+  private readonly _revisions = new Map<Render, number>()
   private _effects: Effect[] = []
   private _width = 1
   private _height = 1
@@ -374,7 +498,11 @@ export class Composer {
       let active = 0
       for (const render of this._pipeline) {
         const layer = this._layers.get(render)
+        if (this._revisions.get(render) !== render.effectsRevision) {
+          this._bindRender(render)
+        }
         if (layer != null) {
+          layer.material = render.material
           layer.visible = !render.empty
         }
         if (render.empty) {
@@ -431,9 +559,7 @@ export class Composer {
     }
   }
 
-  public add(render: Render): void {
-    render.resize(this._width, this._height)
-    this._pipeline.push(render)
+  private _bindRender(render: Render): void {
     render.material.dispose()
     render.material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -445,6 +571,17 @@ export class Composer {
       transparent: true,
     })
     render.bindEffects()
+    this._revisions.set(render, render.effectsRevision)
+    if (render instanceof Render3D) {
+      this._fused.get(render)?.dispose()
+      this._fused.delete(render)
+    }
+  }
+
+  public add(render: Render): void {
+    render.resize(this._width, this._height)
+    this._pipeline.push(render)
+    this._bindRender(render)
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), render.material)
     mesh.position.z = -100 + this._pipeline.length
     this._scene.add(mesh)
@@ -460,11 +597,24 @@ export class Composer {
     this._scene.clear()
     this._pipeline = []
     this._layers.clear()
+    this._revisions.clear()
     for (const material of this._fused.values()) {
       material.dispose()
     }
     this._fused.clear()
     this._directFrame = false
+  }
+
+  public setEffects(effects: readonly Effect[]): void {
+    if (effects.length === this._effects.length && effects.every((effect, n) => effect === this._effects[n])) {
+      return
+    }
+    this._effects = []
+    this._postMaterial.uniforms = { tDiffuse: this._postMaterial.uniforms.tDiffuse, uTime: this._postMaterial.uniforms.uTime }
+    for (const effect of effects) {
+      this.addEffect(effect)
+    }
+    this._postMaterial.needsUpdate = true
   }
 
   public addEffect(effect: Effect): void {

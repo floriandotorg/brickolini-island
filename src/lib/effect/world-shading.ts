@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
-import { getSettings } from '../settings.ts'
 import { createGradingLut } from './colour-grading.ts'
 import { Effect } from './effect.ts'
 import screenSpaceBlurFrag from './shader/screen-space-blur.glsl'
@@ -10,6 +9,8 @@ import worldShadingFrag from './shader/world-shading.glsl'
 const fullScreenVertex = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }'
 
 const createTarget = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })
+
+export type WorldShadingOptions = { ambientOcclusion: boolean; toneMapping: boolean; plasticEdges: boolean; contactShadows: boolean }
 
 export class WorldShadingEffect extends Effect {
   private readonly _sunDirection = new THREE.Vector3(0, 1, 0)
@@ -25,6 +26,10 @@ export class WorldShadingEffect extends Effect {
   private readonly _blurred = createTarget()
   private readonly _size = new THREE.Vector2(1, 1)
   private readonly _active = { value: false }
+  private readonly _ambientOcclusion = { value: false }
+  private readonly _filmic = { value: false }
+  private readonly _plasticEdges = { value: false }
+  private _contactShadows = false
   private readonly _shadingMaterial: THREE.ShaderMaterial
   private readonly _blurMaterial: THREE.ShaderMaterial
   private readonly _quad = new FullScreenQuad()
@@ -32,10 +37,10 @@ export class WorldShadingEffect extends Effect {
   public constructor(
     private readonly _camera: THREE.PerspectiveCamera,
     private readonly _depth: THREE.DepthTexture,
-    private readonly _ambientOcclusion: boolean,
-    private readonly _toneMapping: boolean,
+    options: WorldShadingOptions,
   ) {
     super()
+    this.configure(options)
     this._shadingMaterial = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: fullScreenVertex,
@@ -45,7 +50,7 @@ export class WorldShadingEffect extends Effect {
         uProjection: { value: _camera.projectionMatrix },
         uProjectionInverse: { value: _camera.projectionMatrixInverse },
         uContactDirection: { value: this._sunDirection },
-        uAmbientOcclusion: { value: _ambientOcclusion },
+        uAmbientOcclusion: this._ambientOcclusion,
         uContactShadows: this._contact,
         uSize: { value: this._size },
       },
@@ -60,6 +65,13 @@ export class WorldShadingEffect extends Effect {
       depthTest: false,
       depthWrite: false,
     })
+  }
+
+  public configure(options: WorldShadingOptions): void {
+    this._ambientOcclusion.value = options.ambientOcclusion
+    this._filmic.value = options.toneMapping
+    this._plasticEdges.value = options.plasticEdges
+    this._contactShadows = options.contactShadows
   }
 
   public resize(width: number, height: number): void {
@@ -82,14 +94,14 @@ export class WorldShadingEffect extends Effect {
   public updateSun(scene: THREE.Scene): void {
     this._dayPhase.value = typeof scene.userData.dayPhase === 'number' ? scene.userData.dayPhase : 0.5
     const sun = scene.children.find(object => object instanceof THREE.DirectionalLight && object.intensity > 0)
-    this._contact.value = getSettings().graphics.shadows && getSettings().graphics.postProcessing && sun instanceof THREE.DirectionalLight
+    this._contact.value = this._contactShadows && sun instanceof THREE.DirectionalLight
     if (sun instanceof THREE.DirectionalLight) {
       this._sunDirection.subVectors(sun.position, sun.target.position).normalize().transformDirection(this._camera.matrixWorldInverse)
     }
   }
 
   public renderScreenSpace(renderer: THREE.WebGLRenderer): void {
-    this._active.value = this._ambientOcclusion || this._contact.value
+    this._active.value = this._ambientOcclusion.value || this._contact.value
     if (!this._active.value) {
       return
     }
@@ -118,8 +130,8 @@ export class WorldShadingEffect extends Effect {
       uDayPhase: this._dayPhase,
       tScreenShading: { value: this._blurred.texture },
       uScreenShading: this._active,
-      uPlasticEdges: { value: getSettings().graphics.postProcessing },
-      uFilmic: { value: this._toneMapping },
+      uPlasticEdges: this._plasticEdges,
+      uFilmic: this._filmic,
       toneMappingExposure: { value: 1 },
     }
   }

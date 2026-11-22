@@ -10,6 +10,16 @@ import { Actor } from '../actor'
 import type { Vehicle as DashboardVehicle, VehicleType } from '../dashboard'
 import type { ClickAction } from '../world'
 
+const uprightQuaternion = (camera: THREE.Camera, up: THREE.Vector3): THREE.Quaternion => {
+  const forward = camera.getWorldDirection(new THREE.Vector3()).projectOnPlane(up)
+  if (forward.lengthSq() < 1e-8) {
+    forward.set(0, 1, 0).applyQuaternion(camera.quaternion).projectOnPlane(up)
+  }
+  forward.normalize()
+  const right = forward.clone().cross(up).normalize()
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, forward.negate()))
+}
+
 export abstract class Vehicle extends Actor {
   public abstract readonly type: VehicleType
   protected abstract readonly dashboard: DashboardVehicle
@@ -36,15 +46,16 @@ export abstract class Vehicle extends Actor {
     }
 
     const groundPosition = this._isle.getGroundPosition()
+    const boundary = this._isle.boundaryManager.getBoundaryFromPosition(this._isle.camera.position)
+    const quaternion = uprightQuaternion(this._isle.camera, boundary?.normal ?? new THREE.Vector3(0, 1, 0))
     if (this.persistPlacement) {
-      engine.currentSaveGame.setVehiclePlacement(this.type, { position: groundPosition, quaternion: this._isle.camera.quaternion })
+      engine.currentSaveGame.setVehiclePlacement(this.type, { position: groundPosition, quaternion })
     } else {
       engine.currentSaveGame.clearVehiclePlacement(this.type)
     }
-    this.roi.moveRoiTo(groundPosition, this._isle.camera.quaternion)
+    this.roi.moveRoiTo(groundPosition, quaternion)
     this.roi.visible = !this.hideOnExit
 
-    const boundary = this._isle.boundaryManager.getBoundaryFromPosition(this._isle.camera.position)
     const radius = this.roi.model.getWorldBoundingSphere().radius
     const beside = boundary?.edges.map(edge => groundPosition.clone().addScaledVector(edge.getFaceNormal(boundary), radius)).find(position => boundary.isInside(position)) ?? groundPosition
     this._isle.camera.position.copy(beside).addScaledVector(boundary?.normal ?? new THREE.Vector3(0, 1, 0), 1.25)

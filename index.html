@@ -79,189 +79,106 @@
     <p>Brickolini Island meticulously preserves the original game’s playful aesthetic and atmosphere.</p>
   </main>
 
-  <dialog id="settings-dialog" class="win95">
-    <div class="dialog">
-      <div class="dialog-header">
-        <h2>Settings</h2>
-      </div>
-      <div class="dialog-body">
-        <div class="field-group">
-          <div class="input-group">
-            <label for="preset-select">Graphics Preset</label>
-            <select id="preset-select">
-              <option value="original">Original (1997)</option>
-              <option value="hd">HD Remaster</option>
-              <option value="next-gen">Next-Gen</option>
-              <option value="custom">Custom</option>
-            </select>
-          </div>
+  <dialog id="settings-dialog" class="win95" aria-labelledby="settings-title">
+    <div id="settings-titlebar" class="settings-titlebar">
+      <h2 id="settings-title">Settings</h2>
+      <button id="settings-x-button" class="settings-x" type="button" aria-label="Close settings"></button>
+    </div>
 
-          <fieldset>
-            <legend>Graphics Options</legend>
-            <div class="input-group">
-              <label for="realistic-water-checkbox" class="checkbox">
-                <input type="checkbox" id="realistic-water-checkbox">
-                Realistic Water
-              </label>
-            </div>
+    <div class="tabs settings-tabs" role="tablist" aria-label="Settings sections">
+      <button id="settings-tab-graphics" class="tab is-active" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-graphics">Graphics</button>
+      <button id="settings-tab-effects" class="tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-effects" tabindex="-1">Effects</button>
+      <button id="settings-tab-game" class="tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-game" tabindex="-1">Game</button>
+    </div>
 
-            <div class="input-group">
-              <label for="sun-checkbox" class="checkbox">
-                <input type="checkbox" id="sun-checkbox">
-                Sun Lighting
-              </label>
-            </div>
-
-            <div class="input-group">
-              <label for="hd-textures-checkbox" class="checkbox">
-                <input type="checkbox" id="hd-textures-checkbox">
-                HD Textures
-              </label>
-            </div>
-
-            <div class="input-group">
-              <label for="pbr-materials-checkbox" class="checkbox">
-                <input type="checkbox" id="pbr-materials-checkbox">
-                PBR Materials
-              </label>
-            </div>
-
-            <div class="input-group">
-              <label for="shadows-checkbox" class="checkbox">
-                <input type="checkbox" id="shadows-checkbox">
-                Shadows
-              </label>
-            </div>
-
-            <div class="input-group">
-              <label for="post-processing-checkbox" class="checkbox">
-                <input type="checkbox" id="post-processing-checkbox">
-                Film Grain
-              </label>
-            </div>
-
-            <div class="input-group">
-              <label for="tone-mapping-checkbox" class="checkbox">
-                <input type="checkbox" id="tone-mapping-checkbox">
-                Filmic Tone Mapping
-              </label>
-            </div>
-
-            <div class="input-group">
-              <label for="texture-filtering-checkbox" class="checkbox">
-                <input type="checkbox" id="texture-filtering-checkbox">
-                Smooth Texture Filtering
-              </label>
-            </div>
-
-            <div class="input-group">
-              <label for="high-dpi-checkbox" class="checkbox">
-                <input type="checkbox" id="high-dpi-checkbox">
-                High-DPI Rendering (up to 2x)
-              </label>
-            </div>
-
-            <div class="input-group">
-              <label for="distance-fog-checkbox" class="checkbox">
-                <input type="checkbox" id="distance-fog-checkbox">
-                Distance Haze
-              </label>
-            </div>
-
-            <div class="input-group">
-              <label for="contact-shadows-checkbox" class="checkbox">
-                <input type="checkbox" id="contact-shadows-checkbox">
-                Soft Contact Shadows
-              </label>
-            </div>
-
-            <div class="input-group">
-              <label for="ambient-occlusion-checkbox" class="checkbox">
-                <input type="checkbox" id="ambient-occlusion-checkbox">
-                Ambient Occlusion
-              </label>
-            </div>
-
-            <div class="input-group">
-              <label for="grass-checkbox" class="checkbox">
-                <input type="checkbox" id="grass-checkbox">
-                Grass Detail
-              </label>
-            </div>
-            <p>Reload the game after changing graphics options.</p>
-          </fieldset>
-
-          <fieldset>
-            <legend>Interiors</legend>
-            <div class="input-group">
-              <label for="interiors-3d-checkbox" class="checkbox">
-                <input type="checkbox" id="interiors-3d-checkbox" aria-describedby="interiors-3d-description">
-                3D interiors
-              </label>
-            </div>
-            <p id="interiors-3d-description">Use lit, shadowed 3D interiors where available. Currently supports the bike. Applies next time you enter; other interiors stay unchanged.</p>
-          </fieldset>
-
-          <fieldset>
-            <legend>Sound</legend>
-            <div class="input-group">
-              <label for="music-volume-slider">Music</label>
-              <input type="range" name="music-volume-slider" id="music-volume-slider" min="0" max="1" step="0.01">
-            </div>
-            <div class="input-group">
-              <label for="effects-volume-slider">Effects</label>
-              <input type="range" name="effects-volume-slider" id="effects-volume-slider" min="0" max="1" step="0.01">
-            </div>
-            <div class="input-group">
-              <label for="speech-volume-slider">Speech</label>
-              <input type="range" name="speech-volume-slider" id="speech-volume-slider" min="0" max="1" step="0.01">
-            </div>
-            <div class="input-group">
-              <label for="animations-volume-slider">Animations</label>
-              <input type="range" name="animations-volume-slider" id="animations-volume-slider" min="0" max="1" step="0.01">
-            </div>
-            <div class="input-group">
-              <label for="cutscene-volume-slider">Cutscene</label>
-              <input type="range" name="cutscene-volume-slider" id="cutscene-volume-slider" min="0" max="1" step="0.01">
-            </div>
-          </fieldset>
-
-          <fieldset>
-            <legend>Gameplay Options</legend>
-            <div class="input-group">
-              <label class="checkbox"><input type="checkbox" id="music-checkbox">Music enabled</label>
-              <label class="checkbox"><input type="checkbox" id="sound3d-checkbox">3D sound</label>
-              <label class="checkbox"><input type="checkbox" id="gamepad-checkbox">Gamepad</label>
-              <label class="checkbox"><input type="checkbox" id="mouse-wasd-checkbox">Mouse look + WASD</label>
-              <p>W/S move, A/D strafe. Click the game to capture the mouse, then click to interact at the center of the screen. Escape releases the mouse. F2 opens Settings.</p>
-              <label class="checkbox"><input type="checkbox" id="pause-on-blur-checkbox">Pause when unfocused</label>
-              <label for="gamepad-index">Gamepad index (-1 for automatic)</label>
-              <input id="gamepad-index" type="number" min="-1" max="15" value="-1">
-              <label for="island-quality">Island quality</label>
-              <select id="island-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
-              <button id="fullscreen-button" type="button">Full screen</button>
-              <label for="free-roam-checkbox" class="checkbox">
-                <input type="checkbox" id="free-roam-checkbox">
-                Free Roam (Explore the island freely)
-              </label>
-            </div>
-            <div class="input-group">
-              <label for="fill-checkbox" class="checkbox">
-                <input type="checkbox" id="fill-checkbox">
-                Fill screen (use entire window)
-              </label>
-            </div>
-          </fieldset>
-
-          <fieldset>
-            <legend>Saved games</legend>
-            <button id="import-saves-button" type="button">Import original saves</button>
-            <input id="original-save-files" type="file" accept=".gsi,.gs" multiple hidden>
-            <output id="save-import-status" class="whitespace-pre-wrap"></output>
-          </fieldset>
-          <button id="close-settings-button" type="button">OK</button>
+    <div class="settings-panels">
+      <section id="settings-panel-graphics" class="settings-panel settings-columns" role="tabpanel" aria-labelledby="settings-tab-graphics">
+        <div class="settings-row">
+          <label for="preset-select">Quality preset</label>
+          <select id="preset-select">
+            <option value="original">Original (1997)</option>
+            <option value="hd">HD Remaster</option>
+            <option value="next-gen">Next-Gen</option>
+            <option value="custom">Custom</option>
+          </select>
         </div>
-      </div>
+
+        <fieldset>
+          <legend>Display</legend>
+          <label class="checkbox"><input type="checkbox" id="fill-checkbox">Fill the whole window</label>
+          <label class="checkbox"><input type="checkbox" id="high-dpi-checkbox">High-DPI rendering (up to 2x)</label>
+          <button id="fullscreen-button" type="button">Full screen</button>
+        </fieldset>
+
+        <fieldset>
+          <legend>Lighting</legend>
+          <label class="checkbox"><input type="checkbox" id="sun-checkbox">Day and night sun</label>
+          <label class="checkbox"><input type="checkbox" id="shadows-checkbox">Shadows</label>
+          <label class="checkbox"><input type="checkbox" id="global-illumination-checkbox" aria-describedby="global-illumination-hint">Global illumination</label>
+          <label class="checkbox"><input type="checkbox" id="contact-shadows-checkbox">Character ground shadows</label>
+          <label class="checkbox"><input type="checkbox" id="tone-mapping-checkbox">Filmic tone mapping</label>
+          <p id="global-illumination-hint" class="settings-hint" hidden>Global illumination needs PBR materials.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Detail</legend>
+          <label class="checkbox"><input type="checkbox" id="texture-filtering-checkbox">Smooth textures</label>
+          <label class="checkbox"><input type="checkbox" id="distance-fog-checkbox">Distance haze</label>
+          <label class="checkbox"><input type="checkbox" id="grass-checkbox">Grass</label>
+          <label class="checkbox"><input type="checkbox" id="interiors-3d-checkbox" aria-describedby="interiors-3d-description">3D vehicle interiors</label>
+          <p id="interiors-3d-description" class="settings-hint">Lit 3D cockpits where available (currently the bike). Applies the next time you get on.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Assets</legend>
+          <label class="checkbox"><input type="checkbox" id="hd-textures-checkbox">HD textures</label>
+          <label class="checkbox"><input type="checkbox" id="pbr-materials-checkbox">PBR materials</label>
+          <label class="checkbox"><input type="checkbox" id="realistic-water-checkbox">Realistic water</label>
+          <p id="assets-hint" class="settings-hint">Asset changes need a reload. Everything else applies right away.</p>
+          <button id="reload-button" type="button" hidden>Reload now</button>
+        </fieldset>
+      </section>
+
+      <section id="settings-panel-effects" class="settings-panel settings-columns is-inactive" role="tabpanel" aria-labelledby="settings-tab-effects">
+        <fieldset>
+          <legend>Camera</legend>
+          <label class="checkbox"><input type="checkbox" id="bloom-checkbox">Bloom</label>
+          <label class="checkbox"><input type="checkbox" id="depth-of-field-checkbox">Depth of field</label>
+          <label class="checkbox"><input type="checkbox" id="motion-blur-checkbox" aria-describedby="motion-blur-hint">Motion blur</label>
+          <label class="checkbox"><input type="checkbox" id="film-grain-checkbox">Film grain</label>
+          <p id="motion-blur-hint" class="settings-hint">Motion blur shows while looking around with the mouse.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Surfaces</legend>
+          <label class="checkbox"><input type="checkbox" id="ambient-occlusion-checkbox">Ambient occlusion</label>
+          <label class="checkbox"><input type="checkbox" id="screen-space-shadows-checkbox" aria-describedby="screen-space-shadows-hint">Contact shadows</label>
+          <label class="checkbox"><input type="checkbox" id="plastic-edges-checkbox">Plastic edge highlights</label>
+          <p id="screen-space-shadows-hint" class="settings-hint">Contact shadows need Shadows turned on.</p>
+        </fieldset>
+      </section>
+
+      <section id="settings-panel-game" class="settings-panel is-inactive" role="tabpanel" aria-labelledby="settings-tab-game">
+        <div class="settings-row">
+          <label for="control-scheme-select">Controls</label>
+          <select id="control-scheme-select">
+            <option value="original">Original (arrow keys and clicking)</option>
+            <option value="mouse-wasd">Mouse look and WASD</option>
+          </select>
+        </div>
+        <p id="control-scheme-hint" class="settings-hint"></p>
+        <p class="settings-hint">Gamepads are detected automatically. Press F2 at any time to open Settings.</p>
+        <fieldset>
+          <legend>Options</legend>
+          <label class="checkbox"><input type="checkbox" id="music-checkbox">Background music</label>
+          <label class="checkbox"><input type="checkbox" id="free-roam-checkbox">Free roam (explore the island freely)</label>
+          <label class="checkbox"><input type="checkbox" id="pause-on-blur-checkbox">Pause when the window loses focus</label>
+        </fieldset>
+      </section>
+    </div>
+
+    <div class="settings-footer">
+      <button id="close-settings-button" class="settings-ok" type="button">OK</button>
     </div>
   </dialog>
 

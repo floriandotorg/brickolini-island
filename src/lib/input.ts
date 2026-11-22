@@ -140,25 +140,29 @@ export class InputManager {
     }
   }
 
-  public getGamepad(pads: readonly (Gamepad | null)[], index: number): { x: number; y: number; pov: number | null } | null {
+  public getGamepad(pads: readonly (Gamepad | null)[]): { x: number; y: number; pov: number | null } | null {
     const flags = this.getNavigationFlags()
     if (this.inputDisabled || flags.up || flags.down || flags.left || flags.right || this.strafe !== 0) {
       return null
     }
-    const pad = pads[index] ?? pads.find(pad => pad?.connected)
-    if (pad == null) {
-      return null
+    for (const pad of pads) {
+      if (pad == null || !pad.connected) {
+        continue
+      }
+      let x = ((pad.axes[0] ?? 0) + 1) * 50
+      let y = ((pad.axes[1] ?? 0) + 1) * 50
+      if (x > 45 && x < 55 && y > 45 && y < 55) {
+        x = 50
+        y = 50
+      }
+      const horizontal = Number(pad.buttons[15]?.pressed ?? false) - Number(pad.buttons[14]?.pressed ?? false)
+      const vertical = Number(pad.buttons[13]?.pressed ?? false) - Number(pad.buttons[12]?.pressed ?? false)
+      const pov = horizontal === 0 && vertical === 0 ? null : ((Math.atan2(horizontal, -vertical) * 180) / Math.PI + 360) % 360
+      if (x !== 50 || y !== 50 || pov != null) {
+        return { x, y, pov }
+      }
     }
-    let x = ((pad.axes[0] ?? 0) + 1) * 50
-    let y = ((pad.axes[1] ?? 0) + 1) * 50
-    if (x > 45 && x < 55 && y > 45 && y < 55) {
-      x = 50
-      y = 50
-    }
-    const horizontal = Number(pad.buttons[15]?.pressed ?? false) - Number(pad.buttons[14]?.pressed ?? false)
-    const vertical = Number(pad.buttons[13]?.pressed ?? false) - Number(pad.buttons[12]?.pressed ?? false)
-    const pov = horizontal === 0 && vertical === 0 ? null : ((Math.atan2(horizontal, -vertical) * 180) / Math.PI + 360) % 360
-    return { x, y, pov }
+    return null
   }
 
   private _startDrag(): void {

@@ -771,7 +771,7 @@ export class Act1 extends Isle {
     this.camera,
     this._groundGroup,
     () => this.boundaryManager.walls,
-    () => this._isleMesh,
+    () => this.freeRoamObstacles,
   )
 
   protected override get playerMovement(): PlayerMovement {
@@ -874,10 +874,7 @@ export class Act1 extends Isle {
 
     this._dashboard.onExit = () => {
       if ((!this._playerMovement.flightMode && !(this.currentVehicle instanceof Helicopter)) || (this.currentVehicle instanceof Helicopter && helicopterState.status === 0)) {
-        void engine.transition({ keepMusic: true }).then(() => {
-          this.currentVehicle?.exit()
-          engine.finishTransition()
-        })
+        this.currentVehicle?.exit()
       }
     }
 

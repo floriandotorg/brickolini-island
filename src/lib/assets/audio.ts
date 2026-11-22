@@ -137,8 +137,8 @@ export class SpatialAudio extends THREE.PositionalAudio {
     }
   }
 
-  public updateSpatial(cameraPosition: THREE.Vector3, sound3d: boolean): void {
-    const spatial = sound3d && this.positional
+  public updateSpatial(cameraPosition: THREE.Vector3): void {
+    const spatial = this.positional
     if (this._spatial !== spatial) {
       if (this.isPlaying) {
         this.disconnect()

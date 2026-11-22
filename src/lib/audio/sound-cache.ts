@@ -64,9 +64,9 @@ export class SoundCache {
     handle.silence = muted
   }
 
-  public update(cameraPosition: THREE.Vector3, sound3d: boolean): void {
+  public update(cameraPosition: THREE.Vector3): void {
     for (const handle of this._handles) {
-      handle.updateSpatial(cameraPosition, sound3d)
+      handle.updateSpatial(cameraPosition)
     }
   }
 
