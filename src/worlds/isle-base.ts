@@ -58,8 +58,10 @@ import { configureShadow } from '../lib/world/lighting.ts'
 import { Plants } from '../lib/world/plants'
 import type { PlayerMovement } from '../lib/world/player-movement'
 import { renderCubeFace } from '../lib/world/probe-capture.ts'
+import { alignRoadTiles } from '../lib/world/road-alignment.ts'
 import { bakeShoreline, type Shoreline } from '../lib/world/shoreline.ts'
 import { lightProbeFromFaces } from '../lib/world/sky-probe.ts'
+import { Terrain } from '../lib/world/terrain.ts'
 import { World, type WorldName } from '../lib/world/world'
 
 const APPROACH_PUSH = 7
@@ -156,6 +158,7 @@ export abstract class IsleBase extends World {
   private readonly _waters = new Set<Water>()
   private _contactShadows: ContactShadows | null = null
   private _grass: Grass | null = null
+  private _terrain: Terrain | null = null
   private _shoreline: Shoreline | null = null
   private _temporarySkyColor: { h: number; s: number; l: number } | null = null
   protected _isleMesh: THREE.Object3D | null = null
@@ -375,12 +378,20 @@ export abstract class IsleBase extends World {
       }
       this._groundGroup.push(object)
     }
+    const terrain = this._groundGroup.filter(object => object.name.startsWith('isle'))
+    void manager.whenIdle().then(() => {
+      for (const object of terrain) {
+        alignRoadTiles(object)
+      }
+    })
+    const level = this._waters.size > 0 ? Math.max(...[...this._waters].map(water => new THREE.Box3().setFromObject(water).max.y)) : null
+    if (settings.graphics.terrainDetail) {
+      this._terrain = Terrain.create(engine.renderer, terrain, level)
+      this._terrain?.hookSurfaces(this._groundGroup)
+    }
     await breathe()
     if (settings.graphics.grass && this._grass == null) {
-      const grass = await Grass.inSteps(
-        this._groundGroup.filter(object => object.name.startsWith('isle')),
-        breatheWhenDue,
-      )
+      const grass = await Grass.inSteps(terrain, breatheWhenDue)
       if (this._grass == null && getSettings().graphics.grass) {
         this._grass = grass
         this.scene.add(grass.group)
@@ -390,9 +401,7 @@ export abstract class IsleBase extends World {
     }
     await breathe()
     this._graphicsReady = true
-    if (this._waters.size > 0) {
-      const level = Math.max(...[...this._waters].map(water => new THREE.Box3().setFromObject(water).max.y))
-      const terrain = this._groundGroup.filter(object => object.name.startsWith('isle'))
+    if (level != null) {
       this._shoreline = await bakeShoreline(engine.renderer, this.scene, level, terrain)
       for (const water of this._waters) {
         if (this._shoreline != null) {
@@ -1401,6 +1410,7 @@ export abstract class IsleBase extends World {
       water.material.uniforms.time.value += delta * 0.35
     }
     this._grass?.update(this.camera, delta)
+    this._terrain?.update(this._sun.type === 'modern' ? this._sun.sunLight : this._sun.type === 'original' ? this._sun.directionalLight : null)
     if (this._contactShadows != null) {
       const sources = new Set<Roi3D>([...this.actors.map(actor => actor.roi), ...this.characters])
       for (const vehicle of ['bike', 'moto', 'skate', 'ambul', 'towtk'] as const) {
@@ -1419,6 +1429,7 @@ export abstract class IsleBase extends World {
     this._dashboard.dispose()
     this._contactShadows?.dispose()
     this._grass?.dispose()
+    this._terrain?.dispose()
     this._shoreline?.texture.dispose()
     this._waters.clear()
     this._cityLights.dispose()

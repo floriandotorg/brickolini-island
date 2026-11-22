@@ -50,7 +50,7 @@ const syncSelects = [presetSelect, controlSchemeSelect].map(enhanceSelect)
 const tabs = ['graphics', 'effects', 'game'].map(name => ({ tab: element(`settings-tab-${name}`, HTMLButtonElement), panel: element(`settings-panel-${name}`, HTMLElement) }))
 
 const loaded = getSettings().graphics
-const assetKeys = ['hdTextures', 'pbrMaterials', 'realisticWater'] as const
+const assetKeys = ['hdTextures', 'pbrMaterials', 'realisticWater', 'terrainDetail'] as const
 const assetsChanged = (graphics: GraphicsSettings): boolean => assetKeys.some(key => graphics[key] !== loaded[key])
 
 const controlSchemeHints = {

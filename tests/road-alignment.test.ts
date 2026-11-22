@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { alignRoadMarkings, classifyMarking, fitMarkingAlignment, type Marking, type MarkingRun, markingRuns, type RoadSurface } from '../src/lib/world/road-alignment.ts'
+
+const close = (actual: number, expected: number, tolerance = 0.03) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} != ${expected}`)
+
+test('marking classification separates white and green paint from grey road', () => {
+  assert.equal(classifyMarking(240, 240, 240), 'white')
+  assert.equal(classifyMarking(10, 120, 50), 'green')
+  assert.equal(classifyMarking(128, 128, 128), null)
+  assert.equal(classifyMarking(140, 150, 140), null)
+})
+
+test('marking runs report centers in world units and skip runs cut by the range', () => {
+  const samples: (Marking | null)[] = ['white', null, null, 'green', 'green', null, 'white', 'white', 'white', null, 'green']
+  const runs = markingRuns(samples, 10, 0.5)
+  assert.deepEqual(runs, [
+    { kind: 'green', center: 11.75, length: 1 },
+    { kind: 'white', center: 13.5, length: 1.5 },
+  ])
+})
+
+const run = (kind: Marking, center: number): MarkingRun => ({ kind, center, length: 0.2 })
+
+test('alignment fit recovers offsets, scales and ignores outliers', () => {
+  const reference = [run('white', 0.3), run('green', 0.7), run('white', 2.8), run('green', 4.9), run('white', 5.3)]
+  const shifted = fitMarkingAlignment(
+    reference.map(r => ({ ...r, center: r.center + 0.15 })),
+    reference,
+  )
+  assert.ok(shifted != null)
+  close(shifted.scale, 1, 0.001)
+  close(shifted.offset, 0.15, 0.001)
+  const scaled = fitMarkingAlignment(
+    reference.map(r => ({ ...r, center: r.center * 1.04 - 0.1 })),
+    reference,
+  )
+  assert.ok(scaled != null)
+  close(scaled.scale, 1.04, 0.001)
+  close(scaled.offset, -0.1, 0.001)
+  const withOutlier = fitMarkingAlignment(
+    reference.map(r => ({ ...r, center: r.center + (r.center === 2.8 ? 0.45 : 0.1) })),
+    reference,
+  )
+  assert.ok(withOutlier != null)
+  close(withOutlier.scale, 1, 0.001)
+  close(withOutlier.offset, 0.1, 0.001)
+  assert.equal(fitMarkingAlignment([run('green', 1)], [run('white', 1)]), null)
+})
+
+const stripes =
+  (lines: readonly { kind: Marking; from: number; to: number }[]) =>
+  (_u: number, v: number): Marking | null =>
+    lines.find(line => v >= line.from && v <= line.to)?.kind ?? null
+
+const quad = (x0: number, x1: number, uvs: RoadSurface['uvs'], marking: RoadSurface['marking']): RoadSurface => ({
+  positions: [
+    [x0, 0, 0],
+    [x1, 0, 0],
+    [x1, 0, 4],
+    [x0, 0, 4],
+  ],
+  uvs,
+  indices: [0, 1, 2, 0, 2, 3],
+  marking,
+})
+
+const roadLines = (shift: number, greenInset = 0.1) =>
+  stripes([
+    { kind: 'white', from: 0.1 + shift, to: 0.15 + shift },
+    { kind: 'green', from: 0.1 + greenInset + shift, to: 0.14 + greenInset + shift },
+    { kind: 'green', from: 0.86 - greenInset + shift, to: 0.9 - greenInset + shift },
+    { kind: 'white', from: 0.85 + shift, to: 0.9 + shift },
+  ])
+
+const seamRuns = (surface: RoadSurface, from: readonly [number, number], to: readonly [number, number]) => {
+  const samples: (Marking | null)[] = []
+  for (let n = 0; n <= 200; ++n) {
+    const t = n / 200
+    samples.push(surface.marking(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t))
+  }
+  return markingRuns(samples, 0, 4 / 200)
+}
+
+test('aligning a tile moves its seam markings onto the reference markings', () => {
+  const reference = quad(
+    -5,
+    0,
+    [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ],
+    roadLines(0),
+  )
+  const tileUvs: RoadSurface['uvs'] = [
+    [1, 0],
+    [0, 0],
+    [0, 1],
+    [1, 1],
+  ]
+  const tile = quad(0, 5, tileUvs, roadLines(0.05))
+  const aligned = alignRoadMarkings(reference, tile)
+  assert.ok(aligned != null)
+  const fit = fitMarkingAlignment(seamRuns(tile, aligned[0], aligned[3]), seamRuns(reference, [1, 0], [1, 1]))
+  assert.ok(fit != null)
+  close(fit.offset, 0, 0.03)
+  close(fit.scale, 1, 0.01)
+  close(aligned[0][1], 0.05, 0.01)
+  close(aligned[3][1], 1.05, 0.01)
+  assert.deepEqual(aligned[1], tileUvs[1])
+  assert.deepEqual(aligned[2], tileUvs[2])
+})
+
+test('tiles without a shared seam are left untouched', () => {
+  const reference = quad(
+    -5,
+    -1,
+    [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ],
+    roadLines(0),
+  )
+  const tile = quad(
+    0,
+    5,
+    [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ],
+    roadLines(0.05),
+  )
+  assert.equal(alignRoadMarkings(reference, tile), null)
+})

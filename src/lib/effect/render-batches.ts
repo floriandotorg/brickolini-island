@@ -19,6 +19,12 @@ type Batch = { mesh: THREE.BatchedMesh; material: BatchMaterial; sources: Source
 
 type ShaderHookTransfer = (material: THREE.Material) => void
 
+const unbatchedMaterials = new WeakSet<THREE.Material>()
+
+export const excludeFromBatching = (material: THREE.Material): void => {
+  unbatchedMaterials.add(material)
+}
+
 const sharedShaderHooks = new WeakMap<THREE.Material, ShaderHookTransfer[]>()
 
 export const markSharedShaderHook = (material: THREE.Material, transfer?: ShaderHookTransfer): void => {
@@ -36,6 +42,7 @@ const eligible = (object: THREE.Object3D): object is THREE.Mesh<THREE.BufferGeom
   !(object instanceof THREE.BatchedMesh) &&
   (object.material instanceof THREE.MeshBasicMaterial || object.material instanceof THREE.MeshLambertMaterial || object.material instanceof THREE.MeshPhysicalMaterial) &&
   !object.material.transparent &&
+  !unbatchedMaterials.has(object.material) &&
   object.material.opacity === 1 &&
   (!(object.material instanceof THREE.MeshPhysicalMaterial) || object.material.normalMap == null) &&
   Object.keys(object.geometry.morphAttributes).length === 0 &&

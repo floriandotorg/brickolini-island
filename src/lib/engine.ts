@@ -152,6 +152,7 @@ class Engine {
   private _cutsceneAudio: Audio | null = null
   private _canvas: HTMLCanvasElement
   private _audioListener = new THREE.AudioListener()
+  private readonly _muted = import.meta.env.DEV && ['1', 'true'].includes(getURLParam('mute') ?? '')
   private _xrHeadCamera: THREE.PerspectiveCamera | null = null
   private _xrWalking = false
   private _renderer: THREE.WebGLRenderer
@@ -409,6 +410,7 @@ class Engine {
 
   public registerVideo(video: HTMLVideoElement, musicOnly = false, stop?: () => void): void {
     this._videos.add(video)
+    video.muted ||= this._muted
     if (musicOnly && stop != null) {
       this._musicVideos.set(video, stop)
     }
@@ -796,8 +798,8 @@ class Engine {
     this.updateVolumes(false)
 
     this.debugMode = getURLParam('debug') === 'true'
-    if (import.meta.env.DEV && getURLParam('mute') === '1') {
-      this._audioListener.gain.gain.value = 0
+    if (this._muted) {
+      this._audioListener.setMasterVolume(0)
     }
   }
 
