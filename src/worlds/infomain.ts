@@ -313,7 +313,6 @@ export class InfoMain extends World {
     const action = engine.currentSaveGame.act === 1 ? InfoActions.GoTo_RegBook : InfoActions.GoTo_RegBook_Red
     const generation = this._scriptGeneration
     if (this._building.hasInterior) {
-      await this._walker.glideHome()
       await this.flyBook()
       if (generation === this._scriptGeneration && engine.currentWorld === this) {
         void switchWorld('regbook', { transition: this._bookFlight == null ? 'fade' : 'seamless' })
@@ -719,7 +718,6 @@ export class InfoMain extends World {
 
   public override pointerUp(event: NormalizedMouseEvent): void {
     this._building.pointerUp()
-    this._walker.pointerUp()
     if (this._selectedCharacter.state === 'selected' || this._selectedCharacter.state === 'dragging') {
       const character = this._selectedCharacter.character
       const control = this._building.getControl(this._characterControls[character])
@@ -766,9 +764,6 @@ export class InfoMain extends World {
   }
 
   public override pointerMove(event: NormalizedMouseEvent): void {
-    if (this._selectedCharacter.state === 'idle') {
-      this._walker.pointerMove(event)
-    }
     if (this._selectedCharacter.state === 'selected') {
       const image = (() => {
         switch (this._selectedCharacter.character) {

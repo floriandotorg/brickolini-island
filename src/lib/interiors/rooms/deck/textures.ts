@@ -72,69 +72,6 @@ export const moonPrint = (lit: boolean): THREE.Texture =>
     context.stroke()
   })
 
-export const skyPrint = (): THREE.Texture =>
-  canvasTexture(512, 384, (context, width, height) => {
-    const bands = ['#d0601a', '#b8b412', '#3cb417', '#18a26a', '#1ab0e6', '#1c52e0', '#7c1fd6', '#d21cc2', '#c8183c']
-    for (const [n, color] of bands.entries()) {
-      context.fillStyle = color
-      context.fillRect((n * width) / bands.length, 0, width / bands.length + 1, height)
-    }
-    const blur = context.createLinearGradient(0, 0, width, 0)
-    blur.addColorStop(0, 'rgba(255,255,255,0.05)')
-    blur.addColorStop(1, 'rgba(255,255,255,0.12)')
-    context.fillStyle = blur
-    context.fillRect(0, 0, width, height)
-    context.fillStyle = '#060606'
-    const skyline: [number, number][] = [
-      [0, 0.62],
-      [0.08, 0.62],
-      [0.08, 0.55],
-      [0.16, 0.55],
-      [0.16, 0.66],
-      [0.24, 0.66],
-      [0.24, 0.6],
-      [0.29, 0.6],
-      [0.29, 0.48],
-      [0.33, 0.48],
-      [0.33, 0.7],
-      [0.42, 0.7],
-      [0.42, 0.58],
-      [0.47, 0.58],
-      [0.47, 0.66],
-      [0.58, 0.66],
-      [0.58, 0.52],
-      [0.66, 0.52],
-      [0.66, 0.45],
-      [0.71, 0.45],
-      [0.71, 0.56],
-      [0.8, 0.56],
-      [0.8, 0.62],
-      [0.88, 0.62],
-      [0.88, 0.54],
-      [0.94, 0.54],
-      [0.94, 0.64],
-      [1, 0.64],
-      [1, 1],
-      [0, 1],
-    ]
-    context.beginPath()
-    for (const [x, y] of skyline) {
-      context.lineTo(x * width, y * height)
-    }
-    context.closePath()
-    context.fill()
-    context.fillRect(width * 0.385, height * 0.3, width * 0.025, height * 0.4)
-    context.beginPath()
-    context.ellipse(width * 0.397, height * 0.3, width * 0.06, height * 0.045, 0, 0, Math.PI * 2)
-    context.fill()
-    context.fillStyle = '#f1d23a'
-    for (let n = 0; n < 26; ++n) {
-      const x = ((n * 37) % 97) / 97
-      const y = 0.72 + ((n * 53) % 23) / 100
-      context.fillRect(x * width, y * height, width * 0.012, height * 0.018)
-    }
-  })
-
 export const grillePrint = (): THREE.Texture =>
   canvasTexture(512, 256, (context, width, height) => {
     context.fillStyle = '#5a2a16'

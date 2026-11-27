@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import { engine, type NormalizedMouseEvent } from '../engine'
+import { type RotundaPortal, takeRotundaArrival } from '../interiors/arrivals.ts'
+import { CABIN_EYE, CABIN_FOV, cabinDoors, setCabinDoors } from '../interiors/rooms/elevator/cabin.ts'
 import { hallPose, hallToView, viewToHall } from '../interiors/rooms/rotunda/layout.ts'
-import { railingPaths } from '../interiors/rooms/rotunda/railings.ts'
+import { DOOR_PORTAL, DOOR_REST, DOOR_ROTOR, ELEVATOR_PORTAL, RING_EYE } from '../interiors/rooms/rotunda/ring.ts'
 import { type RotundaView, viewCamera } from '../interiors/rooms/rotunda/view-camera.ts'
 import { cachedWorld, preloadWorld, switchWorld } from '../switch-world'
 import type { WorldSpawn } from './world'
@@ -28,70 +30,115 @@ interface Pose {
   fov: number
 }
 
+interface Key {
+  position: THREE.Vector3
+  target: THREE.Vector3
+  fov: number
+}
+
 interface Tween {
-  from: Pose
-  to: Pose
   elapsed: number
   duration: number
+  sample: (t: number, pose: Pose) => void
   done: () => void
 }
 
-const WALK_SPEED = 6
-const TURN_SPEED = 1.7
-const LOOK_SPEED = 2.4
+type Triple = readonly [number, number, number]
+
 const TURN_DURATION = 0.8
-const GLIDE_DURATION = 0.55
-const MARGIN = 0.8
-const WALK_FOV = viewCamera('infomain').fov
 const PRESS_HOLD = 0.18
-const MAX_PITCH = 0.9
-const DRAG_THRESHOLD = 0.01
+const LOOK_AHEAD = 8
+const DOOR_SWEEP = 1.25
+const DOOR_REACH = 2.3
+const UP = new THREE.Vector3(0, 1, 0)
+
+const DOOR_EYE = 1.28
+
+const DOOR_EXIT: readonly (readonly [Triple, Triple])[] = [
+  [
+    [-0.3, 1.5, -2.6],
+    [-0.62, 1.15, 0.2],
+  ],
+  [
+    [-0.62, DOOR_EYE, -1.0],
+    [-0.45, 1.1, 1.4],
+  ],
+  [
+    [-0.64, DOOR_EYE, 0],
+    [-0.1, 1.15, 3],
+  ],
+  [
+    [-0.45, DOOR_EYE, 1.1],
+    [0, 1.3, 5],
+  ],
+  [
+    [-0.05, 1.5, 3.4],
+    [0, 1.6, 9],
+  ],
+]
+
+const DOOR_ENTRY: readonly (readonly [Triple, Triple])[] = [
+  [
+    [0.55, DOOR_EYE, 1.0],
+    [0.5, 1.15, -1.6],
+  ],
+  [
+    [0.64, DOOR_EYE, 0],
+    [0.2, 1.2, -3.4],
+  ],
+  [
+    [0.45, DOOR_EYE + 0.05, -1.2],
+    [0, 1.4, -6],
+  ],
+  [
+    [0.15, 1.55, -2.8],
+    [0, RING_EYE - 0.1, -9],
+  ],
+]
+
+const CABIN_APPROACH = RING_EYE / 0.8
+
+const ELEVATOR_ENTRY: readonly (readonly [Triple, Triple])[] = [
+  [
+    [0, CABIN_APPROACH, -3.6],
+    [0, CABIN_EYE + 0.15, 1.6],
+  ],
+  [
+    [0, CABIN_EYE + 0.22, -1.5],
+    [0, CABIN_EYE, 1.6],
+  ],
+  [
+    [0, CABIN_EYE, 0],
+    [0, CABIN_EYE, 1.6],
+  ],
+]
+
+const ELEVATOR_EXIT: readonly (readonly [Triple, Triple])[] = [
+  [
+    [0, CABIN_EYE + 0.22, -1.5],
+    [0, CABIN_APPROACH - 0.1, -6],
+  ],
+  [
+    [0, CABIN_APPROACH, -3.6],
+    [0, CABIN_APPROACH - 0.15, -8],
+  ],
+]
 
 let pendingPress: RotundaControlTag | null = null
-
 const spawnOf = (view: RotundaView): WorldSpawn => (view === 'infomain' ? { ending: null } : { world: view })
-
-let walkArea: THREE.Vector2[] | null = null
-
-const area = (): THREE.Vector2[] => {
-  walkArea ??= railingPaths().flat()
-  return walkArea
-}
-
-const inside = (x: number, z: number): boolean => {
-  const polygon = area()
-  let result = false
-  for (let n = 0, m = polygon.length - 1; n < polygon.length; m = n++) {
-    const a = polygon[n]
-    const b = polygon[m]
-    if (a.y > z !== b.y > z && x < ((b.x - a.x) * (z - a.y)) / (b.y - a.y) + a.x) {
-      result = !result
-    }
-  }
-  if (!result) {
-    return false
-  }
-  for (let n = 0; n < polygon.length; ++n) {
-    const a = polygon[n]
-    const b = polygon[(n + 1) % polygon.length]
-    const abx = b.x - a.x
-    const abz = b.y - a.y
-    const t = THREE.MathUtils.clamp(((x - a.x) * abx + (z - a.y) * abz) / (abx * abx + abz * abz || 1), 0, 1)
-    if (Math.hypot(x - (a.x + abx * t), z - (a.y + abz * t)) < MARGIN) {
-      return false
-    }
-  }
-  return true
-}
 
 const ease = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 
-const clonePose = (pose: Pose): Pose => ({ position: pose.position.clone(), quaternion: pose.quaternion.clone(), fov: pose.fov })
+const easeOut = (t: number): number => 1 - (1 - t) ** 3
+
+const easeIn = (t: number): number => t * t * (2 - t)
 
 const homePose = (view: RotundaView): Pose => {
   const pose = hallPose(view)
   return { ...pose, fov: viewCamera(view).fov }
 }
+
+const keyOf = (pose: Pose): Key => ({ position: pose.position.clone(), target: pose.position.clone().addScaledVector(new THREE.Vector3(0, 0, -1).applyQuaternion(pose.quaternion), LOOK_AHEAD), fov: pose.fov })
 
 const PROXY_SOURCES = /(_world|^plants|^infoman)$/
 
@@ -124,17 +171,22 @@ const NEIGHBORS: Record<RotundaView, RotundaView[]> = {
 
 export class RotundaWalker {
   private readonly _toView: THREE.Matrix4
+  private readonly _toHall: THREE.Matrix4
   private readonly _toViewRotation = new THREE.Quaternion()
-  private readonly _toHallRotation = new THREE.Quaternion()
-  private readonly _euler = new THREE.Euler(0, 0, 0, 'YXZ')
   private readonly _raycaster = new THREE.Raycaster()
+  private readonly _matrix = new THREE.Matrix4()
+  private readonly _local = new THREE.Vector3()
   private _model: THREE.Object3D | null = null
+  private _doorPortal: THREE.Object3D | null = null
+  private _doorRotor: THREE.Object3D | null = null
+  private _cabin: THREE.Object3D | null = null
+  private _cabinDoors: THREE.Object3D[] = []
   private _pose: Pose | null = null
   private _tween: Tween | null = null
-  private _drag: { x: number; y: number; moved: boolean } | null = null
   private _release = 0
   private _leaving = false
-  private _moved = false
+  private _revolving = false
+  private _insideDoor = false
   private readonly _proxies = new Map<RotundaView, THREE.Group>()
   private _proxyCheck = 0
 
@@ -146,16 +198,12 @@ export class RotundaWalker {
     public readonly view: RotundaView,
   ) {
     this._toView = hallToView(view)
+    this._toHall = viewToHall(view)
     this._toView.decompose(new THREE.Vector3(), this._toViewRotation, new THREE.Vector3())
-    viewToHall(view).decompose(new THREE.Vector3(), this._toHallRotation, new THREE.Vector3())
   }
 
   public get enabled(): boolean {
     return this._model != null
-  }
-
-  public get atHome(): boolean {
-    return !this._moved && this._tween == null
   }
 
   public get busy(): boolean {
@@ -164,6 +212,10 @@ export class RotundaWalker {
 
   public enable(model: THREE.Object3D | null): void {
     this._model = model
+    this._doorPortal = model?.getObjectByName(DOOR_PORTAL) ?? null
+    this._doorRotor = model?.getObjectByName(DOOR_ROTOR) ?? null
+    this._cabin = model?.getObjectByName(ELEVATOR_PORTAL) ?? null
+    this._cabinDoors = this._cabin == null ? [] : cabinDoors(this._cabin)
   }
 
   public activate(): void {
@@ -172,9 +224,19 @@ export class RotundaWalker {
     }
     this._leaving = false
     this._tween = null
-    this._drag = null
-    this._moved = false
+    this._revolving = false
+    this._insideDoor = false
     this._pose = homePose(this.view)
+    if (this._doorRotor != null) {
+      this._doorRotor.rotation.y = DOOR_REST
+    }
+    setCabinDoors(this._cabinDoors, 0)
+    const arrival = takeRotundaArrival()
+    if (arrival === 'door') {
+      void this.arriveThroughDoor()
+    } else if (arrival === 'elevator') {
+      void this.arriveFromElevator()
+    }
     this.apply()
     const press = pendingPress
     pendingPress = null
@@ -214,7 +276,6 @@ export class RotundaWalker {
   public deactivate(): void {
     this._tween?.done()
     this._tween = null
-    this._drag = null
   }
 
   public turnTo(view: RotundaView, press: RotundaControlTag | null = null): boolean {
@@ -227,25 +288,151 @@ export class RotundaWalker {
     this._leaving = true
     pendingPress = press
     engine.holdInput()
-    void this.tweenTo(homePose(view), TURN_DURATION).then(() => switchWorld(spawnOf(view), { transition: 'seamless' }))
+    void this.rotateTo(homePose(view), TURN_DURATION).then(() => switchWorld(spawnOf(view), { transition: 'seamless' }))
     return true
   }
 
-  public glideHome(): Promise<void> {
-    if (this._model == null || this.atHome) {
-      return Promise.resolve()
+  public leaveThrough(portal: RotundaPortal): Promise<void> | null {
+    const anchor = portal === 'door' ? this._doorPortal : this._cabin
+    if (this._model == null || anchor == null) {
+      return null
     }
-    return this.tweenTo(homePose(this.view), GLIDE_DURATION).then(() => {
-      this._moved = false
+    if (this._leaving) {
+      return new Promise(() => {})
+    }
+    this._leaving = true
+    engine.holdInput()
+    if (portal === 'door') {
+      this._revolving = true
+      return this.travel(this.keys(anchor, DOOR_EXIT, this._pose?.fov ?? viewCamera(this.view).fov), 2.6, easeIn)
+    }
+    const keys = this.keys(anchor, ELEVATOR_ENTRY, CABIN_FOV)
+    keys[0].fov = this._pose?.fov ?? CABIN_FOV
+    keys[1].fov = THREE.MathUtils.lerp(keys[0].fov, CABIN_FOV, 0.45)
+    return this.travel(keys, 2.4, ease, t => setCabinDoors(this._cabinDoors, ease(Math.min(1, t / 0.4))))
+  }
+
+  private async arriveThroughDoor(): Promise<void> {
+    const anchor = this._doorPortal
+    if (anchor == null) {
+      return
+    }
+    const home = homePose(this.view)
+    const keys = this.keys(anchor, DOOR_ENTRY, home.fov)
+    this._pose = this.poseOf(keys[0])
+    this._revolving = true
+    this._insideDoor = true
+    this.revolve()
+    await this.travel([...keys.slice(1), keyOf(home)], 2.6, easeOut)
+    this._revolving = false
+    this._pose = home
+  }
+
+  private async arriveFromElevator(): Promise<void> {
+    const anchor = this._cabin
+    if (anchor == null) {
+      return
+    }
+    const home = homePose(this.view)
+    const inside = this.keys(anchor, ELEVATOR_ENTRY, CABIN_FOV)[2]
+    this._pose = this.poseOf(inside)
+    const facingOut = this.poseOf({ position: inside.position, target: this.point(anchor, [0, CABIN_EYE, -4]), fov: CABIN_FOV })
+    await this.rotateTo(facingOut, 0.9, t => setCabinDoors(this._cabinDoors, ease(THREE.MathUtils.clamp((t - 0.35) / 0.65, 0, 1))))
+    const keys = this.keys(anchor, ELEVATOR_EXIT, home.fov)
+    keys[0].fov = THREE.MathUtils.lerp(CABIN_FOV, home.fov, 0.5)
+    await this.travel([...keys, keyOf(home)], 2.2, ease, t => setCabinDoors(this._cabinDoors, 1 - ease(THREE.MathUtils.clamp((t - 0.55) / 0.4, 0, 1))))
+    this._pose = home
+  }
+
+  private point(anchor: THREE.Object3D, [x, y, z]: Triple): THREE.Vector3 {
+    anchor.updateWorldMatrix(true, false)
+    return new THREE.Vector3(x, y, z).applyMatrix4(anchor.matrixWorld).applyMatrix4(this._toHall)
+  }
+
+  private keys(anchor: THREE.Object3D, path: readonly (readonly [Triple, Triple])[], fov: number): Key[] {
+    return path.map(([position, target]) => ({ position: this.point(anchor, position), target: this.point(anchor, target), fov }))
+  }
+
+  private poseOf(key: Key): Pose {
+    return { position: key.position.clone(), quaternion: new THREE.Quaternion().setFromRotationMatrix(this._matrix.lookAt(key.position, key.target, UP)), fov: key.fov }
+  }
+
+  private rotateTo(to: Pose, duration: number, progress?: (t: number) => void): Promise<void> {
+    const current = this._pose ?? homePose(this.view)
+    const from = { position: current.position.clone(), quaternion: current.quaternion.clone(), fov: current.fov }
+    return this.start(duration, (t, pose) => {
+      const eased = ease(t)
+      pose.position.lerpVectors(from.position, to.position, eased)
+      pose.quaternion.slerpQuaternions(from.quaternion, to.quaternion, eased)
+      pose.fov = THREE.MathUtils.lerp(from.fov, to.fov, eased)
+      progress?.(t)
     })
   }
 
-  private tweenTo(to: Pose, duration: number): Promise<void> {
-    this._tween?.done()
-    const from = clonePose(this._pose ?? homePose(this.view))
-    return new Promise(done => {
-      this._tween = { from, to, elapsed: 0, duration, done }
+  private travel(keys: Key[], duration: number, easing: (t: number) => number, progress?: (t: number) => void): Promise<void> {
+    const all = [keyOf(this._pose ?? homePose(this.view)), ...keys]
+    const positions = new THREE.CatmullRomCurve3(
+      all.map(key => key.position),
+      false,
+      'centripetal',
+    )
+    const targets = new THREE.CatmullRomCurve3(
+      all.map(key => key.target),
+      false,
+      'centripetal',
+    )
+    const lengths = [0]
+    for (let n = 1; n < all.length; ++n) {
+      lengths.push(lengths[n - 1] + Math.max(0.05, all[n].position.distanceTo(all[n - 1].position)))
+    }
+    const total = lengths[lengths.length - 1]
+    const key = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 0 }
+    return this.start(duration, (t, pose) => {
+      const distance = easing(t) * total
+      let segment = 0
+      while (segment < all.length - 2 && lengths[segment + 1] < distance) {
+        ++segment
+      }
+      const within = THREE.MathUtils.clamp((distance - lengths[segment]) / (lengths[segment + 1] - lengths[segment]), 0, 1)
+      const u = (segment + within) / (all.length - 1)
+      positions.getPoint(u, key.position)
+      targets.getPoint(u, key.target)
+      key.fov = THREE.MathUtils.lerp(all[segment].fov, all[segment + 1].fov, within)
+      const sampled = this.poseOf(key)
+      pose.position.copy(sampled.position)
+      pose.quaternion.copy(sampled.quaternion)
+      pose.fov = sampled.fov
+      progress?.(t)
     })
+  }
+
+  private start(duration: number, sample: (t: number, pose: Pose) => void): Promise<void> {
+    this._tween?.done()
+    return new Promise(done => {
+      this._tween = { elapsed: 0, duration, sample, done }
+    })
+  }
+
+  private revolve(): void {
+    const portal = this._doorPortal
+    const rotor = this._doorRotor
+    const pose = this._pose
+    if (!this._revolving || portal == null || rotor == null || pose == null) {
+      return
+    }
+    portal.updateWorldMatrix(true, false)
+    portal.worldToLocal(this._local.copy(pose.position).applyMatrix4(this._toView))
+    const radius = Math.hypot(this._local.x, this._local.z)
+    const follow = (reference: number): number => {
+      const aligned = Math.atan2(this._local.x, this._local.z) - Math.PI / 4
+      return aligned + Math.ceil((reference - aligned) / (Math.PI / 2) - 1e-6) * (Math.PI / 2)
+    }
+    if (radius < DOOR_SWEEP) {
+      rotor.rotation.y = follow(this._insideDoor ? rotor.rotation.y : DOOR_REST)
+      this._insideDoor = true
+    } else if (!this._insideDoor) {
+      rotor.rotation.y = THREE.MathUtils.lerp(DOOR_REST, follow(DOOR_REST), THREE.MathUtils.smoothstep(DOOR_REACH - radius, 0, DOOR_REACH - DOOR_SWEEP))
+    }
   }
 
   public update(delta: number): void {
@@ -269,67 +456,14 @@ export class RotundaWalker {
     const tween = this._tween
     if (tween != null) {
       tween.elapsed += delta
-      const t = ease(Math.min(1, tween.elapsed / tween.duration))
-      this._pose.position.lerpVectors(tween.from.position, tween.to.position, t)
-      this._pose.quaternion.slerpQuaternions(tween.from.quaternion, tween.to.quaternion, t)
-      this._pose.fov = THREE.MathUtils.lerp(tween.from.fov, tween.to.fov, t)
+      tween.sample(Math.min(1, tween.elapsed / tween.duration), this._pose)
+      this.revolve()
       if (tween.elapsed >= tween.duration) {
         this._tween = null
         tween.done()
       }
-    } else if (!this._leaving) {
-      this.walk(delta)
     }
     this.apply()
-  }
-
-  private walk(delta: number): void {
-    const pose = this._pose
-    if (pose == null || engine.input.inputDisabled) {
-      return
-    }
-    const keys = engine.input.keys
-    const held = (...codes: string[]): number => Number(codes.some(code => keys.has(code)))
-    const forward = held('ArrowUp', 'KeyW') - held('ArrowDown', 'KeyS')
-    const turn = held('ArrowLeft', 'KeyA') - held('ArrowRight', 'KeyD')
-    const strafe = held('KeyE') - held('KeyQ')
-    if (forward === 0 && turn === 0 && strafe === 0) {
-      return
-    }
-    this.startMoving()
-    this._euler.setFromQuaternion(pose.quaternion, 'YXZ')
-    this._euler.y += turn * TURN_SPEED * delta
-    this._euler.x = THREE.MathUtils.damp(this._euler.x, -0.08, 2, delta)
-    this._euler.z = 0
-    pose.quaternion.setFromEuler(this._euler)
-    const yaw = this._euler.y
-    const step = WALK_SPEED * delta
-    const dx = (-Math.sin(yaw) * forward - Math.cos(yaw) * strafe) * step
-    const dz = (-Math.cos(yaw) * forward + Math.sin(yaw) * strafe) * step
-    this.move(dx, dz)
-  }
-
-  private move(dx: number, dz: number): void {
-    const position = this._pose?.position
-    if (position == null) {
-      return
-    }
-    if (inside(position.x + dx, position.z + dz)) {
-      position.x += dx
-      position.z += dz
-    } else if (inside(position.x + dx, position.z)) {
-      position.x += dx
-    } else if (inside(position.x, position.z + dz)) {
-      position.z += dz
-    }
-  }
-
-  private startMoving(): void {
-    if (this._pose == null) {
-      return
-    }
-    this._moved = true
-    this._pose.fov = THREE.MathUtils.lerp(this._pose.fov, WALK_FOV, 0.08)
   }
 
   private apply(): void {
@@ -374,36 +508,6 @@ export class RotundaWalker {
       return true
     }
     const foreign = this.foreignControl(event)
-    if (foreign != null) {
-      return this.turnTo(foreign.view, foreign)
-    }
-    this._drag = { x: event.normalizedX, y: event.normalizedY, moved: false }
-    return false
-  }
-
-  public pointerMove(event: NormalizedMouseEvent): void {
-    const drag = this._drag
-    const pose = this._pose
-    if (drag == null || pose == null || this.busy) {
-      return
-    }
-    const dx = event.normalizedX - drag.x
-    const dy = event.normalizedY - drag.y
-    if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) {
-      return
-    }
-    drag.moved = true
-    drag.x = event.normalizedX
-    drag.y = event.normalizedY
-    this.startMoving()
-    this._euler.setFromQuaternion(pose.quaternion, 'YXZ')
-    this._euler.y += dx * LOOK_SPEED
-    this._euler.x = THREE.MathUtils.clamp(this._euler.x - dy * LOOK_SPEED * 0.6, -MAX_PITCH, MAX_PITCH)
-    this._euler.z = 0
-    pose.quaternion.setFromEuler(this._euler)
-  }
-
-  public pointerUp(): void {
-    this._drag = null
+    return foreign != null && this.turnTo(foreign.view, foreign)
   }
 }

@@ -178,7 +178,7 @@ export const arcPoints = (centerX: number, centerZ: number, radius: number, from
   return points
 }
 
-export const wallStrip = (points: readonly (readonly [number, number])[], bottom: number, top: number | ((x: number, z: number) => number), material: THREE.Material): THREE.Mesh => {
+export const wallStrip = (points: readonly (readonly [number, number])[], bottom: number | ((x: number, z: number) => number), top: number | ((x: number, z: number) => number), material: THREE.Material): THREE.Mesh => {
   const positions: number[] = []
   const normals: number[] = []
   const uvs: number[] = []
@@ -194,10 +194,11 @@ export const wallStrip = (points: readonly (readonly [number, number])[], bottom
       distance += Math.hypot(points[n][0] - points[n - 1][0], points[n][1] - points[n - 1][1])
     }
     const height = typeof top === 'number' ? top : top(points[n][0], points[n][1])
-    for (const y of [bottom, height]) {
+    const base = typeof bottom === 'number' ? bottom : bottom(points[n][0], points[n][1])
+    for (const y of [base, height]) {
       positions.push(points[n][0], y, points[n][1])
       normals.push(-tangentZ / length, 0, tangentX / length)
-      uvs.push(distance, y - bottom)
+      uvs.push(distance, y - base)
     }
     if (n > 0) {
       const a = (n - 1) * 2

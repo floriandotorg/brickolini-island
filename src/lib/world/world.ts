@@ -229,6 +229,10 @@ export abstract class World {
     return this._render.scene
   }
 
+  public get hasWorldGroup(): boolean {
+    return this._worldGroup != null
+  }
+
   public get worldGroup(): THREE.Group {
     if (this._worldGroup == null) {
       throw new Error('World group is not set yet')

@@ -1,4 +1,4 @@
-import type * as THREE from 'three'
+import * as THREE from 'three'
 import { InformationCenter_Music } from '../actions/jukebox'
 import {
   _StartUp,
@@ -41,7 +41,7 @@ import { createTexture } from '../lib/assets/texture'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type Sentinel } from '../lib/engine'
 import { type BookFlight, findBookFlight, poseBookFlight } from '../lib/interiors/rooms/books/flight.ts'
-import { regBookKeyPress, regBookNameDisplay } from '../lib/interiors/rooms/books.ts'
+import { BOOK_CURTAIN, regBookKeyPress, regBookNameDisplay } from '../lib/interiors/rooms/books.ts'
 import { REG_BOOK_BODY } from '../lib/interiors/rooms/rotunda/infomain.ts'
 import { getScoreHistory } from '../lib/score-history.ts'
 import { infocenterState } from '../lib/session-state.ts'
@@ -167,6 +167,7 @@ export class RegBook extends World {
   private _dialogueAbort: AbortController | null = null
   private _dialogueResolve: (() => void) | null = null
   private _closing: { book: BookFlight; elapsed: number } | null = null
+  private _curtain: THREE.Material | null = null
 
   constructor() {
     super('regbook')
@@ -318,6 +319,11 @@ export class RegBook extends World {
     super.activate(composer)
     this._leaving = false
     this._closing = null
+    const curtain = this._building.interior.model?.getObjectByName(BOOK_CURTAIN)
+    this._curtain = curtain instanceof THREE.Mesh && !Array.isArray(curtain.material) ? curtain.material : null
+    if (this._curtain != null) {
+      this._curtain.opacity = 0
+    }
     const book = findBookFlight(this._building.interior.model)
     if (book != null) {
       poseBookFlight(book, null, 1)
@@ -403,6 +409,9 @@ export class RegBook extends World {
   public override update(delta: number): void {
     super.update(delta)
     const closing = this._closing
+    if (this._curtain != null) {
+      this._curtain.opacity = THREE.MathUtils.damp(this._curtain.opacity, closing == null ? 1 : 0, closing == null ? 5 : 9, delta)
+    }
     if (closing != null) {
       closing.elapsed += delta
       const progress = Math.max(0, 1 - closing.elapsed / BOOK_CLOSE_SECONDS)

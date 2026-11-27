@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { suspendCityLights } from './city-lights.ts'
+import { luminance, worldLight } from './island-sky.ts'
 
 const allFaces = [0, 1, 2, 3, 4, 5]
 
@@ -8,6 +10,10 @@ export const captureProbe = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
     object.visible = false
   }
   const background = scene.background
+  const light = worldLight.value.clone()
+  const environmentIntensity = scene.environmentIntensity
+  const lights = scene.children.filter(object => object instanceof THREE.DirectionalLight || object instanceof THREE.AmbientLight)
+  const neutral = (color: THREE.Color): THREE.Color => color.setRGB(color.r / light.r, color.g / light.g, color.b / light.b)
   const target = renderer.getRenderTarget()
   const face = renderer.getActiveCubeFace()
   const level = renderer.getActiveMipmapLevel()
@@ -15,7 +21,13 @@ export const captureProbe = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   const shadows = renderer.shadowMap.autoUpdate
   const texture = camera.renderTarget.texture
   const mipmaps = texture.mipmapsAutoUpdate
-  scene.background = (scene.fog?.color.clone() ?? new THREE.Color(0x9bbacc)).multiplyScalar(0.4)
+  scene.background = neutral(scene.fog?.color.clone() ?? new THREE.Color(0x9bbacc)).multiplyScalar(0.4)
+  scene.environmentIntensity = environmentIntensity / luminance(light)
+  worldLight.value.setRGB(1, 1, 1)
+  const resumeCityLights = suspendCityLights()
+  for (const object of lights) {
+    neutral(object.color)
+  }
   renderer.xr.enabled = false
   renderer.shadowMap.autoUpdate = false
   try {
@@ -36,6 +48,12 @@ export const captureProbe = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   } finally {
     texture.mipmapsAutoUpdate = mipmaps
     scene.background = background
+    scene.environmentIntensity = environmentIntensity
+    worldLight.value.copy(light)
+    resumeCityLights()
+    for (const object of lights) {
+      object.color.multiply(light)
+    }
     renderer.xr.enabled = xr
     renderer.shadowMap.autoUpdate = shadows
     renderer.setRenderTarget(target, face, level)

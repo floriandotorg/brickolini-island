@@ -93,6 +93,17 @@ const arc = (cx: number, cy: number, radius: number, from: number, to: number, s
   return points
 }
 
+export const wallArc = (radius: number, bottom: number, top: number, from: number, to: number): THREE.BufferGeometry =>
+  lathe(
+    [
+      [radius, bottom],
+      [radius, top],
+    ],
+    Math.max(8, Math.ceil(((to - from) / Math.PI) * 48)),
+    from,
+    to - from,
+  )
+
 export const cylinderProfile = (radius: number, height: number, bevel: number, steps = 3): [number, number][] => {
   const b = Math.min(bevel, radius * 0.5, height * 0.5)
   return [[0, 0], ...arc(radius - b, b, b, -Math.PI / 2, 0, steps), ...arc(radius - b, height - b, b, 0, Math.PI / 2, steps), [0, height]]
@@ -178,5 +189,69 @@ export const planarUv = (geometry: THREE.BufferGeometry, axisU: 'x' | 'y' | 'z',
     uv[n * 2 + 1] = value(n, axisV) * scaleV + offsetV
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+  return geometry
+}
+
+export const chamferedProfile = (width: number, height: number, chamfer = Math.min(width, height) * 0.28): [number, number][] => {
+  const x = width / 2
+  const y = height / 2
+  return [
+    [x - chamfer, -y],
+    [x, -y + chamfer],
+    [x, y - chamfer],
+    [x - chamfer, y],
+    [-x + chamfer, y],
+    [-x, y - chamfer],
+    [-x, -y + chamfer],
+    [-x + chamfer, -y],
+  ]
+}
+
+export const profileSweep = (path: readonly THREE.Vector2[], profile: readonly (readonly [number, number])[], y = 0): THREE.BufferGeometry => {
+  const positions: number[] = []
+  const normals: number[] = []
+  const indices: number[] = []
+  const frames = path.map((point, n) => {
+    const previous = path[Math.max(0, n - 1)]
+    const next = path[Math.min(path.length - 1, n + 1)]
+    const tangent = new THREE.Vector2(next.x - previous.x, next.y - previous.y).normalize()
+    return { point, normal: new THREE.Vector2(tangent.y, -tangent.x), tangent }
+  })
+  const place = (n: number, [offset, height]: readonly [number, number]): [number, number, number] => [frames[n].point.x + frames[n].normal.x * offset, y + height, frames[n].point.y + frames[n].normal.y * offset]
+  for (let edge = 0; edge < profile.length; ++edge) {
+    const from = profile[edge]
+    const to = profile[(edge + 1) % profile.length]
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1
+    const across = (to[1] - from[1]) / length
+    const up = -(to[0] - from[0]) / length
+    const base = positions.length / 3
+    for (let n = 0; n < frames.length; ++n) {
+      positions.push(...place(n, from), ...place(n, to))
+      for (let m = 0; m < 2; ++m) {
+        normals.push(frames[n].normal.x * across, up, frames[n].normal.y * across)
+      }
+      if (n > 0) {
+        const a = base + (n - 1) * 2
+        indices.push(a, a + 1, a + 3, a, a + 3, a + 2)
+      }
+    }
+  }
+  for (const [n, sign] of [
+    [0, -1],
+    [frames.length - 1, 1],
+  ]) {
+    const base = positions.length / 3
+    for (const corner of profile) {
+      positions.push(...place(n, corner))
+      normals.push(frames[n].tangent.x * sign, 0, frames[n].tangent.y * sign)
+    }
+    for (let m = 1; m < profile.length - 1; ++m) {
+      indices.push(base, sign > 0 ? base + m : base + m + 1, sign > 0 ? base + m + 1 : base + m)
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  geometry.setIndex(indices)
   return geometry
 }

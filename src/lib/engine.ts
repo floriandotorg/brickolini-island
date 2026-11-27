@@ -775,6 +775,9 @@ class Engine {
     this.updateVolumes(false)
 
     this.debugMode = getURLParam('debug') === 'true'
+    if (import.meta.env.DEV && getURLParam('mute') === '1') {
+      this._audioListener.gain.gain.value = 0
+    }
   }
 
   public respawnVehicle(vehicleType: VehicleType): void {

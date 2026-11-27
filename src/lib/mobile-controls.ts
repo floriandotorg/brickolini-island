@@ -1,4 +1,5 @@
 import { getTouchDirections } from './mobile-layout.ts'
+import { getSettings } from './settings.ts'
 
 export class MobileControls {
   public readonly media = matchMedia('(any-pointer: coarse)')
@@ -96,7 +97,7 @@ export class MobileControls {
 
   public setWorld(name: string): void {
     this.reset()
-    this._movement.hidden = !['act1', 'act2', 'act3', 'carrace', 'jetrace'].includes(name)
+    this._movement.hidden = !['act1', 'act2', 'act3', 'carrace', 'jetrace'].includes(name) && !(name === 'observe' && getSettings().interiors3d)
     this._keyboard.hidden = name !== 'regbook'
   }
 

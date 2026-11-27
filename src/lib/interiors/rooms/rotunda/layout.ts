@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { compensateLightScale } from '../../kit/room.ts'
 import { type RotundaView, viewCamera } from './view-camera.ts'
 
 export const HALL_FLOOR = -2.9
@@ -54,18 +55,6 @@ export const placeInHall = (object: THREE.Object3D, view: RotundaView, local: TH
     .multiply(object.matrix.compose(object.position, object.quaternion, object.scale))
     .decompose(object.position, object.quaternion, object.scale)
   return object
-}
-
-export const compensateLightScale = (root: THREE.Object3D, scale: number): void => {
-  root.traverse(object => {
-    if (object instanceof THREE.SpotLight || object instanceof THREE.PointLight) {
-      object.intensity *= scale * scale
-      object.distance *= scale
-      object.shadow.camera.near *= scale
-      object.shadow.camera.far *= scale
-      object.shadow.normalBias *= scale
-    }
-  })
 }
 
 export const placeHallInView = (hall: THREE.Object3D, view: RotundaView): THREE.Group => {

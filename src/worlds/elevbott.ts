@@ -2,7 +2,7 @@ import { _StartUp } from '../actions/elevbott'
 import { InformationCenter_Music } from '../actions/jukebox'
 import type { Composer } from '../lib/effect/composer'
 import type { NormalizedMouseEvent } from '../lib/engine'
-import { switchWorld } from '../lib/switch-world'
+import { preloadWorld, switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
 import { Plants } from '../lib/world/plants'
 import { RotundaWalker } from '../lib/world/rotunda-walker'
@@ -38,7 +38,8 @@ export class ElevBott extends World {
     this._building.onButtonClicked = buttonName => {
       switch (buttonName) {
         case 'ElevBott_Elevator_Ctl':
-          void switchWorld({ floor: ElevatorEntrance.First })
+          preloadWorld({ floor: ElevatorEntrance.First })
+          void (this._walker.leaveThrough('elevator') ?? Promise.resolve()).then(() => switchWorld({ floor: ElevatorEntrance.First }))
           return true
         case 'LeftArrow_Ctl':
           if (!this._walker.turnTo('infodoor')) {
@@ -68,13 +69,8 @@ export class ElevBott extends World {
     await super.pointerDown(event)
   }
 
-  public override pointerMove(event: NormalizedMouseEvent): void {
-    this._walker.pointerMove(event)
-  }
-
   public override pointerUp(_event: NormalizedMouseEvent): void {
     this._building.pointerUp()
-    this._walker.pointerUp()
   }
 
   protected override update(delta: number): void {

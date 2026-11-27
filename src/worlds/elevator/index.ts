@@ -6,11 +6,18 @@ import { createImageSprite, setImageSprite } from '../../lib/assets/canvas-sprit
 import { MovieSprite } from '../../lib/assets/movie-sprite'
 import type { Composer } from '../../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type Timeout } from '../../lib/engine'
-import { syncRideCabin } from '../../lib/interiors/rooms/elevator-sync.ts'
-import { switchWorld } from '../../lib/switch-world'
+import { arriveOnDeck, arriveThrough } from '../../lib/interiors/arrivals.ts'
+import { RIDE_X, RIDE_Z } from '../../lib/interiors/rooms/deck/layout.ts'
+import { CABIN_FOV } from '../../lib/interiors/rooms/elevator/cabin.ts'
+import { FLOOR_HEIGHTS, syncRideCabin } from '../../lib/interiors/rooms/elevator-sync.ts'
+import { preloadWorld, switchWorld } from '../../lib/switch-world'
+
 import { Building } from '../../lib/world/building'
 import { ElevatorEntrance } from '../../lib/world/world'
 import { Isle } from '../isle'
+
+const RIDE_BASE_SECONDS = 1.5
+const RIDE_SECONDS_PER_UNIT = 0.34
 
 enum Floor {
   First = 0,
@@ -28,6 +35,7 @@ export class Elevator extends Isle {
   private _floor2Movie: MovieSprite | null = null
   private _floor2Timeout: Timeout | null = null
   private _rideMovie: MovieSprite | null = null
+  private _ride: { from: number; to: number; elapsed: number; duration: number } | null = null
 
   constructor() {
     super('elevride', true)
@@ -73,6 +81,10 @@ export class Elevator extends Isle {
       return
     }
     this.stopFloor2()
+    if (this._building.hasInterior) {
+      this.rideTo(floor)
+      return
+    }
     switch (this._floor) {
       case Floor.First:
         switch (floor) {
@@ -115,6 +127,38 @@ export class Elevator extends Isle {
         break
     }
     this._floor = floor
+  }
+
+  private rideTo(floor: Floor): void {
+    const from = this._floor
+    this._floor = floor
+    if (from === floor) {
+      this._exit()
+      return
+    }
+    this._busy = true
+    if (floor !== Floor.Second) {
+      preloadWorld(floor === Floor.First ? { ending: null } : 'observe')
+    }
+    const height = this.camera.position.y
+    this._ride = { from: height, to: FLOOR_HEIGHTS[floor], elapsed: 0, duration: RIDE_BASE_SECONDS + Math.abs(FLOOR_HEIGHTS[floor] - height) * RIDE_SECONDS_PER_UNIT }
+  }
+
+  private updateRide(delta: number): void {
+    const ride = this._ride
+    if (ride == null) {
+      return
+    }
+    ride.elapsed += delta
+    const t = Math.min(1, ride.elapsed / ride.duration)
+    const eased = t * t * t * (t * (t * 6 - 15) + 10)
+    const settle = t >= 1 ? 0 : Math.sin(t * Math.PI) ** 2 * Math.sin(ride.elapsed * 31) * 0.004
+    this.camera.position.y = THREE.MathUtils.lerp(ride.from, ride.to, eased) + settle
+    if (t >= 1) {
+      this._ride = null
+      this._busy = false
+      this._exit()
+    }
   }
 
   private async _playRide(ride: ParallelActionTuple<readonly [VideoAction, AnimationAction, ImageAction]>) {
@@ -169,13 +213,21 @@ export class Elevator extends Isle {
   private _exit(): void {
     switch (this._floor) {
       case Floor.First:
+        if (this._building.hasInterior) {
+          arriveThrough('elevator')
+        }
         void switchWorld({ ending: null })
         break
       case Floor.Second:
         void this.showFloor2()
         break
       case Floor.Third:
-        void switchWorld('elevopen')
+        if (this._building.hasInterior) {
+          arriveOnDeck()
+          void switchWorld('observe')
+        } else {
+          void switchWorld('elevopen')
+        }
         break
     }
   }
@@ -183,20 +235,22 @@ export class Elevator extends Isle {
   public override async activate(composer: Composer, param?: ElevatorEntrance): Promise<void> {
     ++this._visit
     this._busy = false
+    this._ride = null
     this.stopFloor2()
     await super.activate(composer)
     this.hideInfocenter()
     this._building.activate(composer)
 
+    const [x, z] = this._building.hasInterior ? [RIDE_X, RIDE_Z] : [-93.37283, -10.382307]
     switch (param) {
       case ElevatorEntrance.Third:
-        this._updateCameraProjection([-93.37283, 19.4375, -10.382307], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], 90)
+        this._updateCameraProjection([x, FLOOR_HEIGHTS[Floor.Third], z], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], CABIN_FOV)
         this._meterSprite.visible = true
         setImageSprite(this._meterSprite, Meter3_Bitmap)
         this._floor = Floor.Third
         break
       default:
-        this._updateCameraProjection([-93.37283, 10.1875, -10.382307], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], 90)
+        this._updateCameraProjection([x, FLOOR_HEIGHTS[Floor.First], z], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], CABIN_FOV)
         this._meterSprite.visible = false
         this._floor = Floor.First
         break
@@ -221,6 +275,7 @@ export class Elevator extends Isle {
 
   public override update(delta: number): void {
     super.update(delta)
+    this.updateRide(delta)
     if (this._floor2Timeout?.isExpired) {
       this.stopFloor2()
     }
@@ -229,6 +284,7 @@ export class Elevator extends Isle {
 
   public override deactivate(): void {
     ++this._visit
+    this._ride = null
     this.stopFloor2()
     this._rideMovie?.stop()
     this._rideMovie?.removeFromParent()

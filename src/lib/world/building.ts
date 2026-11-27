@@ -237,11 +237,12 @@ export class Building {
       return false
     }
     world.scene.add(model)
-    if (model.userData.isolateMaterials === true) {
+    const isolation: unknown = model.userData.isolateMaterials
+    if (isolation === true || isolation === 'probes') {
       model.traverse(object => {
         if (object instanceof THREE.Mesh) {
           for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-            material.userData.isolatedFromWorld = true
+            material.userData[isolation === true ? 'isolatedFromWorld' : 'isolatedFromProbes'] = true
           }
         }
       })
@@ -360,6 +361,10 @@ export class Building {
       }
     }
     return this._controls.pointerDown(event.normalizedX, event.normalizedY, name => this._interior.hasControl(name))
+  }
+
+  public hasControlAt(event: NormalizedMouseEvent): boolean {
+    return this._world != null && this._interior.pick(this._world.camera, event.ndcX, event.ndcY, name => this._controls.getControl(name)?.visible ?? false) != null
   }
 
   public pressControl(name: string, state: number): boolean {

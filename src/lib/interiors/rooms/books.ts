@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { group } from '../kit/bricks.ts'
+import { canvasTexture } from '../kit/decals.ts'
 import { plastic } from '../kit/materials.ts'
 import { spot } from '../kit/room.ts'
 import { tagControl, tagImage } from '../tags.ts'
@@ -115,6 +116,22 @@ const regBookContent = (frame: PixelFrame, kit: TileKit): void => {
 }
 
 export const REGBOOK_FLIGHT = 'registration book flight'
+export const BOOK_CURTAIN = 'book curtain'
+
+const curtain = (): THREE.Mesh => {
+  const shade = canvasTexture(256, 256, (context, size) => {
+    const fade = context.createRadialGradient(size / 2, size / 2, size * 0.12, size / 2, size / 2, size * 0.5)
+    fade.addColorStop(0, 'rgba(14,28,72,0.74)')
+    fade.addColorStop(1, 'rgba(4,8,26,0.93)')
+    context.fillStyle = fade
+    context.fillRect(0, 0, size, size)
+  })
+  const result = new THREE.Mesh(new THREE.PlaneGeometry(3600, 2700), new THREE.MeshBasicMaterial({ map: shade, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }))
+  result.name = BOOK_CURTAIN
+  result.position.z = -70
+  result.userData.pickThrough = true
+  return result
+}
 
 export const buildRegBookFlight = (): THREE.Group => {
   const frame = pixelFrame(REGBOOK_CAMERA, REGBOOK_DEPTH)
@@ -168,6 +185,7 @@ const nameRows = (frame: PixelFrame, kit: TileKit): THREE.Group => {
 export const buildRegBook = (context: RoomContext): THREE.Group => {
   const { room, frame, kit } = bookRoom('registration book', REGBOOK_CAMERA, REGBOOK_DEPTH, 'infomain', context.act, false)
   regBookContent(frame, kit)
+  frame.group.add(curtain())
   const desk = room.getObjectByName(REG_BOOK_BODY)
   if (desk != null) {
     desk.visible = false

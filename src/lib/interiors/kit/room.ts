@@ -43,6 +43,18 @@ export const point = (color: THREE.ColorRepresentation, intensity: number, at: T
   return light
 }
 
+export const compensateLightScale = (root: THREE.Object3D, scale: number): void => {
+  root.traverse(object => {
+    if (object instanceof THREE.SpotLight || object instanceof THREE.PointLight) {
+      object.intensity *= scale * scale
+      object.distance *= scale
+      object.shadow.camera.near *= scale
+      object.shadow.camera.far *= scale
+      object.shadow.normalBias *= scale
+    }
+  })
+}
+
 export const windowGobo = (columns: number, rows: number, frame = 0.12, options: { size?: number; softness?: number } = {}): THREE.Texture =>
   canvasTexture(options.size ?? 512, options.size ?? 512, (context, width, height) => {
     context.fillStyle = '#000000'

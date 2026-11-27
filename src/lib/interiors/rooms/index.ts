@@ -21,16 +21,17 @@ const builders: Partial<Record<WorldName, () => Promise<RoomBuilder>>> = {
   regbook: async () => (await import('./books.ts')).buildRegBook,
   histbook: async () => (await import('./books.ts')).buildHistBook,
   elevride: async () => (await import('./elevator.ts')).buildElevRide,
-  elevopen: async () => (await import('./deck.ts')).buildElevOpen,
   observe: async () => (await import('./deck.ts')).buildObserve,
-  seaview: async () => (await import('./deck.ts')).buildSeaView,
-  elevdown: async () => (await import('./deck.ts')).buildElevDown,
   copter: async () => (await import('./bays.ts')).buildCopterBay,
   dunecar: async () => (await import('./bays.ts')).buildDuneCarBay,
   jetski: async () => (await import('./bays.ts')).buildJetskiBay,
   racecar: async () => (await import('./bays.ts')).buildRaceCarBay,
   jukeboxw: async () => (await import('./jukebox.ts')).buildJukebox,
 }
+
+const DECK_VIEWS: readonly WorldName[] = ['elevopen', 'seaview', 'elevdown']
+
+export const roomWorld = (world: WorldName): WorldName => (DECK_VIEWS.includes(world) ? 'observe' : world)
 
 export const hasRoom = (world: WorldName): boolean => builders[world] != null
 

@@ -2,6 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as THREE from 'three'
 import { BuildingInterior } from '../src/lib/interiors/building-interior.ts'
+import { chamferedProfile, profileSweep } from '../src/lib/interiors/kit/geometry.ts'
+import { ARRIVAL_Z, CABINET_FRONT_X, CABINET_X, DECK_CAMERA_HEIGHT, DECK_HALF_X, DECK_HALF_Z, DECK_ORIGIN, DOORSTEP_Z, ELEVATOR_AXIS_Z, isWalkable, RIDE_X, RIDE_Z, TELESCOPE_X, TELESCOPE_Z } from '../src/lib/interiors/rooms/deck/layout.ts'
+import { monkeyStage } from '../src/lib/interiors/rooms/deck/monkey.ts'
+import { monkeyRoute } from '../src/lib/interiors/rooms/deck/monkey-route.ts'
+import { roomWorld } from '../src/lib/interiors/rooms/index.ts'
 import { COCKPIT_FOV, configureInteriorCamera, type InteriorAction, VehicleInterior } from '../src/lib/interiors/vehicle-interior.ts'
 import type { VehicleType } from '../src/lib/vehicle-types.ts'
 import type { WorldName } from '../src/lib/world/world.ts'
@@ -30,11 +35,8 @@ const cameras: Partial<Record<WorldName, Camera>> = {
   racecar: { position: [-0.4216, 2.5624, -9.6933], quaternion: [0.00181, 0.99696, 0.07391, -0.02442], verticalFov: fromHorizontal(41) },
   polidoor: { position: [-73.7014, 2.25, -88.9132], quaternion: [0, 0.8401, 0, -0.54244], verticalFov: 90 },
   garadoor: { position: [-31.6944, 1.25, -2.814], quaternion: [0, 0.93796, 0, -0.34673], verticalFov: 90 },
-  observe: { position: [-93.375, 19.4375, -10.375], quaternion: [0.09073, 0.70126, 0.09073, -0.70126], verticalFov: 90 },
-  seaview: { position: [-93.375, 19.4375, -10.375], quaternion: [-0.09073, 0.70126, 0.09073, 0.70126], verticalFov: 90 },
-  elevopen: { position: [-93.3728, 19.4375, -10.3823], quaternion: [0.12856, 0, 0, -0.9917], verticalFov: 90 },
-  elevdown: { position: [-93.3728, 19.4375, -10.3823], quaternion: [0, 0.99177, 0.12806, 0], verticalFov: 90 },
-  elevride: { position: [-93.3728, 10.1875, -10.3823], quaternion: [0, 1, 0, 0], verticalFov: 90 },
+  observe: { position: [DECK_ORIGIN.x + CABINET_X, DECK_CAMERA_HEIGHT, DECK_ORIGIN.z], quaternion: [0.09073, 0.70126, 0.09073, -0.70126], verticalFov: 90 },
+  elevride: { position: [RIDE_X, 10.1875, RIDE_Z], quaternion: [0, 1, 0, 0], verticalFov: 90 },
 }
 
 const states = (name: string, count: number): string[] => Array.from({ length: count }, (_, n) => `${name}#${n + 1}`)
@@ -50,10 +52,7 @@ const controls: Partial<Record<WorldName, string[]>> = {
   infoscor: ['LeftArrow_Ctl', 'RightArrow_Ctl', 'Book_Ctl', ...states('LegoBox_Ctl', 3)],
   elevbott: ['LeftArrow_Ctl', 'RightArrow_Ctl', 'ElevBott_Elevator_Ctl'],
   regbook: [...states('Alphabet_Ctl', 28), 'Check0_Ctl', 'Check1_Ctl', 'Check2_Ctl', 'Check3_Ctl', 'Check4_Ctl', 'Check5_Ctl', 'Check6_Ctl', 'Check7_Ctl', 'Check8_Ctl', 'Check9_Ctl'],
-  elevopen: ['ElevOpen_LeftArrow_Ctl', 'ElevOpen_RightArrow_Ctl'],
-  observe: ['Observe_LeftArrow_Ctl', 'Observe_RightArrow_Ctl', 'Observe_Plane_Ctl', 'Observe_Sun_Ctl', 'Observe_Moon_Ctl', 'Observe_SkyColor_Ctl', 'Observe_LCab_Ctl', 'Observe_RCab_Ctl', 'Observe_Draw1_Ctl', 'Observe_Draw2_Ctl', 'Radio_Ctl'],
-  seaview: ['SeaView_LeftArrow_Ctl', 'SeaView_RightArrow_Ctl'],
-  elevdown: ['ElevDown_LeftArrow_Ctl', 'ElevDown_RightArrow_Ctl', 'ElevDown_Elevator_Ctl'],
+  observe: ['Observe_Plane_Ctl', 'Observe_Sun_Ctl', 'Observe_Moon_Ctl', 'Observe_SkyColor_Ctl', 'Observe_LCab_Ctl', 'Observe_RCab_Ctl', 'Observe_Draw1_Ctl', 'Observe_Draw2_Ctl', 'Radio_Ctl'],
   elevride: ['ElevRide_Info_Ctl', 'ElevRide_Two_Ctl', 'ElevRide_Three_Ctl'],
   copter: ['ShelfUp_Ctl', 'Platform_Ctl', 'Info_Ctl', 'Exit_Ctl'],
   dunecar: ['ShelfUp_Ctl', 'Platform_Ctl', 'Info_Ctl', 'Exit_Ctl'],
@@ -184,6 +183,84 @@ for (const [world, expected] of Object.entries(controls)) {
     interior.clear()
   })
 }
+
+test('the deck views share the one walkable deck', () => {
+  for (const world of ['elevopen', 'seaview', 'elevdown', 'observe'] as const) {
+    assert.equal(roomWorld(world), 'observe')
+  }
+  assert.equal(roomWorld('hospital'), 'hospital')
+})
+
+test('the deck walk area keeps the visitor on the floor and out of the furniture', () => {
+  assert.ok(isWalkable(0, 0))
+  assert.ok(isWalkable(0, ARRIVAL_Z), 'arriving from the elevator')
+  assert.ok(isWalkable(0, DOORSTEP_Z), 'in front of the elevator')
+  assert.ok(isWalkable(CABINET_FRONT_X - 0.6, 0), 'in front of the cabinet')
+  assert.ok(!isWalkable(CABINET_FRONT_X + 0.2, 0), 'inside the cabinet')
+  assert.ok(!isWalkable(0, ELEVATOR_AXIS_Z), 'inside the elevator housing')
+  assert.ok(!isWalkable(TELESCOPE_X, TELESCOPE_Z), 'inside the telescope')
+  assert.ok(!isWalkable(DECK_HALF_X, 0), 'on the railing')
+  assert.ok(!isWalkable(0, -DECK_HALF_Z), 'on the railing')
+  assert.ok(!isWalkable(DECK_HALF_X - 0.6, -DECK_HALF_Z + 0.6), 'beyond the rounded corner')
+})
+
+test('the monkey runs its lap on the open deck floor and returns to its den', async () => {
+  const interior = new BuildingInterior()
+  const model = await interior.show('observe', { act: 1 })
+  assert.ok(model != null)
+  model.updateMatrixWorld(true)
+  const stage = monkeyStage(model)
+  assert.ok(stage != null)
+  assert.ok(!isWalkable(stage.den.x, stage.den.z), 'the den is inside the cabinet')
+  assert.ok(stage.sill.x < stage.den.x, 'the door faces the deck')
+  let routes = 0
+  for (let x = -DECK_HALF_X; x <= DECK_HALF_X; x += 0.4) {
+    for (let z = -DECK_HALF_Z; z <= DECK_HALF_Z; z += 0.4) {
+      if (!isWalkable(x, z)) {
+        continue
+      }
+      ++routes
+      const route = monkeyRoute(stage.den, stage.sill, { x, z })
+      assert.ok(route.length > 5 && route.length < 16, `lap of ${route.length.toFixed(1)} m around ${x.toFixed(1)}, ${z.toFixed(1)}`)
+      assert.ok(Math.abs(route.heightAt(0) - stage.den.y) < 1e-6)
+      assert.ok(Math.abs(route.heightAt(route.length) - stage.den.y) < 1e-6)
+      for (let n = 0; n <= 200; ++n) {
+        const point = route.curve.getPointAt(n / 200)
+        const height = route.heightAt((n / 200) * route.length)
+        assert.ok(height >= 0, 'never below the floor')
+        if (n === 0 || n === 200) {
+          assert.ok(Math.hypot(point.x - stage.den.x, point.z - stage.den.z) < 1e-6, 'starts and ends in the den')
+        }
+        if (point.x < stage.sill.x - 0.4) {
+          assert.ok(isWalkable(point.x, point.z, 0.25), `off the floor at ${point.x.toFixed(2)}, ${point.z.toFixed(2)} around ${x.toFixed(1)}, ${z.toFixed(1)}`)
+        } else {
+          assert.ok(Math.abs(point.z - stage.den.z) < 0.3, 'passes through the door')
+        }
+      }
+    }
+  }
+  assert.ok(routes > 100)
+  interior.clear()
+})
+
+test('a swept profile is a closed solid with outward facing triangles', () => {
+  const path = [new THREE.Vector2(0, 0), new THREE.Vector2(1, 0), new THREE.Vector2(2, 0.4), new THREE.Vector2(3, 1.2)]
+  const geometry = profileSweep(path, chamferedProfile(0.2, 0.1), 1)
+  const positions = geometry.getAttribute('position')
+  const index = geometry.getIndex()
+  assert.ok(index != null)
+  const [a, b, c, normal, middle] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+  let volume = 0
+  for (let n = 0; n < index.count; n += 3) {
+    a.fromBufferAttribute(positions, index.getX(n))
+    b.fromBufferAttribute(positions, index.getX(n + 1))
+    c.fromBufferAttribute(positions, index.getX(n + 2))
+    volume += a.dot(normal.crossVectors(b, c)) / 6
+    middle.copy(a).add(b).add(c).divideScalar(3)
+    assert.ok(Math.abs(middle.y - 1) <= 0.05 + 1e-6)
+  }
+  assert.ok(volume > 0.04 && volume < 0.08, `volume ${volume}`)
+})
 
 const cockpitActions: Record<VehicleType, InteriorAction[]> = {
   bike: ['exit', 'horn', 'info'],

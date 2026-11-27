@@ -2,7 +2,7 @@ import type { IsleParam } from '../worlds/isle-base'
 import { getSpawnLocation } from './assets/spawn-location'
 import { setCursor } from './cursor.ts'
 import { engine } from './engine'
-import { hasRoom } from './interiors/rooms/index.ts'
+import { hasRoom, roomWorld } from './interiors/rooms/index.ts'
 import { radio } from './radio.ts'
 import { onSessionReset } from './session-state.ts'
 import { getSettings } from './settings.ts'
@@ -82,10 +82,14 @@ export interface SwitchOptions {
 
 const normalize = (spawn: WorldSpawn | NormalWorld): WorldSpawnInner => {
   if (typeof spawn === 'string') {
-    return { name: spawn }
+    const name = getSettings().interiors3d ? roomWorld(spawn) : spawn
+    if (name === 'elevride' || name === 'act1' || name === 'infomain') {
+      throw new Error(`World ${name} needs a spawn`)
+    }
+    return { name }
   }
   if ('world' in spawn) {
-    return { name: spawn.world }
+    return normalize(spawn.world)
   }
   if ('floor' in spawn) {
     return { name: 'elevride', floor: spawn.floor }

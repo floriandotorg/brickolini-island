@@ -1,8 +1,9 @@
-import * as THREE from 'three'
 import type { IsleBase } from '../../../worlds/isle-base'
 import type { Roi3D } from '../../assets/model'
+import type { SpawnLocation } from '../../assets/spawn-location'
 import { hasRoom } from '../../interiors/rooms/index.ts'
-import { switchWorld } from '../../switch-world'
+import { getSettings } from '../../settings'
+import { preloadWorld, switchWorld } from '../../switch-world'
 import { Entity } from '../entity'
 import type { ClickAction, NormalWorld, WorldName, WorldSpawn } from '../world'
 
@@ -21,6 +22,7 @@ export const worldName = (spawn: WorldSpawn | NormalWorld): WorldName => {
 
 export abstract class EnterableBuilding extends Entity {
   protected abstract readonly world: WorldSpawn | NormalWorld
+  protected readonly exit: SpawnLocation | null = null
 
   constructor(
     roi: Roi3D,
@@ -34,7 +36,10 @@ export abstract class EnterableBuilding extends Entity {
       return null
     }
     return async () => {
-      const approach = this._isle.currentVehicle == null && hasRoom(worldName(this.world)) ? this._isle.approach(new THREE.Box3().setFromObject(this.roi.model).getCenter(new THREE.Vector3())) : Promise.resolve()
+      if (getSettings().interiors3d) {
+        preloadWorld(this.world)
+      }
+      const approach = this._isle.currentVehicle == null && hasRoom(worldName(this.world)) ? this._isle.approach(this.roi.model, this.exit) : Promise.resolve()
       this._isle.currentVehicle?.exit()
       this._isle.toggleManagedAnimations(false)
       await approach

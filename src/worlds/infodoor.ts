@@ -4,7 +4,7 @@ import type { AudioAction } from '../lib/action-types'
 import type { Audio } from '../lib/assets/audio'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent } from '../lib/engine'
-import { switchWorld } from '../lib/switch-world'
+import { preloadWorld, switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
 import { Plants } from '../lib/world/plants'
 import { RotundaWalker } from '../lib/world/rotunda-walker'
@@ -83,7 +83,7 @@ export class InfoDoor extends World {
           } else if (engine.currentSaveGame.isUnloaded) {
             void this.playLine(iic007in_PlayWav)
           } else {
-            void switchWorld({ spawn: 'infocenterExited' })
+            void (this._walker.leaveThrough('door') ?? Promise.resolve()).then(() => switchWorld({ spawn: 'infocenterExited' }))
           }
           return true
         case 'LeftArrow_Ctl':
@@ -105,6 +105,9 @@ export class InfoDoor extends World {
     super.activate(composer)
     this._building.activate(composer)
     this._walker.activate()
+    if (this._walker.enabled && engine.currentSaveGame.playerUnsafe != null && !engine.currentSaveGame.isUnloaded) {
+      preloadWorld({ spawn: 'infocenterExited' })
+    }
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
@@ -114,13 +117,8 @@ export class InfoDoor extends World {
     await super.pointerDown(event)
   }
 
-  public override pointerMove(event: NormalizedMouseEvent): void {
-    this._walker.pointerMove(event)
-  }
-
   public override pointerUp(_event: NormalizedMouseEvent): void {
     this._building.pointerUp()
-    this._walker.pointerUp()
   }
 
   protected override update(delta: number): void {

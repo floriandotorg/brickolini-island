@@ -21,13 +21,19 @@ import { createImageSprite } from '../../lib/assets/canvas-sprite'
 import { MovieSprite } from '../../lib/assets/movie-sprite'
 import type { Composer } from '../../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type Sentinel } from '../../lib/engine'
+import { takeDeckArrival } from '../../lib/interiors/arrivals.ts'
+import { type DeckSky, deckDaylight } from '../../lib/interiors/rooms/deck/daylight.ts'
+import { MonkeyAct, monkeyStage } from '../../lib/interiors/rooms/deck/monkey.ts'
 import { changeSkyLightness, cycleSkyHue } from '../../lib/sky-color.ts'
-import { switchWorld } from '../../lib/switch-world'
+import { preloadWorld, switchWorld } from '../../lib/switch-world'
 import { Building } from '../../lib/world/building'
+import { DeckWalker } from '../../lib/world/deck-walker'
+import { ElevatorEntrance } from '../../lib/world/world'
 import { Isle } from '../isle'
 
 export class Observe extends Isle {
   private readonly _building = new Building()
+  private readonly _walker = new DeckWalker(this)
   private readonly _globeSprites: THREE.Sprite[] = []
   private _globeShown = false
   private _planeActive = false
@@ -36,6 +42,8 @@ export class Observe extends Isle {
   private _captain: Audio | null = null
   private _duck: Sentinel | null = null
   private _monkey: MovieSprite | null = null
+  private _daylight: ((sky: DeckSky) => void) | null = null
+  private _monkeyAct: MonkeyAct | null = null
 
   constructor() {
     super('observe', true)
@@ -85,7 +93,11 @@ export class Observe extends Isle {
           return true
         }
         case 'Observe_LCab_Ctl':
-          void this.playMonkey()
+          if (this._monkeyAct != null) {
+            this._monkeyAct.start(this.camera.position)
+          } else {
+            void this.playMonkey()
+          }
           return true
         case 'Observe_RCab_Ctl':
           if (event.state === 1) {
@@ -126,6 +138,20 @@ export class Observe extends Isle {
     infocenter.visible = false
 
     this._updateCameraProjection([-93.375, 19.4375, -10.375], [0.967075, -0.254493, 0.0], [0.254493, 0.967075, 0.0], 90)
+    if (this._building.hasInterior) {
+      const room = this._building.interior.model
+      this._walker.enable(room)
+      this._daylight = room == null ? null : deckDaylight(room)
+      const stage = room == null ? null : monkeyStage(room)
+      this._monkeyAct = stage == null ? null : new MonkeyAct(stage)
+      this._walker.onEnterElevator = () => void switchWorld({ floor: ElevatorEntrance.Third })
+      for (const name of ['Observe_LeftArrow_Ctl', 'Observe_RightArrow_Ctl']) {
+        const control = this._building.getControl(name)
+        if (control != null) {
+          control.visible = false
+        }
+      }
+    }
   }
 
   public override async activate(composer: Composer, _param?: unknown): Promise<void> {
@@ -136,13 +162,33 @@ export class Observe extends Isle {
     this.hideInfocenter()
     this._building.activate(composer)
     this._updateGlobeSprite()
+    this._walker.activate(takeDeckArrival())
+    if (this._walker.enabled) {
+      preloadWorld({ floor: ElevatorEntrance.Third })
+    }
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._building.pointerDown(event)) {
+    if (this._walker.busy || this._building.pointerDown(event) || this._walker.pointerDown(event)) {
       return
     }
     await super.pointerDown(event)
+  }
+
+  public override get canNavigate(): boolean {
+    return this._walker.enabled || super.canNavigate
+  }
+
+  public override get canMouseLook(): boolean {
+    return this._walker.enabled ? !this._walker.busy : super.canMouseLook
+  }
+
+  public override hasClickTargetAt(event: NormalizedMouseEvent): boolean {
+    return this._walker.enabled ? this._building.hasControlAt(event) || this._walker.aimsAtElevator(event) : super.hasClickTargetAt(event)
+  }
+
+  public override pointerMove(event: NormalizedMouseEvent): void {
+    this._walker.pointerMove(event)
   }
 
   private _updateGlobeSprite(): void {
@@ -192,11 +238,13 @@ export class Observe extends Isle {
   }
 
   public override deactivate(): void {
+    this._walker.deactivate()
     ++this._generation
     this.stopCaptain()
     this._monkey?.stop()
     this._monkey?.removeFromParent()
     this._monkey = null
+    this._monkeyAct?.stop()
     for (const action of [nic002pr_RunAnim, nic003pr_RunAnim, nic004pr_RunAnim]) {
       this.stopAnimationsInRange(action.siFile, action.id)
     }
@@ -214,10 +262,15 @@ export class Observe extends Isle {
 
   public override pointerUp(_event: NormalizedMouseEvent): void {
     this._building.pointerUp()
+    this._walker.pointerUp()
   }
 
   public override update(delta: number): void {
     super.update(delta)
+    this._walker.update(delta)
+    this._monkeyAct?.update(delta, this.camera.position)
+    const { h, s } = engine.currentSaveGame.backgroundColor
+    this._daylight?.({ ...this.skyState, hue: h, lightness: s })
     this._updateGlobeSprite()
   }
 }

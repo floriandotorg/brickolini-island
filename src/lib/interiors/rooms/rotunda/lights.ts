@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { group } from '../../kit/bricks.ts'
-import { spot, windowGobo } from '../../kit/room.ts'
-import { compensateLightScale, HALL_FLOOR, viewScale, viewToHall } from './layout.ts'
+import { compensateLightScale, spot, windowGobo } from '../../kit/room.ts'
+import { HALL_FLOOR, viewScale, viewToHall } from './layout.ts'
 import type { RotundaView } from './view-camera.ts'
 
 const AXIS = 1.6

@@ -3,6 +3,7 @@ import { type ColorName, type ColorTableName, ColorTableNames, getDefaultColor, 
 import { NUM_ORIGINAL_LIGHTS } from './original-lights.ts'
 import { type ScoreColor, type ScoreMission, scoreColorValue } from './score.ts'
 import { getScoreHistory } from './score-history.ts'
+import { DEFAULT_SKY_HUE, DEFAULT_SKY_LIGHTNESS, DEFAULT_SKY_SATURATION } from './sky-color.ts'
 import { type VehicleType, VehicleTypes } from './vehicle-types.ts'
 
 export const PlayerCharacters = ['pepper', 'mama', 'papa', 'nick', 'laura'] as const
@@ -222,11 +223,15 @@ export class SaveGame {
     this.setItem(null, ...SaveGame.VehiclePlacementKey, type)
   }
 
+  private _backgroundColor: { h: number; s: number; v: number } | null = null
+
   public get backgroundColor(): { h: number; s: number; v: number } {
-    return this.getJson((value): value is { h: number; s: number; v: number } => isRecord(value) && ['h', 's', 'v'].every(key => typeof value[key] === 'number' && value[key] >= 0 && value[key] <= 1), { h: 0.56, s: 0.54, v: 0.68 }, 'backgroundColor')
+    this._backgroundColor ??= this.getJson((value): value is { h: number; s: number; v: number } => isRecord(value) && ['h', 's', 'v'].every(key => typeof value[key] === 'number' && value[key] >= 0 && value[key] <= 1), { h: DEFAULT_SKY_HUE, s: DEFAULT_SKY_LIGHTNESS, v: DEFAULT_SKY_SATURATION }, 'backgroundColor')
+    return this._backgroundColor
   }
 
   public set backgroundColor(value: { h: number; s: number; v: number }) {
+    this._backgroundColor = value
     this.setJson(value, 'backgroundColor')
   }
 

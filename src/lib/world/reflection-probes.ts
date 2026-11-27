@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { markSharedShaderHook } from '../effect/render-batches.ts'
+import { worldLight } from './island-sky.ts'
 import { captureProbe } from './probe-capture.ts'
 
 const extent = new THREE.Vector3(24, 8, 24)
@@ -119,7 +120,8 @@ export class ReflectionProbes {
     const key = material.customProgramCacheKey()
     material.onBeforeCompile = (shader, renderer) => {
       previous.call(material, shader, renderer)
-      let declarations = ''
+      let declarations = 'uniform vec3 localWorldLight;\n'
+      shader.uniforms.localWorldLight = worldLight
       let sampling = ''
       for (let n = 0; n < 2; ++n) {
         const probe = this._probes[n]
@@ -149,11 +151,11 @@ export class ReflectionProbes {
           THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
             'return envMapColor.rgb * envMapIntensity;',
             `vec3 localLight = vec3(0.0); float localWeight = 0.0; ${sampling}
-        return mix(envMapColor.rgb * envMapIntensity, localLight / max(localWeight, 0.0001), clamp(localWeight, 0.0, 1.0));`,
+        return mix(envMapColor.rgb * envMapIntensity, localLight * localWorldLight / max(localWeight, 0.0001), clamp(localWeight, 0.0, 1.0));`,
           ),
       )
     }
-    material.customProgramCacheKey = () => `${key}:local-reflections-v1`
+    material.customProgramCacheKey = () => `${key}:local-reflections-v2`
     material.needsUpdate = true
     markSharedShaderHook(material)
   }

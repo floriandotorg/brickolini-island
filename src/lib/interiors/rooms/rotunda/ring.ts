@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import { group, mesh } from '../../kit/bricks.ts'
-import { canvasTexture, circle, drawInfoGlyph, roundedRectPath } from '../../kit/decals.ts'
-import { cylinder, lathe, merge, ring, roundedBox, transform } from '../../kit/geometry.ts'
-import { decal, glass, plastic, printed } from '../../kit/materials.ts'
-import { point } from '../../kit/room.ts'
+import { canvasTexture, circle, drawInfoGlyph } from '../../kit/decals.ts'
+import { cylinder, merge, ring, roundedBox, transform } from '../../kit/geometry.ts'
+import { decal, glass, plastic } from '../../kit/materials.ts'
+import { compensateLightScale, point } from '../../kit/room.ts'
+import { buildCabin, CABIN_CENTER, CABIN_DOOR_HEIGHT, CABIN_RADIUS, CABIN_SHELL } from '../elevator/cabin.ts'
 import { BLUE, shadeLamp } from './parts.ts'
 
 export type RingView = 'infodoor' | 'elevbott'
@@ -12,6 +13,7 @@ const FLOOR = -1.1
 const HEIGHT = 2.28
 const RADIUS = 4.15
 const SECTOR_ANGLE = { elevator: Math.PI / 2, door: Math.PI } as const
+export const DOOR_REST = 0.45
 
 const VIEWS: Record<RingView, { x: number; z: number; angle: number }> = {
   elevbott: { x: 0.08, z: -13.37, angle: SECTOR_ANGLE.elevator },
@@ -21,6 +23,28 @@ const VIEWS: Record<RingView, { x: number; z: number; angle: number }> = {
 export type CeilingAt = (x: number, z: number) => number
 
 const sectorFrame = (name: string, angle: number): THREE.Group => group(name, { ry: angle })
+
+const windowSky = (): THREE.Texture =>
+  canvasTexture(256, 256, (context, width, height) => {
+    const sky = context.createLinearGradient(0, 0, 0, height)
+    sky.addColorStop(0, '#2f8fd6')
+    sky.addColorStop(0.7, '#7cc8ee')
+    sky.addColorStop(1, '#c9ecfb')
+    context.fillStyle = sky
+    context.fillRect(0, 0, width, height)
+    context.fillStyle = 'rgba(255,255,255,0.75)'
+    for (const [x, y, radius] of [
+      [0.2, 0.3, 0.07],
+      [0.3, 0.27, 0.09],
+      [0.4, 0.31, 0.06],
+      [0.68, 0.58, 0.06],
+      [0.78, 0.55, 0.08],
+    ]) {
+      context.beginPath()
+      context.ellipse(x * width, y * height, radius * width * 1.5, radius * height * 0.6, 0, 0, Math.PI * 2)
+      context.fill()
+    }
+  })
 
 const windowPanel = (fromDegrees: number, toDegrees: number, bottom: number, top: number): THREE.Group => {
   const from = THREE.MathUtils.degToRad(fromDegrees)
@@ -44,7 +68,7 @@ const windowPanel = (fromDegrees: number, toDegrees: number, bottom: number, top
       frame,
     ),
   )
-  result.add(mesh(new THREE.PlaneGeometry(width - bar, height - bar), new THREE.MeshBasicMaterial({ color: '#39a3d9', toneMapped: false }), { z: 0.03 }))
+  result.add(mesh(new THREE.PlaneGeometry(width - bar, height - bar), new THREE.MeshBasicMaterial({ map: windowSky(), toneMapped: false }), { z: 0.03 }))
   return result
 }
 
@@ -61,43 +85,6 @@ const ceilingLamp = (sectorAngle: number, angleDegrees: number, distance: number
 
 const ELEVATOR_LAMP = { top: 0.45, bottom: 0.24, height: 0.36, topY: 2.27 }
 const DOOR_LAMP = { top: 0.54, bottom: 0.28, height: 0.44, topY: 2.55 }
-
-const elevatorDisplay = (): THREE.Texture =>
-  canvasTexture(256, 512, (context, width, height) => {
-    context.fillStyle = '#a9c8ea'
-    context.fillRect(0, 0, width, height)
-    context.fillStyle = '#1b3fae'
-    roundedRectPath(context, width * 0.1, height * 0.03, width * 0.8, height * 0.4, width * 0.3)
-    context.fill()
-    context.fillStyle = '#d9cf3c'
-    context.beginPath()
-    context.arc(width / 2, height * 0.12, width * 0.32, Math.PI, 0)
-    context.fill()
-    context.fillStyle = '#3aa63a'
-    context.beginPath()
-    context.moveTo(width / 2, height * 0.12)
-    context.arc(width / 2, height * 0.12, width * 0.32, Math.PI, Math.PI * 1.25)
-    context.fill()
-    context.strokeStyle = '#7a1010'
-    context.lineWidth = width * 0.03
-    context.beginPath()
-    context.moveTo(width / 2, height * 0.12)
-    context.lineTo(width * 0.38, height * 0.07)
-    context.stroke()
-    context.fillStyle = '#5aa8de'
-    context.fillRect(width * 0.16, height * 0.16, width * 0.68, height * 0.24)
-    for (let n = 0; n < 3; ++n) {
-      const x = width * (0.14 + n * 0.25)
-      context.fillStyle = '#6a1018'
-      context.fillRect(x, height * 0.44, width * 0.22, height * 0.07)
-      circle(context, x + width * 0.11, height * 0.475, width * 0.07, '#c9ccd2')
-      context.fillStyle = '#3a1010'
-      context.font = `bold ${width * 0.09}px sans-serif`
-      context.textAlign = 'center'
-      context.textBaseline = 'middle'
-      context.fillText(n === 0 ? 'i' : String(n + 1), x + width * 0.11, height * 0.478)
-    }
-  })
 
 const upBadge = (): THREE.Texture =>
   canvasTexture(256, 256, (context, size) => {
@@ -119,58 +106,53 @@ const studColumn = (height: number, pitch: number, radius: number): THREE.Buffer
   return merge(parts)
 }
 
+export const ELEVATOR_PORTAL = 'elevator cabin'
+export const DOOR_PORTAL = 'door portal'
+export const DOOR_ROTOR = 'door rotor'
+export const RING_EYE = 1.66
+
+const CABIN_SCALE = 0.8
+const SHAFT = (CABIN_RADIUS + CABIN_SHELL) * CABIN_SCALE + 0.06
+
+const openCylinder = (radius: number, height: number, from: number, to: number): THREE.CylinderGeometry => new THREE.CylinderGeometry(radius, radius, height, Math.max(12, Math.ceil(((to - from) / Math.PI) * 36)), 1, true, from, to - from)
+
 export const elevatorSector = (controls: Map<string, THREE.Object3D>, ceiling: CeilingAt): THREE.Group => {
   const sector = sectorFrame('elevator sector', SECTOR_ANGLE.elevator)
   const center = 3.32
   const disk = group('elevator base', { z: center })
-  disk.add(mesh(cylinder(0.98, 0.03, 0.01, 64), plastic('#151515'), {}))
-  disk.add(mesh(cylinder(0.88, 0.035, 0.008, 64), plastic('#e2b81c', { roughness: 0.35 }), {}))
+  disk.add(mesh(cylinder(SHAFT + 0.04, 0.03, 0.01, 64), plastic('#151515'), {}))
+  disk.add(mesh(cylinder(SHAFT - 0.04, 0.035, 0.008, 64), plastic('#e2b81c', { roughness: 0.35 }), {}))
   sector.add(disk)
-  const opening = THREE.MathUtils.degToRad(68)
-  const shaftOuter = new THREE.CylinderGeometry(0.97, 0.97, HEIGHT, 64, 1, true, Math.PI + opening, Math.PI * 2 - opening * 2)
-  sector.add(mesh(shaftOuter, plastic(BLUE, { roughness: 0.35, side: THREE.DoubleSide }), { y: HEIGHT / 2, z: center }, 'shaft'))
-  const inner = new THREE.CylinderGeometry(0.91, 0.91, HEIGHT, 64, 1, true, Math.PI + opening, Math.PI * 2 - opening * 2)
-  sector.add(mesh(inner, plastic('#7a0c14', { roughness: 0.45, side: THREE.BackSide }), { y: HEIGHT / 2, z: center }, 'shaft inside'))
+  const opening = THREE.MathUtils.degToRad(44)
+  const blue = plastic(BLUE, { roughness: 0.35, side: THREE.DoubleSide })
+  sector.add(mesh(openCylinder(SHAFT, HEIGHT, Math.PI + opening, Math.PI * 3 - opening), blue, { y: HEIGHT / 2, z: center }, 'shaft'))
   for (const sign of [1, -1]) {
     const angle = Math.PI + sign * opening
-    const pilaster = group('pilaster', { x: Math.sin(angle) * 0.93, z: center + Math.cos(angle) * 0.93, ry: angle })
+    const pilaster = group('pilaster', { x: Math.sin(angle) * (SHAFT - 0.03), z: center + Math.cos(angle) * (SHAFT - 0.03), ry: angle })
     pilaster.add(mesh(roundedBox(0.2, HEIGHT, 0.2, 0.03), plastic(BLUE, { roughness: 0.35 }), { y: HEIGHT / 2 }))
     pilaster.add(mesh(studColumn(HEIGHT, 0.2, 0.07), plastic(BLUE, { roughness: 0.35 }), { x: sign * -0.1 }))
-    sector.add(pilaster)
+    const trim = group('trim', { x: Math.sin(angle - sign * 0.14) * (SHAFT - 0.05), z: center + Math.cos(angle - sign * 0.14) * (SHAFT - 0.05), ry: angle - sign * 0.14 })
+    trim.add(mesh(roundedBox(0.16, HEIGHT - 0.4, 0.1, 0.02), plastic('#7a0c14', { roughness: 0.45 }), { y: (HEIGHT - 0.4) / 2 }))
+    sector.add(pilaster, trim)
   }
-  const lintel = new THREE.CylinderGeometry(0.99, 0.99, HEIGHT - 1.77, 64, 1, true, Math.PI - opening, opening * 2)
-  sector.add(mesh(lintel, plastic(BLUE, { roughness: 0.35, side: THREE.DoubleSide }), { y: (HEIGHT + 1.77) / 2, z: center }, 'lintel'))
-  sector.add(mesh(new THREE.CircleGeometry(0.14, 40), decal(upBadge(), { roughness: 0.3 }), { y: 1.91, z: center - 1.0, ry: Math.PI }, 'up badge'))
-  sector.add(mesh(new THREE.TorusGeometry(1.14, 0.05, 10, 96), plastic('#141414'), { y: HEIGHT - 0.06, z: center, rx: Math.PI / 2 }, 'shaft ring'))
-  sector.add(mesh(ring(1.14, 0.95, 0.05, 0, Math.PI * 2, 96), plastic('#8a7420', { roughness: 0.5 }), { y: HEIGHT - 0.1, z: center }, 'shaft flange'))
+  const doorTop = CABIN_DOOR_HEIGHT * CABIN_SCALE + 0.06
+  sector.add(mesh(openCylinder(SHAFT + 0.02, HEIGHT - doorTop, Math.PI - opening, Math.PI + opening), blue, { y: (HEIGHT + doorTop) / 2, z: center }, 'lintel'))
+  sector.add(mesh(new THREE.CircleGeometry(0.14, 40), decal(upBadge(), { roughness: 0.3 }), { y: (HEIGHT + doorTop) / 2 + 0.02, z: center - SHAFT - 0.035, ry: Math.PI }, 'up badge'))
+  sector.add(mesh(new THREE.TorusGeometry(SHAFT + 0.17, 0.05, 10, 96), plastic('#141414'), { y: HEIGHT - 0.06, z: center, rx: Math.PI / 2 }, 'shaft ring'))
+  sector.add(mesh(ring(SHAFT + 0.17, SHAFT - 0.02, 0.05, 0, Math.PI * 2, 96), plastic('#8a7420', { roughness: 0.5 }), { y: HEIGHT - 0.1, z: center }, 'shaft flange'))
 
-  const car = group('ElevBott_Elevator_Ctl', { z: center })
-  const carHeight = 1.77
-  car.add(
-    mesh(
-      lathe(
-        [
-          [0, 0.035],
-          [0.6, 0.035],
-          [0.6, carHeight],
-          [0, carHeight],
-        ],
-        64,
-      ),
-      new THREE.MeshStandardMaterial({ color: '#b4c4d6', metalness: 0.55, roughness: 0.28 }),
-    ),
-  )
-  const panel = group('elevator door', { z: -0.6 })
-  panel.add(mesh(roundedBox(0.5, carHeight - 0.04, 0.06, 0.02), plastic('#a9c8ea', { roughness: 0.25 }), { y: 0.04 + (carHeight - 0.04) / 2 }))
-  panel.add(mesh(new THREE.PlaneGeometry(0.46, 0.92), printed(elevatorDisplay(), { roughness: 0.3, emissive: 0.15 }), { y: 1.3, z: -0.032, ry: Math.PI }))
-  panel.add(mesh(transform(new THREE.CircleGeometry(0.26, 40, 0, Math.PI), {}), new THREE.MeshBasicMaterial({ color: '#050505' }), { y: 0.04, z: -0.035, ry: Math.PI }))
-  car.add(panel)
+  const car = group('ElevBott_Elevator_Ctl')
+  const cabin = buildCabin({ lights: 'local', screen: true })
+  cabin.position.set(0, 0.08, center - CABIN_CENTER * CABIN_SCALE)
+  cabin.scale.setScalar(CABIN_SCALE)
+  compensateLightScale(cabin, CABIN_SCALE)
+  car.add(cabin)
   controls.set('ElevBott_Elevator_Ctl', car)
   sector.add(car)
 
   for (const [from, to] of [
-    [18, 35],
-    [-35, -18],
+    [23.5, 39.5],
+    [-39.5, -23.5],
   ]) {
     sector.add(windowPanel(from, to, 0.48, 1.86))
   }
@@ -178,28 +160,91 @@ export const elevatorSector = (controls: Map<string, THREE.Object3D>, ceiling: C
   return sector
 }
 
-const outsideTexture = (): THREE.Texture =>
-  canvasTexture(512, 512, (context, width, height) => {
-    const back = context.createLinearGradient(0, 0, 0, height)
-    back.addColorStop(0, '#2a4f8e')
-    back.addColorStop(0.5, '#6f9fd0')
-    back.addColorStop(1, '#2b3d5e')
-    context.fillStyle = back
-    context.fillRect(0, 0, width, height)
-    for (const [x, y, w, h, color] of [
-      [0.05, 0.2, 0.2, 0.5, '#d9e8f4'],
-      [0.32, 0.12, 0.12, 0.7, '#3f62a8'],
-      [0.52, 0.3, 0.18, 0.36, '#c7d8e8'],
-      [0.74, 0.18, 0.2, 0.55, '#2e8f5a'],
-      [0.58, 0.66, 0.1, 0.1, '#c8282a'],
-    ] as const) {
-      context.globalAlpha = 0.75
-      context.fillStyle = color
-      context.fillRect(x * width, y * height, w * width, h * height)
+const daylightTexture = (): THREE.Texture =>
+  canvasTexture(2048, 512, (context, width, height) => {
+    const horizon = height * 0.5
+    const sky = context.createLinearGradient(0, 0, 0, horizon)
+    sky.addColorStop(0, '#3f9be0')
+    sky.addColorStop(0.75, '#a9dcf7')
+    sky.addColorStop(1, '#eefaff')
+    context.fillStyle = sky
+    context.fillRect(0, 0, width, horizon)
+    const ground = context.createLinearGradient(0, horizon, 0, height)
+    ground.addColorStop(0, '#8fcf7a')
+    ground.addColorStop(1, '#4f9a48')
+    context.fillStyle = ground
+    context.fillRect(0, horizon, width, height - horizon)
+    context.fillStyle = '#6fb96a'
+    for (let n = 0; n < 9; ++n) {
+      const x = ((n * 0.123 + 0.04) % 1) * width
+      context.beginPath()
+      context.ellipse(x, horizon + height * 0.01, width * (0.05 + (n % 3) * 0.02), height * (0.035 + (n % 4) * 0.012), 0, Math.PI, 0)
+      context.fill()
     }
-    context.globalAlpha = 1
-    circle(context, width * 0.2, height * 0.62, width * 0.07, '#24324d')
+    for (let n = 0; n < 14; ++n) {
+      const x = ((n * 0.0719 + 0.02) % 1) * width
+      const size = height * (0.035 + (n % 3) * 0.012)
+      context.fillStyle = '#6b4024'
+      context.fillRect(x - size * 0.12, horizon - size * 0.2, size * 0.24, size * 0.9)
+      context.fillStyle = n % 2 === 0 ? '#1c7a3c' : '#2b8f46'
+      context.beginPath()
+      context.arc(x, horizon - size * 0.75, size * 0.62, 0, Math.PI * 2)
+      context.fill()
+    }
+    for (const [x, color] of [
+      [0.3, '#f3f2ec'],
+      [0.52, '#f7c71a'],
+      [0.71, '#c4171d'],
+    ] as const) {
+      context.fillStyle = color
+      context.fillRect(x * width, horizon - height * 0.05, width * 0.018, height * 0.06)
+      context.fillStyle = '#0b4fb5'
+      context.fillRect(x * width - width * 0.002, horizon - height * 0.062, width * 0.022, height * 0.014)
+    }
   })
+
+const pavementTexture = (): THREE.Texture =>
+  canvasTexture(256, 256, (context, size) => {
+    context.fillStyle = '#b9bcc0'
+    context.fillRect(0, 0, size, size)
+    context.strokeStyle = 'rgba(70,74,80,0.55)'
+    context.lineWidth = size * 0.012
+    for (let n = 0; n <= 4; ++n) {
+      context.beginPath()
+      context.moveTo((n * size) / 4, 0)
+      context.lineTo((n * size) / 4, size)
+      context.moveTo(0, (n * size) / 4)
+      context.lineTo(size, (n * size) / 4)
+      context.stroke()
+    }
+  })
+
+const doorstep = (center: number, radius: number): THREE.Group => {
+  const result = group('doorstep', { z: center })
+  const backdrop = new THREE.CylinderGeometry(16, 16, 22, 48, 1, true, -Math.PI / 2, Math.PI)
+  result.add(mesh(backdrop, new THREE.MeshBasicMaterial({ map: daylightTexture(), side: THREE.BackSide, toneMapped: false, fog: false }), { y: RING_EYE - 0.4 }, 'daylight'))
+  const pavement = pavementTexture()
+  pavement.wrapS = THREE.RepeatWrapping
+  pavement.wrapT = THREE.RepeatWrapping
+  pavement.repeat.set(6, 6)
+  result.add(mesh(transform(new THREE.PlaneGeometry(34, 17), { rx: -Math.PI / 2 }), new THREE.MeshBasicMaterial({ map: pavement, color: '#f2f4f6', toneMapped: false }), { y: 0.02, z: radius * 0.72 + 8.5 }, 'pavement'))
+  const glow = canvasTexture(128, 128, (context, size) => {
+    const fade = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
+    fade.addColorStop(0, 'rgba(255,255,255,0.8)')
+    fade.addColorStop(0.55, 'rgba(255,255,255,0.3)')
+    fade.addColorStop(1, 'rgba(255,255,255,0)')
+    context.fillStyle = fade
+    context.fillRect(0, 0, size, size)
+  })
+  const spill = new THREE.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, toneMapped: false, color: '#fff3d6', opacity: 0.4 })
+  result.add(mesh(transform(new THREE.PlaneGeometry(4.4, 5.6), { rx: -Math.PI / 2 }), spill, { y: 0.045, z: -radius * 0.55 }, 'daylight spill'))
+  result.traverse(object => {
+    object.castShadow = false
+    object.receiveShadow = false
+    object.userData.pickThrough = true
+  })
+  return result
+}
 
 const doorWing = (length: number, height: number): THREE.Group => {
   const wing = group('wing')
@@ -226,8 +271,10 @@ export const doorSector = (controls: Map<string, THREE.Object3D>, ceiling: Ceili
   disk.add(halfDisk('#e4b812', -Math.PI / 2), halfDisk('#7da82a', Math.PI / 2))
   sector.add(disk)
   const opening = Math.asin(1.1 / radius)
-  const housing = new THREE.CylinderGeometry(radius, radius, HEIGHT, 72, 1, true, Math.PI + opening, Math.PI * 2 - opening * 2)
-  sector.add(mesh(housing, plastic(BLUE, { roughness: 0.35, side: THREE.DoubleSide }), { y: HEIGHT / 2, z: center }, 'housing'))
+  const housingMaterial = plastic(BLUE, { roughness: 0.35, side: THREE.DoubleSide })
+  for (const from of [opening, Math.PI + opening]) {
+    sector.add(mesh(openCylinder(radius, HEIGHT, from, from + Math.PI - opening * 2), housingMaterial, { y: HEIGHT / 2, z: center }, 'housing'))
+  }
   for (const sign of [1, -1]) {
     const angle = Math.PI + sign * opening
     const pilaster = group('pilaster', { x: Math.sin(angle) * radius, z: center + Math.cos(angle) * radius, ry: angle })
@@ -238,8 +285,9 @@ export const doorSector = (controls: Map<string, THREE.Object3D>, ceiling: Ceili
     outerStuds.add(mesh(studColumn(HEIGHT - 0.4, 0.17, 0.065), plastic(BLUE, { roughness: 0.35 })))
     sector.add(outerStuds)
   }
-  const band = new THREE.CylinderGeometry(radius + 0.02, radius + 0.02, 0.48, 72, 1, true, Math.PI - opening, opening * 2)
-  sector.add(mesh(band, plastic(BLUE, { roughness: 0.35, side: THREE.DoubleSide }), { y: HEIGHT - 0.24, z: center }, 'door band'))
+  for (const middle of [Math.PI, 0]) {
+    sector.add(mesh(openCylinder(radius + 0.02, 0.48, middle - opening, middle + opening), housingMaterial, { y: HEIGHT - 0.24, z: center }, 'door band'))
+  }
   sector.add(mesh(new THREE.TorusGeometry(radius + 0.2, 0.05, 10, 96), plastic('#141414'), { y: HEIGHT - 0.06, z: center, rx: Math.PI / 2 }, 'housing ring'))
   sector.add(mesh(ring(radius + 0.2, radius - 0.02, 0.05, 0, Math.PI * 2, 96), plastic('#8a7420', { roughness: 0.5 }), { y: HEIGHT - 0.1, z: center }, 'housing flange'))
   const info = group('Info_Ctl', { y: HEIGHT - 0.26, z: center - radius - 0.04 })
@@ -248,22 +296,28 @@ export const doorSector = (controls: Map<string, THREE.Object3D>, ceiling: Ceili
   controls.set('Info_Ctl', info)
   sector.add(info)
 
-  const door = group('Door_Ctl', { z: center, ry: 0.45 })
+  const door = group('Door_Ctl', { z: center })
+  const rotor = group(DOOR_ROTOR, { ry: DOOR_REST })
   const wingHeight = HEIGHT - 0.55
   for (let n = 0; n < 4; ++n) {
     const wing = doorWing(1.12, wingHeight)
     wing.rotation.y = (n * Math.PI) / 2
-    door.add(wing)
+    rotor.add(wing)
   }
-  door.add(mesh(cylinder(0.06, wingHeight, 0.01, 16), plastic('#5e0810'), {}))
+  rotor.add(mesh(cylinder(0.06, wingHeight, 0.01, 16), plastic('#5e0810'), {}))
+  door.add(rotor)
   controls.set('Door_Ctl', door)
   sector.add(door)
   const frame = plastic('#5e0810', { roughness: 0.35 })
-  for (const sign of [1, -1]) {
-    sector.add(mesh(roundedBox(0.09, wingHeight + 0.05, 0.09, 0.02), frame, { x: sign * 1.12, y: (wingHeight + 0.05) / 2, z: center - 0.42 }))
+  for (const side of [-1, 1]) {
+    for (const sign of [1, -1]) {
+      sector.add(mesh(roundedBox(0.09, wingHeight + 0.05, 0.09, 0.02), frame, { x: sign * 1.12, y: (wingHeight + 0.05) / 2, z: center + side * 1.14 }))
+    }
+    sector.add(mesh(roundedBox(2.3, 0.1, 0.1, 0.02), frame, { y: wingHeight + 0.05, z: center + side * 1.14 }))
   }
-  sector.add(mesh(roundedBox(2.3, 0.1, 0.1, 0.02), frame, { y: wingHeight + 0.05, z: center - 0.42 }))
-  sector.add(mesh(new THREE.PlaneGeometry(2.6, 1.9), new THREE.MeshBasicMaterial({ map: outsideTexture(), color: '#b8c8d8' }), { y: 0.95, z: center + 1.15, ry: Math.PI }, 'outside'))
+  sector.add(mesh(cylinder(radius + 0.02, 0.06, 0.01, 72), plastic('#0c2f9c', { roughness: 0.4 }), { y: wingHeight + 0.1, z: center }, 'housing ceiling'))
+  sector.add(doorstep(center, radius))
+  sector.add(group(DOOR_PORTAL, { z: center }))
   for (const [from, to] of [
     [24, 38],
     [-38, -24],

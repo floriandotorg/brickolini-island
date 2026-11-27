@@ -4,7 +4,7 @@ export const RIDE_BASE_HEIGHT = 10.1875
 export const NEEDLE_NAME = 'elevator needle'
 export const FLOOR_MARKER = 'floor marker'
 
-const FLOOR_HEIGHTS = [RIDE_BASE_HEIGHT, 12.38, 19.4375] as const
+export const FLOOR_HEIGHTS = [RIDE_BASE_HEIGHT, 12.38, 19.4375] as const
 const NEEDLE_ANGLES = [-1.17, 0, 1.17] as const
 
 const needleAngle = (height: number): number => {

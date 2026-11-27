@@ -171,13 +171,8 @@ export class InfoScor extends World {
     }
   }
 
-  public override pointerMove(event: NormalizedMouseEvent): void {
-    this._walker.pointerMove(event)
-  }
-
   public override pointerUp(_event: NormalizedMouseEvent): void {
     this._building.pointerUp()
-    this._walker.pointerUp()
   }
 
   protected override update(delta: number): void {

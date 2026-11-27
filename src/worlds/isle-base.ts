@@ -39,25 +39,34 @@ import { engine, getURLParam, type NormalizedMouseEvent } from '../lib/engine'
 import { type Location, locations } from '../lib/locations'
 import { applyLights, NUM_ORIGINAL_LIGHTS } from '../lib/original-lights'
 import { getSettings } from '../lib/settings'
+import { fadeSkyMood, type SkyMood, skyMood } from '../lib/sky-color.ts'
 import { type Actor, ColliderType } from '../lib/world/actor'
 import { PathActor } from '../lib/world/actors/path-actor'
 import type { Vehicle } from '../lib/world/actors/vehicle'
 import { AmbientManager } from '../lib/world/ambient-manager'
 import { type Character, type CharacterName, isCharacterName } from '../lib/world/character'
+import { CityLights } from '../lib/world/city-lights.ts'
 import { ContactShadows } from '../lib/world/contact-shadows.ts'
 import { Dashboard, type VehicleType } from '../lib/world/dashboard'
 import type { Entity } from '../lib/world/entity'
 import { ExtrasManager } from '../lib/world/extras-manager'
 import { Grass } from '../lib/world/grass.ts'
 import { IslandBuildings } from '../lib/world/island-buildings'
+import { applySkyMood, enhanceSky, luminance, moodLight, moodSkyColor, worldLight } from '../lib/world/island-sky.ts'
 import { configureShadow } from '../lib/world/lighting.ts'
 import { Plants } from '../lib/world/plants'
 import type { PlayerMovement } from '../lib/world/player-movement'
 import { bakeShoreline, type Shoreline } from '../lib/world/shoreline.ts'
 import { World, type WorldName } from '../lib/world/world'
 
-const APPROACH_SECONDS = 0.55
-const APPROACH_DISTANCE = 7
+const APPROACH_PUSH = 7
+const APPROACH_EYE = 1.25
+const APPROACH_NEAR = 18
+const APPROACH_SPEED = 6
+const APPROACH_FRONT = 0.5
+const APPROACH_STOP = 0.9
+const APPROACH_RUN_UPS = [10, 8, 6, 4, 2] as const
+const APPROACH_LEADS = [3, 2, 1] as const
 
 export type IsleParam = {
   music?: import('../lib/action-types').AudioAction
@@ -84,6 +93,7 @@ const SUN_PEAK_ELEVATION = THREE.MathUtils.degToRad(62)
 const SUN_NOON_AZIMUTH = THREE.MathUtils.degToRad(135)
 const SUN_NOON = new THREE.Vector3(Math.sin(SUN_NOON_AZIMUTH) * Math.cos(SUN_PEAK_ELEVATION), Math.sin(SUN_PEAK_ELEVATION), Math.cos(SUN_NOON_AZIMUTH) * Math.cos(SUN_PEAK_ELEVATION))
 const SUN_RISE = new THREE.Vector3(Math.cos(SUN_NOON_AZIMUTH), 0, -Math.sin(SUN_NOON_AZIMUTH))
+const SKY_MOOD_RATE = 3.5
 
 export type CarBuildVehicleType = 'dunecar' | 'helicopter' | 'jetski' | 'racecar'
 export const CAR_BUILD_VEHICLES: { readonly type: CarBuildVehicleType; readonly model: ModelAction; readonly spawn: SpawnLocation; readonly createActor: (model: Roi3D, islebase: IsleBase) => Promise<Actor> }[] = [
@@ -444,13 +454,8 @@ export abstract class IsleBase extends World {
       const sky = new Sky()
       sky.scale.setScalar(10000)
       this.scene.add(sky)
-      const skyOutput = 'gl_FragColor = vec4( texColor, 1.0 );'
-      if (!sky.material.fragmentShader.includes(skyOutput)) {
-        throw new Error('Unsupported sky shader')
-      }
-      sky.material.fragmentShader = `uniform float islandSkyLimit;\nuniform float islandSkyExposure;\n${sky.material.fragmentShader.replace(skyOutput, 'gl_FragColor = vec4( min( texColor * islandSkyExposure, vec3( islandSkyLimit ) ), 1.0 );')}`
-      sky.material.uniforms.islandSkyLimit = { value: 24 }
-      sky.material.uniforms.islandSkyExposure = { value: SKY_EXPOSURE }
+      enhanceSky(sky)
+      sky.material.uniforms.islandSkyExposure.value = SKY_EXPOSURE
       sky.material.uniforms.turbidity.value = 3
       sky.material.uniforms.rayleigh.value = 1.5
       sky.material.uniforms.mieCoefficient.value = 0.005
@@ -526,6 +531,7 @@ export abstract class IsleBase extends World {
   public readonly islandBuildings = new IslandBuildings(this)
   public readonly ambient = new AmbientManager(this)
   public readonly extras = new ExtrasManager(this)
+  private readonly _cityLights = new CityLights(this.scene, () => (this.hasWorldGroup ? [this.worldGroup, this._plantGroup] : [this._plantGroup]))
 
   public get navigationSpeed(): number {
     return this.playerMovement?.linearVelocity ?? 0
@@ -631,8 +637,32 @@ export abstract class IsleBase extends World {
     throw new Error('Invalid sun type')
   }
 
+  private _skyMood: SkyMood | null = null
+
+  private get _targetSkyMood(): SkyMood {
+    const { h, s } = engine.currentSaveGame.backgroundColor
+    return skyMood(h, s)
+  }
+
+  private _fadeSkyMood(delta: number): void {
+    const target = this._targetSkyMood
+    this._skyMood = this._skyMood == null ? target : fadeSkyMood(this._skyMood, target, 1 - Math.exp(-delta * SKY_MOOD_RATE))
+  }
+
+  public get skyState(): { night: number; ambient: THREE.Color } {
+    const mood = this._skyMood ?? this._targetSkyMood
+    const ambient = new THREE.Color(0xa8cddd)
+    if (this._sun.type === 'modern') {
+      moodSkyColor(ambient, mood).multiplyScalar(1 + mood.glare * 0.3)
+    } else if (this.scene.background instanceof THREE.Color) {
+      ambient.copy(this.scene.background)
+    }
+    return { night: mood.night, ambient }
+  }
+
   protected _updateSun(): void {
     this.scene.userData.dayPhase = this._sun.type === 'modern' ? this._modernDayTime : engine.currentSaveGame.sunPosition / (NUM_ORIGINAL_LIGHTS - 1)
+    worldLight.value.setRGB(1, 1, 1)
     if (this._temporarySkyColor != null) {
       this._applySkyColor(this._temporarySkyColor)
     }
@@ -660,15 +690,22 @@ export abstract class IsleBase extends World {
           .multiplyScalar(Math.cos(Math.PI * dayTime))
           .addScaledVector(SUN_NOON, daylight)
 
+        const mood = this._skyMood ?? this._targetSkyMood
+        const light = moodLight(mood, worldLight.value)
         this._sun.sky.material.uniforms.sunPosition.value.copy(sunDir)
         this._sun.sky.visible = this._temporarySkyColor == null
+        applySkyMood(this._sun.sky, mood, engine.elapsedTimeSeconds)
 
         const intensity = 0.25 + 0.75 * daylight
         const warm = new THREE.Color(0xff9f46)
         const cold = new THREE.Color(0xfffefa)
-        const color = warm.clone().lerp(cold, Math.min(1, daylight * 1.6))
+        const color = warm
+          .clone()
+          .lerp(cold, Math.min(1, daylight * 1.6))
+          .lerp(cold, mood.night)
+          .multiply(light)
 
-        this.scene.environmentIntensity = ENVIRONMENT_INTENSITY * intensity
+        this.scene.environmentIntensity = ENVIRONMENT_INTENSITY * intensity * luminance(light)
 
         if (this._ambientLight != null) {
           this._ambientLight.intensity = 0.4
@@ -684,19 +721,14 @@ export abstract class IsleBase extends World {
         this._sun.sunLight.intensity = intensity * (getSettings().graphics.pbrMaterials ? SUN_INTENSITY : 1)
         this._sun.sunLight.color.copy(color)
 
+        const horizon = moodSkyColor(new THREE.Color(0xa8cddd).lerp(warm.lerp(cold, Math.min(1, daylight * 1.6)), 0.12 * (1 - mood.night)), mood).multiplyScalar((0.6 + intensity * 0.4) * (1 + mood.glare * 0.3))
         if (this.scene.fog != null && this._temporarySkyColor == null) {
-          this.scene.fog.color
-            .set(0xa8cddd)
-            .lerp(color, 0.12)
-            .multiplyScalar((0.6 + intensity * 0.4) * (this.scene.userData.atmosphericFog === true ? ATMOSPHERIC_FOG_RADIANCE : 1))
+          this.scene.fog.color.copy(horizon).multiplyScalar(this.scene.userData.atmosphericFog === true ? ATMOSPHERIC_FOG_RADIANCE : 1)
         }
         for (const water of this._waters) {
           water.material.uniforms.sunColor.value.copy(color).multiplyScalar(intensity * WATER_SUN_INTENSITY)
           water.material.uniforms.sunDirection.value.copy(sunDir)
-          water.material.uniforms.islandSkyColor.value
-            .set(0xa8cddd)
-            .lerp(color, 0.12)
-            .multiplyScalar(0.6 + intensity * 0.4)
+          water.material.uniforms.islandSkyColor.value.copy(horizon)
         }
         break
       }
@@ -1169,20 +1201,57 @@ export abstract class IsleBase extends World {
     return null
   }
 
-  private _approach: { target: THREE.Vector3; position: THREE.Vector3; quaternion: THREE.Quaternion; facing: THREE.Quaternion; elapsed: number; resolve: () => void } | null = null
+  private _approach: { curve: THREE.Curve<THREE.Vector3>; from: THREE.Quaternion; to: THREE.Quaternion; turn: number; elapsed: number; duration: number; resolve: () => void } | null = null
 
-  public approach(target: THREE.Vector3): Promise<void> {
+  private outside(eye: THREE.Vector3, out: THREE.Vector3, distances: readonly number[]): THREE.Vector3 {
+    for (const distance of distances) {
+      const start = eye.clone().addScaledVector(out, distance)
+      if (this.boundaryManager.getBoundaryFromPosition(start) != null) {
+        return this.playerMovement?.getGroundPosition(start) ?? start
+      }
+    }
+    return eye.clone()
+  }
+
+  public async approach(building: THREE.Object3D, exit: SpawnLocation | null): Promise<void> {
     if (!getSettings().interiors3d || this.currentVehicle != null) {
-      return Promise.resolve()
+      return
     }
     engine.holdInput()
     this._approach?.resolve()
     const camera = this.camera
     camera.updateMatrixWorld()
-    const local = camera.parent == null ? target.clone() : camera.parent.worldToLocal(target.clone())
-    const facing = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(camera.position, local, camera.up))
+    const local = (point: THREE.Vector3): THREE.Vector3 => (camera.parent == null ? point : camera.parent.worldToLocal(point))
+    if (exit == null) {
+      const target = local(new THREE.Box3().setFromObject(building).getCenter(new THREE.Vector3()))
+      const reach = Math.min(APPROACH_PUSH, camera.position.distanceTo(target) * 0.5)
+      const end = camera.position.clone().addScaledVector(target.clone().sub(camera.position).normalize(), reach)
+      const facing = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(camera.position, target, camera.up))
+      await this.runApproach(new THREE.LineCurve3(camera.position.clone(), end), camera.quaternion.clone().slerp(facing, 0.6), 1, 0.6)
+      return
+    }
+    const placement = this.boundaryManager.getObjectPlacementFromLocation(exit)
+    const out = new THREE.Vector3(0, 0, -1).applyQuaternion(placement.quaternion).setY(0).normalize()
+    const door = placement.position.clone().add(new THREE.Vector3(0, APPROACH_EYE, 0))
+    const facing = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(door, door.clone().sub(out), camera.up))
+    const offset = camera.getWorldPosition(new THREE.Vector3()).sub(door)
+    if (offset.length() > APPROACH_NEAR || offset.dot(out) < APPROACH_FRONT) {
+      await engine.fade()
+      camera.position.copy(local(this.outside(door, out, APPROACH_RUN_UPS)))
+      camera.quaternion.copy(facing)
+      engine.finishTransition()
+      engine.holdInput()
+    }
+    const lead = local(this.outside(door, out, APPROACH_LEADS))
+    const end = local(door.clone().addScaledVector(out, APPROACH_STOP))
+    const points = camera.position.distanceTo(lead) < 1 || camera.position.distanceTo(end) < lead.distanceTo(end) ? [camera.position.clone(), end] : [camera.position.clone(), lead, end]
+    const curve = points.length === 2 ? new THREE.LineCurve3(points[0], points[1]) : new THREE.CatmullRomCurve3(points, false, 'centripetal')
+    await this.runApproach(curve, facing, 0.7, THREE.MathUtils.clamp(curve.getLength() / APPROACH_SPEED, 0.8, 2.4))
+  }
+
+  private runApproach(curve: THREE.Curve<THREE.Vector3>, to: THREE.Quaternion, turn: number, duration: number): Promise<void> {
     return new Promise(resolve => {
-      this._approach = { target: local, position: camera.position.clone(), quaternion: camera.quaternion.clone(), facing, elapsed: 0, resolve }
+      this._approach = { curve, from: this.camera.quaternion.clone(), to, turn, elapsed: 0, duration, resolve }
     })
   }
 
@@ -1192,11 +1261,10 @@ export abstract class IsleBase extends World {
       return
     }
     approach.elapsed += delta
-    const progress = Math.min(1, approach.elapsed / APPROACH_SECONDS)
+    const progress = Math.min(1, approach.elapsed / approach.duration)
     const eased = progress * progress * (3 - 2 * progress)
-    const distance = Math.min(APPROACH_DISTANCE, approach.position.distanceTo(approach.target) * 0.5)
-    this.camera.position.copy(approach.position).addScaledVector(approach.target.clone().sub(approach.position).normalize(), distance * eased)
-    this.camera.quaternion.slerpQuaternions(approach.quaternion, approach.facing, eased * 0.6)
+    approach.curve.getPointAt(eased, this.camera.position)
+    this.camera.quaternion.slerpQuaternions(approach.from, approach.to, THREE.MathUtils.smoothstep(progress, 0, approach.turn))
     this.motionBlurAlways = true
     if (progress >= 1) {
       this._approach = null
@@ -1209,7 +1277,9 @@ export abstract class IsleBase extends World {
     super.update(delta)
     this.updateApproach(delta)
 
+    this._fadeSkyMood(delta)
     this._updateSun()
+    this._cityLights.update(delta, (this._skyMood ?? this._targetSkyMood).night, this.camera)
     this.ambient.tick(delta)
     this.extras.tick(delta)
 
@@ -1237,6 +1307,7 @@ export abstract class IsleBase extends World {
     this._grass?.dispose()
     this._shoreline?.texture.dispose()
     this._waters.clear()
+    this._cityLights.dispose()
     super.dispose()
   }
 }

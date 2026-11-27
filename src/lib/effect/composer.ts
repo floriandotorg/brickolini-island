@@ -291,7 +291,7 @@ export class Render3D extends Render {
           continue
         }
         this._cascades?.setupMaterial(material)
-        if (material instanceof THREE.MeshStandardMaterial) {
+        if (material instanceof THREE.MeshStandardMaterial && material.userData.isolatedFromProbes !== true) {
           this._probes?.irradiance.hook(material)
           this._probes?.reflections.hook(material)
         }
