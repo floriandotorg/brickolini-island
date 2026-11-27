@@ -9,7 +9,7 @@ import { type Roi3D, RoiModel } from '../../lib/assets/model'
 import { createTexture } from '../../lib/assets/texture'
 import { buildHosts } from '../../lib/build-hosts'
 import { hostBlink, interchangeablePart, shelfFrame } from '../../lib/build-rules'
-import { engine } from '../../lib/engine'
+import { engine, type NormalizedMouseEvent } from '../../lib/engine'
 import { VehicleTextureSlots } from '../../lib/save-game'
 import { getSettings } from '../../lib/settings'
 import { switchWorld } from '../../lib/switch-world'
@@ -253,6 +253,7 @@ export class Carbuild {
   private _shelfAction: THREE.AnimationAction | null = null
   private _shelfMotion: { start: number; elapsed: number } | null = null
   private _startMouse = new THREE.Vector2()
+  private readonly _controlBoundObjects: { object: THREE.Object3D; controls: Control[]; inverted: boolean }[] = []
 
   public get locked(): boolean {
     return this._phase !== 'building'
@@ -556,6 +557,41 @@ export class Carbuild {
     this._shelfAction = clipAction
     this._animation = { duration: animation.animation.duration, interval: animation.animation.duration / shelfSteps, clip }
     this.updateParts()
+    this.bindInterior()
+  }
+
+  private bindInterior(): void {
+    const model = this._building.interior.model
+    if (model == null) {
+      return
+    }
+    const hidden: unknown = model.userData.hide
+    if (Array.isArray(hidden)) {
+      for (const name of hidden) {
+        const roi = typeof name === 'string' ? this._world.worldGroup.getObjectByName(name) : undefined
+        if (roi != null) {
+          roi.visible = false
+        }
+      }
+    }
+    model.traverse(object => {
+      const binding: unknown = object.userData.visibleWithControl
+      if (typeof binding === 'string') {
+        const inverted = binding.startsWith('!')
+        const controls = (inverted ? binding.slice(1) : binding)
+          .split('|')
+          .map(name => this._building.getControl(name))
+          .filter(control => control != null)
+        this._controlBoundObjects.push({ object, controls, inverted })
+      }
+    })
+    this.syncInterior()
+  }
+
+  private syncInterior(): void {
+    for (const { object, controls, inverted } of this._controlBoundObjects) {
+      object.visible = controls.some(control => control.visible) !== inverted
+    }
   }
 
   private _returnState(): void {
@@ -731,15 +767,21 @@ export class Carbuild {
     if (this._state.state === 'displaying') {
       this._displayGroup.rotateY(delta * 1)
     }
+    this.syncInterior()
     // 200 ms off, 400 ms on
     const highlightTime = (engine.elapsedTimeSeconds * 10) % 6
     this._highlightPlatform.visible = highlightTime < 4
   }
 
-  public pointerDown(normalizedX: number, normalizedY: number): void {
+  private pointerCoordinates(event: NormalizedMouseEvent): [number, number] {
+    return this._building.hasInterior ? [event.ndcX, event.ndcY] : [event.normalizedX, event.normalizedY]
+  }
+
+  public pointerDown(event: NormalizedMouseEvent): void {
     if (this.locked) {
       return
     }
+    const [normalizedX, normalizedY] = this.pointerCoordinates(event)
     this._introPlaying = false
     this._startMouse.set(normalizedX, normalizedY)
     let part = this._rayclick.pointerDown(normalizedX, normalizedY, this._parts, part => part.clone)
@@ -803,7 +845,8 @@ export class Carbuild {
     }
   }
 
-  public pointerMove(normalizedX: number, normalizedY: number): void {
+  public pointerMove(event: NormalizedMouseEvent): void {
+    let [normalizedX, normalizedY] = this.pointerCoordinates(event)
     if (this._state.state === 'selected') {
       // selection from shelf
       if (this._state.displayedPart == null || this._state.displayedPart !== this._state.selectedPart) {

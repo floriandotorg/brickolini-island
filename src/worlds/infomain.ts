@@ -70,7 +70,7 @@ import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type NormalizedRect, normalizePoint, normalizeRect, type Timeout } from '../lib/engine'
 import { act23Tips, bricksterDialogues, leaveDialogues, mapAnnouncements, returnDialogues } from '../lib/infocenter-content'
 import { infoEntry, infoReturnRule } from '../lib/infocenter-rules'
-import { turnToInfoCenterView } from '../lib/interiors/infocenter-turn.ts'
+import { BIG_INFO_BLINK, REG_BOOK_BODY } from '../lib/interiors/rooms/rotunda/infomain.ts'
 import { radio } from '../lib/radio'
 import { type PlayerCharacter, PlayerCharacters } from '../lib/save-game'
 import { act1State, helicopterState, infocenterState, vehicleReturn } from '../lib/session-state.ts'
@@ -151,6 +151,9 @@ export class InfoMain extends World {
   private readonly _characterControls: Record<PlayerCharacter, string>
   private _selectedCharacter: SelectedCharacterStates = IdleState
   private _bookWigMovie: MovieSprite | null = null
+  private _bookWiggle: number | null = null
+  private _interiorBook: THREE.Object3D | null = null
+  private _interiorBigInfoBlink: THREE.Object3D | null = null
   private readonly _bookWigInterval = engine.createInterval(3000)
 
   private _firstVisit = true
@@ -303,6 +306,18 @@ export class InfoMain extends World {
     engine.input.disable()
     const action = engine.currentSaveGame.act === 1 ? InfoActions.GoTo_RegBook : InfoActions.GoTo_RegBook_Red
     const generation = this._scriptGeneration
+    if (this._building.hasInterior) {
+      await new Promise<void>(resolve => {
+        this._bookTimeout = engine.createTimeout(BOOK_HIGHLIGHT_DURATION)
+        this._bookResolve = resolve
+      })
+      this._bookTimeout = null
+      this._bookResolve = null
+      if (generation === this._scriptGeneration && engine.currentWorld === this) {
+        void switchWorld('regbook')
+      }
+      return
+    }
     const movie = await MovieSprite.create(action.children[1], -0.2)
     if (generation !== this._scriptGeneration || engine.currentWorld !== this) {
       return
@@ -447,6 +462,8 @@ export class InfoMain extends World {
       noLights: true,
     })
 
+    this._interiorBook = this._building.interior.model?.getObjectByName(REG_BOOK_BODY) ?? null
+    this._interiorBigInfoBlink = this._building.interior.model?.getObjectByName(BIG_INFO_BLINK) ?? null
     this._redBackground = createImageSprite(InfoActions.BackgroundRed_Bitmap)
     this._redBackground.position.z = -0.99
     this._redBackground.visible = false
@@ -474,7 +491,7 @@ export class InfoMain extends World {
           radio.stop()
           infocenterState.state = 'exitingToIsland'
           if (engine.currentSaveGame.act === 1) {
-            void turnToInfoCenterView(this, this._building, buttonName === 'LeftArrow_Ctl' ? 'elevbott' : 'infoscor')
+            void switchWorld(buttonName === 'LeftArrow_Ctl' ? 'elevbott' : 'infoscor')
           } else {
             void this.playLine(this.nextDialogue('brickster', bricksterDialogues))
           }
@@ -570,7 +587,8 @@ export class InfoMain extends World {
   }
 
   public override activate(composer: Composer, ending: 'bad' | 'good' | null = null): void {
-    this._building.activateWithWorld(composer, () => super.activate(composer))
+    this._building.activate(composer)
+    super.activate(composer)
     this.stopCurrentAction()
     const state = infocenterState.state
     if (state === 'selectedSave') {
@@ -674,7 +692,7 @@ export class InfoMain extends World {
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._building.pointerDown(event.normalizedX, event.normalizedY)) {
+    if (this._building.pointerDown(event)) {
       this._welcomeTimeout = null
       return
     }
@@ -779,6 +797,21 @@ export class InfoMain extends World {
     }
   }
 
+  private wiggleBook(delta: number): void {
+    if (this._bookWiggle == null) {
+      return
+    }
+    const book = this._interiorBook
+    this._bookWiggle += delta
+    const progress = Math.min(1, (this._bookWiggle * 1000) / BookWig_Flic.duration)
+    if (book != null) {
+      book.rotation.z = Math.sin(progress * Math.PI * 4) * 0.22 * (1 - progress)
+    }
+    if (progress >= 1) {
+      this._bookWiggle = null
+    }
+  }
+
   public override update(delta: number): void {
     super.update(delta)
     if (this._bookTimeout?.isExpired) {
@@ -805,8 +838,16 @@ export class InfoMain extends World {
       void this.playInfomainAnimation(iicx17in_RunAnim)
     }
     if (engine.currentSaveGame.isUnloaded && engine.currentSaveGame.act === 1 && this._bookWigMovie != null && this._bookWigInterval.resetExpired()) {
-      this._bookWigMovie.stop()
-      this._bookWigMovie.play()
+      if (this._building.hasInterior) {
+        this._bookWiggle = 0
+      } else {
+        this._bookWigMovie.stop()
+        this._bookWigMovie.play()
+      }
+    }
+    this.wiggleBook(delta)
+    if (this._interiorBigInfoBlink != null) {
+      this._interiorBigInfoBlink.visible = this._bigInfoBlink != null && this._blinkDown
     }
   }
 }

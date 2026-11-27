@@ -7,6 +7,7 @@ import { getImage } from '../lib/assets/image'
 import { createTexture } from '../lib/assets/texture'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent } from '../lib/engine'
+import { showHistoryEntries } from '../lib/interiors/rooms/books.ts'
 import { getScoreHistory } from '../lib/score-history.ts'
 import { getHistoryPosition, ScorePalette } from '../lib/score-layout.ts'
 import { switchWorld } from '../lib/switch-world'
@@ -47,6 +48,9 @@ export class HistBook extends World {
     this.clearEntries()
     const history = getScoreHistory()
     history.update(engine.currentSaveGame)
+    if (showHistoryEntries(this._building.interior.model, history.entries, getHistoryPosition)) {
+      return
+    }
     for (const [index, entry] of history.entries.entries()) {
       const { x, y } = getHistoryPosition(index)
       const box = new CanvasSprite([x + 161, y, 0], 26, 26)

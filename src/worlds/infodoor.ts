@@ -4,7 +4,6 @@ import type { AudioAction } from '../lib/action-types'
 import type { Audio } from '../lib/assets/audio'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent } from '../lib/engine'
-import { turnToInfoCenterView } from '../lib/interiors/infocenter-turn.ts'
 import { switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
 import { Plants } from '../lib/world/plants'
@@ -82,10 +81,10 @@ export class InfoDoor extends World {
           }
           return true
         case 'LeftArrow_Ctl':
-          void turnToInfoCenterView(this, this._building, 'infoscor')
+          void switchWorld('infoscor')
           return true
         case 'RightArrow_Ctl':
-          void turnToInfoCenterView(this, this._building, 'elevbott')
+          void switchWorld('elevbott')
           return true
       }
       return false
@@ -98,7 +97,7 @@ export class InfoDoor extends World {
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._building.pointerDown(event.normalizedX, event.normalizedY)) {
+    if (this._building.pointerDown(event)) {
       return
     }
     await super.pointerDown(event)

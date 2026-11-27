@@ -71,9 +71,13 @@ interface Handler {
 
   pointerUp(): boolean
 
-  get image(): ImageAction | null
+  press(state: number): ControlEvent | null
 
   get pressed(): boolean
+
+  get state(): number
+
+  get image(): ImageAction | null
 }
 
 class MapControl implements Handler {
@@ -128,12 +132,28 @@ class MapControl implements Handler {
     return this._state !== stateBefore
   }
 
-  public get image(): ImageAction | null {
-    return this._state === 0 || this._images.length === 0 ? null : this._images[this._state - 1].image
+  public press(state: number): ControlEvent | null {
+    if (this._states.length === 0) {
+      this._state = 1
+      return { state: 1 }
+    }
+    if (state < 1 || state > this._states.length) {
+      return null
+    }
+    this._state = state
+    return { state, otherAction: this._images[state - 1]?.other }
   }
 
   public get pressed(): boolean {
     return this._state !== 0
+  }
+
+  public get state(): number {
+    return this._state
+  }
+
+  public get image(): ImageAction | null {
+    return this._state === 0 || this._images.length === 0 ? null : this._images[this._state - 1].image
   }
 }
 
@@ -189,12 +209,24 @@ class GridControl implements Handler {
     return this._state !== stateBefore
   }
 
-  public get image(): ImageAction | null {
-    return this._state === 0 ? this._idleImage.action.image : this._stateImages[this._state - 1].image
+  public press(state: number): ControlEvent | null {
+    if (state < 1 || state > this._stateImages.length) {
+      return null
+    }
+    this._state = state
+    return { state, otherAction: this._stateImages[state - 1].other }
   }
 
   public get pressed(): boolean {
     return this._state !== 0
+  }
+
+  public get state(): number {
+    return this._state
+  }
+
+  public get image(): ImageAction | null {
+    return this._state === 0 ? this._idleImage.action.image : this._stateImages[this._state - 1].image
   }
 }
 
@@ -244,16 +276,25 @@ class ToggleControl implements Handler {
     this._pressedState = false
   }
 
+  public press(_state: number): ControlEvent | null {
+    this._pressedState = this._toggle ? !this._pressedState : true
+    return this._pressedState ? { state: 1, otherAction: this._pressedImage.action.other } : { state: 0, otherAction: this._idleImage.action.other }
+  }
+
+  public get pressed(): boolean {
+    return this._pressedState
+  }
+
+  public get state(): number {
+    return this._pressedState ? 1 : 0
+  }
+
   private get _placedImage(): PlacedImage {
     return this._pressedState ? this._pressedImage : this._idleImage
   }
 
   public get image(): ImageAction {
     return this._placedImage.action.image
-  }
-
-  public get pressed(): boolean {
-    return this._pressedState
   }
 }
 
@@ -268,6 +309,7 @@ export class Control {
   private readonly _sprite: THREE.Sprite
   private readonly _handler: Handler
   private _z = 0
+  private _displayedPressed = false
 
   public resetToggle = (): void => {
     if (this._handler instanceof ToggleControl) {
@@ -393,10 +435,6 @@ export class Control {
     return this._z
   }
 
-  public get pressed(): boolean {
-    return this._handler.pressed
-  }
-
   public test(normalizedX: number, normalizedY: number): boolean {
     return this._handler.test(normalizedX, normalizedY)
   }
@@ -418,7 +456,27 @@ export class Control {
     }
   }
 
+  public press(state: number): ControlEvent | null {
+    if (!this.visible) {
+      return null
+    }
+    const result = this._handler.press(state)
+    if (result != null) {
+      this.draw()
+    }
+    return result
+  }
+
+  public get pressed(): boolean {
+    return this._handler.pressed || this._displayedPressed
+  }
+
+  public get pressedState(): number {
+    return this._handler.state
+  }
+
   public setDisplayedState(state: 0 | 1): void {
+    this._displayedPressed = state === 1
     const child = this._action.children[state]
     if (child != null) {
       setImageSprite(this._sprite, getImageAction(child).image, this._sprite.position.z)
@@ -458,10 +516,6 @@ export class ControlsCollection {
     })
   }
 
-  public get controls(): readonly Control[] {
-    return this._controls
-  }
-
   public getControl(name: string): Control | null {
     for (const control of this._controls) {
       if (control.name === name) {
@@ -475,21 +529,36 @@ export class ControlsCollection {
     return this._render.scene.visible && this._controls.some(control => control.visible && control.test(normalizedX, normalizedY))
   }
 
-  public pointerDown(normalizedX: number, normalizedY: number): boolean {
+  public get controls(): readonly Control[] {
+    return this._controls
+  }
+
+  public press(name: string, state: number): boolean {
+    const control = this.getControl(name)
+    const result = control?.press(state) ?? null
+    return control != null && result != null && this.dispatch(control, result)
+  }
+
+  private dispatch(control: Control, result: ControlEvent): boolean {
+    const controlHandled = this.onButtonClicked(control.name, result)
+    if (!controlHandled && engine.currentWorld.name !== 'infomain' && control.name === 'Info_Ctl') {
+      void switchWorld({ ending: null })
+      return true
+    }
+    if (!controlHandled) {
+      console.warn(`Button ${control.name} not handled`)
+    }
+    return controlHandled
+  }
+
+  public pointerDown(normalizedX: number, normalizedY: number, skip: (name: string) => boolean = () => false): boolean {
     for (const control of this._controls.toSorted((a, b) => a.z - b.z)) {
+      if (skip(control.name)) {
+        continue
+      }
       const result = control.pointerDown(normalizedX, normalizedY)
       if (result != null) {
-        const controlHandled = this.onButtonClicked(control.name, result)
-        if (!controlHandled && engine.currentWorld.name !== 'infomain' && control.name === 'Info_Ctl') {
-          void switchWorld({ ending: null })
-          return true
-        }
-
-        if (!controlHandled) {
-          console.warn(`Button ${control.name} not handled`)
-        }
-
-        return controlHandled
+        return this.dispatch(control, result)
       }
     }
     return false

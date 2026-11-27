@@ -58,7 +58,8 @@ export class Police extends World {
   }
 
   public override activate(composer: Composer): void {
-    this._building.activateWithWorld(composer, () => super.activate(composer))
+    this._building.activate(composer)
+    super.activate(composer)
 
     this._playing = false
     ++this._generation
@@ -96,7 +97,7 @@ export class Police extends World {
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._building.pointerDown(event.normalizedX, event.normalizedY)) {
+    if (this._building.pointerDown(event)) {
       return
     }
     await super.pointerDown(event)

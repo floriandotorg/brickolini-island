@@ -6,6 +6,7 @@ import { createImageSprite, setImageSprite } from '../../lib/assets/canvas-sprit
 import { MovieSprite } from '../../lib/assets/movie-sprite'
 import type { Composer } from '../../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type Timeout } from '../../lib/engine'
+import { syncRideCabin } from '../../lib/interiors/rooms/elevator-sync.ts'
 import { switchWorld } from '../../lib/switch-world'
 import { Building } from '../../lib/world/building'
 import { ElevatorEntrance } from '../../lib/world/world'
@@ -184,6 +185,7 @@ export class Elevator extends Isle {
     this._busy = false
     this.stopFloor2()
     await super.activate(composer)
+    this.hideInfocenter()
     this._building.activate(composer)
 
     switch (param) {
@@ -205,7 +207,7 @@ export class Elevator extends Isle {
     if (this._busy) {
       return
     }
-    if (this._building.pointerDown(event.normalizedX, event.normalizedY)) {
+    if (this._building.pointerDown(event)) {
       return
     }
     await super.pointerDown(event)
@@ -222,6 +224,7 @@ export class Elevator extends Isle {
     if (this._floor2Timeout?.isExpired) {
       this.stopFloor2()
     }
+    this.syncCabin()
   }
 
   public override deactivate(): void {
@@ -231,6 +234,25 @@ export class Elevator extends Isle {
     this._rideMovie?.removeFromParent()
     this._rideMovie = null
     super.deactivate()
+  }
+
+  private syncCabin(): void {
+    const model = this._building.interior.model
+    if (model == null) {
+      return
+    }
+    syncRideCabin(model, this.camera.position.y)
+    this._meterSprite.visible = false
+    if (this._rideMovie != null) {
+      this._rideMovie.visible = false
+    }
+  }
+
+  private hideInfocenter(): void {
+    const infocenter = this.scene.getObjectByName('infocen')
+    if (infocenter != null) {
+      infocenter.visible = false
+    }
   }
 
   public override pointerUp(_event: NormalizedMouseEvent): void {

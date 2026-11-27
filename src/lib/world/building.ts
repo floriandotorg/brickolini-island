@@ -25,14 +25,12 @@ import { getAction } from '../assets/load'
 import { getWorld } from '../assets/model'
 import type { SpawnLocation } from '../assets/spawn-location'
 import { createTextureAsync } from '../assets/texture'
-import { type Composer, Render2D } from '../effect/composer'
+import type { Composer } from '../effect/composer'
 import { getEnvironmentGenerator } from '../effect/environment.ts'
 import { TransparentEdgeBlurEffect } from '../effect/transparent-edge-blur'
-import { engine, RESOLUTION_RATIO } from '../engine'
-import { BuildingInterior, getBuildingInteriorAsset } from '../interiors/building-interior.ts'
-import { FixedRoomRender } from '../interiors/fixed-room-render.ts'
-import { isInfoCenterView, rotundaToView } from '../interiors/infocenter-views.ts'
-import { createRoomShell, roomProfiles } from '../interiors/room-shell.ts'
+import { engine, getURLParam, type NormalizedMouseEvent } from '../engine'
+import { BuildingInterior, hasBuildingInterior } from '../interiors/building-interior.ts'
+import { OverlayRender } from '../interiors/overlay-surfaces.ts'
 import { radio } from '../radio.ts'
 import { getSettings } from '../settings'
 import { switchWorld } from '../switch-world'
@@ -40,11 +38,15 @@ import type { CharacterName } from './character'
 import { configureShadow } from './lighting.ts'
 import type { NormalWorld, World, WorldSpawn } from './world'
 
+const isTriple = (value: unknown): value is [number, number, number] => Array.isArray(value) && value.length === 3 && value.every(entry => typeof entry === 'number')
+
+const isRoomCamera = (value: unknown): value is { position: [number, number, number]; target: [number, number, number]; fov: number; shift?: number; roll?: number } =>
+  value != null && typeof value === 'object' && 'position' in value && 'target' in value && 'fov' in value && isTriple(value.position) && isTriple(value.target) && typeof value.fov === 'number'
+
 export class Building {
-  private _fixedRoom: FixedRoomRender | null = null
   private _world: World | null = null
   private _backgroundMusic?: AudioAction
-  private _render = new Render2D()
+  private _render = new OverlayRender()
   private _controls = new ControlsCollection(this._render)
   private readonly _interior = new BuildingInterior()
   private _exitSpawnPoint?: {
@@ -135,15 +137,10 @@ export class Building {
             return { world: exitSpawnPoint, control, animation: exitSpawnPoint.animation }
           })()
 
-    world.buildingInteriorPreference = getSettings().interiors3d
     this._world = world
-    world.fixedAspectRatio = true
-
     this._backgroundMusic = backgroundMusic
-
     world.onDispose(() => {
       this._interior.clear()
-      this._fixedRoom?.dispose()
       this._render.dispose()
     })
     const interior = await this.showInterior(world)
@@ -167,38 +164,25 @@ export class Building {
 
     const initPromises: Promise<void>[] = []
     for (const child of startUpAction.children) {
-      if (isImageAction(child) && (child.name.endsWith('Background_Bitmap') || child.name.endsWith('Background')) && !interior) {
-        const profile = roomProfiles[world.name]
-        let roomTexture: THREE.Texture | null = null
-        if (profile != null && world.buildingInteriorPreference) {
-          roomTexture = await createTextureAsync(child)
-          this._fixedRoom = new FixedRoomRender(createRoomShell(roomTexture, profile))
-          world.fixedAspectRatio = false
-          world.fovReferenceAspect = RESOLUTION_RATIO
-          this._render.letterbox = true
-        } else {
-          const background = createImageSprite(child)
-          background.position.z = -1
-          background.material.transparent = true
-          this._render.scene.add(background)
-        }
+      if (isImageAction(child) && (child.name.endsWith('Background_Bitmap') || child.name.endsWith('Background')) && interior) {
+        this.addReferenceOverlay(child)
+      } else if (isImageAction(child) && (child.name.endsWith('Background_Bitmap') || child.name.endsWith('Background'))) {
+        const background = createImageSprite(child)
+        background.position.z = -1
+        background.material.transparent = true
+        this._render.scene.add(background)
 
         if (getSettings().graphics.pbrMaterials) {
-          initPromises.push(
-            (roomTexture == null ? createTextureAsync(child) : Promise.resolve(roomTexture)).then(async texture => {
-              world.replaceEnvironment(getEnvironmentGenerator(engine.renderer).fromEquirectangular(texture), 0.1)
-              const cubeRenderTarget = new THREE.WebGLCubeRenderTarget()
-              try {
-                cubeRenderTarget.fromEquirectangularTexture(engine.renderer, texture)
-                world.scene.add(await LightProbeGenerator.fromCubeRenderTarget(engine.renderer, cubeRenderTarget))
-              } finally {
-                cubeRenderTarget.dispose()
-                if (roomTexture == null) {
-                  texture.dispose()
-                }
-              }
-            }),
-          )
+          void createTextureAsync(child).then(async texture => {
+            world.replaceEnvironment(getEnvironmentGenerator(engine.renderer).fromEquirectangular(texture), 0.1)
+            const cubeRenderTarget = new THREE.WebGLCubeRenderTarget()
+            try {
+              cubeRenderTarget.fromEquirectangularTexture(engine.renderer, texture)
+              world.scene.add(await LightProbeGenerator.fromCubeRenderTarget(engine.renderer, cubeRenderTarget))
+            } finally {
+              cubeRenderTarget.dispose()
+            }
+          })
         }
       }
 
@@ -232,42 +216,70 @@ export class Building {
     }
 
     await Promise.all(initPromises)
-    if (interior) {
-      world.replaceEnvironment(getEnvironmentGenerator(engine.renderer).fromScene(world.scene, 0.03, 0.05, 100, { position: world.camera.position }), 0.35)
+    const view: unknown = this._interior.model?.userData.camera
+    if (interior && isRoomCamera(view)) {
+      world.cameraOverride = view
+      world.applyCameraOverride()
+    }
+    if (interior && !this.roomInIsland) {
+      world.replaceEnvironment(getEnvironmentGenerator(engine.renderer).fromScene(world.scene, 0.04, 0.05, 100, { position: world.camera.position }), 0.6)
     }
   }
 
   private async showInterior(world: World): Promise<boolean> {
-    const url = getBuildingInteriorAsset(world.name, getSettings().interiors3d)
-    if (url == null) {
+    world.interiorPreference = getSettings().interiors3d
+    world.fixedAspectRatio = true
+    if (!hasBuildingInterior(world.name, getSettings().interiors3d)) {
       return false
     }
-    try {
-      const model = await this._interior.show(url, getSettings().graphics.shadows)
-      if (isInfoCenterView(world.name)) {
-        model.applyMatrix4(rotundaToView(world.name))
-        this._interior.setImage('infomain.45', engine.currentSaveGame.act !== 1)
-      }
-      world.scene.add(model)
-    } catch (error) {
-      console.warn('Could not load the 3D interior; using the original background.', error)
-      this._interior.clear()
+    const model = await this._interior.show(world.name, { act: engine.currentSaveGame.act })
+    if (model == null) {
       return false
+    }
+    world.scene.add(model)
+    if (model.userData.isolateMaterials === true) {
+      model.traverse(object => {
+        if (object instanceof THREE.Mesh) {
+          for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+            material.userData.isolatedFromWorld = true
+          }
+        }
+      })
+    }
+    for (const name of this.hiddenRois) {
+      const roi = world.findRoi(name)
+      if (roi != null) {
+        roi.visible = false
+      }
     }
     world.fixedAspectRatio = false
-    world.fovReferenceAspect = RESOLUTION_RATIO
+    world.useReferenceFov = true
+    this._render.attach(model)
     this._render.letterbox = true
     this._render.scene.onBeforeRender = () => this.syncInterior()
     return true
   }
 
+  private addReferenceOverlay(background: ImageAction): void {
+    const opacity = import.meta.env.DEV ? Number(getURLParam('ref') ?? 0) : 0
+    if (opacity <= 0) {
+      return
+    }
+    const sprite = createImageSprite(background)
+    sprite.name = 'reference'
+    sprite.position.z = -0.11
+    sprite.material.transparent = true
+    sprite.material.opacity = opacity
+    sprite.material.depthTest = false
+    sprite.renderOrder = 1000
+    this._render.scene.add(sprite)
+  }
+
   private syncInterior(): void {
-    const scope = this._world?.name ?? ''
     for (const control of this._controls.controls) {
-      const name = this._interior.hasControl(`${scope}:${control.name}`) ? `${scope}:${control.name}` : control.name
-      if (this._interior.hasControl(name)) {
+      if (this._interior.hasControl(control.name)) {
         control.sprite.material.visible = false
-        this._interior.setControl(name, { visible: control.visible, pressed: control.pressed })
+        this._interior.setControl(control.name, { visible: control.visible, pressed: control.pressed, state: control.pressedState })
       }
     }
     for (const child of this._render.scene.children) {
@@ -277,6 +289,23 @@ export class Building {
         this._interior.setImage(key, child.visible)
       }
     }
+  }
+
+  private get roomInIsland(): boolean {
+    return this._interior.model?.userData.island === true
+  }
+
+  private get hiddenRois(): string[] {
+    const hide: unknown = this._interior.model?.userData.hide
+    return Array.isArray(hide) ? hide.filter((name): name is string => typeof name === 'string') : []
+  }
+
+  public get interior(): BuildingInterior {
+    return this._interior
+  }
+
+  public get hasInterior(): boolean {
+    return this._interior.model != null
   }
 
   public get scene(): THREE.Scene {
@@ -297,34 +326,40 @@ export class Building {
     }
   }
 
-  public get hasInterior(): boolean {
-    return this._interior.model != null
-  }
-
-  public activateWithWorld(composer: Composer, activateWorld: () => void): void {
-    if (this.hasInterior) {
-      activateWorld()
-      this.activate(composer)
-    } else {
-      this.activate(composer)
-      activateWorld()
-    }
-  }
-
   public activate(composer: Composer): void {
     this._exiting = false
     this.pointerUp() // Reset control state
-    if (this._fixedRoom != null) {
-      composer.add(this._fixedRoom)
+    composer.add(this._render, this.hasInterior ? 1 : 0)
+    if (this.hasInterior && !this.roomInIsland) {
+      this.isolateRoomLighting()
     }
-    composer.add(this._render)
     if (this._backgroundMusic != null) {
       void engine.switchBackgroundMusic(this._backgroundMusic)
     }
   }
 
-  public pointerDown(normalizedX: number, normalizedY: number): boolean {
-    return this._controls.pointerDown(normalizedX, normalizedY)
+  private isolateRoomLighting(): void {
+    const model = this._interior.model
+    if (model == null || this._world == null) {
+      return
+    }
+    const owned = new Set<THREE.Object3D>()
+    model.traverse(object => owned.add(object))
+    this._world.scene.traverse(object => {
+      if (object instanceof THREE.Light && !(object instanceof THREE.LightProbe) && !owned.has(object)) {
+        object.visible = false
+      }
+    })
+  }
+
+  public pointerDown(event: NormalizedMouseEvent): boolean {
+    if (this._interior.model != null && this._world != null) {
+      const picked = this._interior.pick(this._world.camera, event.ndcX, event.ndcY, name => this._controls.getControl(name)?.visible ?? false)
+      if (picked != null) {
+        return this._controls.press(picked.name, picked.state)
+      }
+    }
+    return this._controls.pointerDown(event.normalizedX, event.normalizedY, name => this._interior.hasControl(name))
   }
 
   public pointerUp(): void {

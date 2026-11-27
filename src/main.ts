@@ -12,6 +12,7 @@ if (import.meta.env.DEV) {
   const border = document.createElement('div')
   border.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:9999;border:4px solid hsl(${hue},70%,45%);`
   document.body.append(border)
+  void import('three').then(THREE => Object.assign(window, { __dev: { engine, switchWorld, THREE } }))
 }
 
 const playButton = document.getElementById('play-button')

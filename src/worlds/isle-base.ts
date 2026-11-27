@@ -575,9 +575,16 @@ export abstract class IsleBase extends World {
   }
 
   protected _updateCameraProjection(position: [number, number, number], direction: [number, number, number], up: [number, number, number], fov: number) {
+    if (this.applyCameraOverride()) {
+      return
+    }
     const mat = calculateTransformationMatrix(position, direction, up)
     mat.decompose(this.camera.position, this.camera.quaternion, this.camera.scale)
     this.camera.rotateY(Math.PI)
+    if (this.useReferenceFov) {
+      this.setReferenceFov(fov)
+      return
+    }
     this.camera.fov = fov
     this.camera.updateProjectionMatrix()
   }

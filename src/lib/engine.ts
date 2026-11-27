@@ -9,7 +9,6 @@ import { updateDebugFps } from './debug-keys.ts'
 import { Composer, Render2D } from './effect/composer'
 import { FilmGrainEffect } from './effect/film-grain'
 import { MosaicEffect } from './effect/mosaic'
-import { MotionBlurEffect } from './effect/motion-blur.ts'
 import { handleGlobalKey } from './global-keys.ts'
 import { getRenderSize } from './graphics.ts'
 import { InputManager } from './input.ts'
@@ -157,7 +156,6 @@ class Engine {
   private _composer: Composer
   private _mosaicEffect = new MosaicEffect()
   private _filmGrainEffect = new FilmGrainEffect()
-  public readonly motionBlur = new MotionBlurEffect()
   private _cutsceneComposer: Composer
   private _cutsceneRender = new Render2D()
   private _cutsceneMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
@@ -957,7 +955,7 @@ class Engine {
   private _applyEngineGraphics(): void {
     const graphics = getSettings().graphics
     this._renderer.shadowMap.enabled = graphics.shadows
-    this._composer.setEffects(graphics.filmGrain ? [this.motionBlur, this._filmGrainEffect, this._mosaicEffect] : [this.motionBlur, this._mosaicEffect])
+    this._composer.setEffects(graphics.filmGrain ? [this._filmGrainEffect, this._mosaicEffect] : [this._mosaicEffect])
   }
 
   private _applyGraphicsSettings = (): void => {

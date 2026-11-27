@@ -51,7 +51,7 @@ export class JukeBox extends World {
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._building.pointerDown(event.normalizedX, event.normalizedY)) {
+    if (this._building.pointerDown(event)) {
       return
     }
     await super.pointerDown(event)

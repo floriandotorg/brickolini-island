@@ -4,7 +4,7 @@ import { getEnvironmentGenerator } from '../effect/environment.ts'
 import { WorldShadingEffect, type WorldShadingOptions } from '../effect/world-shading.ts'
 import { getSettings } from '../settings.ts'
 import type { VehicleType } from '../vehicle-types.ts'
-import { configureInteriorCamera, type InteriorOptions, VehicleInterior, WORLD_SHADOW_CASCADES } from './vehicle-interior.ts'
+import { COCKPIT_FOV, configureInteriorCamera, type InteriorOptions, VehicleInterior, WORLD_SHADOW_CASCADES } from './vehicle-interior.ts'
 
 const createSkyEnvironment = (renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget => {
   const scene = new THREE.Scene()
@@ -39,7 +39,7 @@ const interiorShading = (): WorldShadingOptions => {
 
 export class InteriorRender extends Render {
   public readonly scene = new THREE.Scene()
-  public readonly camera = new THREE.PerspectiveCamera(50, 4 / 3, 0.01, 10)
+  public readonly camera = new THREE.PerspectiveCamera(COCKPIT_FOV, 4 / 3, 0.01, 10)
   public readonly interior = new VehicleInterior()
   private readonly _depth = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType)
   private readonly _target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: this._depth, stencilBuffer: false, samples: 4 })
@@ -110,7 +110,7 @@ export class InteriorRender extends Render {
   }
 
   public override get empty(): boolean {
-    return !this.scene.visible || this.interior.model == null
+    return this.interior.model == null
   }
 
   public get texture(): THREE.Texture {

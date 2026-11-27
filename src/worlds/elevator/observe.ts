@@ -133,12 +133,13 @@ export class Observe extends Isle {
     this._globeShown = false
     this._planeActive = false
     await super.activate(composer)
+    this.hideInfocenter()
     this._building.activate(composer)
     this._updateGlobeSprite()
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._building.pointerDown(event.normalizedX, event.normalizedY)) {
+    if (this._building.pointerDown(event)) {
       return
     }
     await super.pointerDown(event)
@@ -203,6 +204,13 @@ export class Observe extends Isle {
   }
 
   public override keyPressed(_key: string): void {}
+
+  private hideInfocenter(): void {
+    const infocenter = this.scene.getObjectByName('infocen')
+    if (infocenter != null) {
+      infocenter.visible = false
+    }
+  }
 
   public override pointerUp(_event: NormalizedMouseEvent): void {
     this._building.pointerUp()

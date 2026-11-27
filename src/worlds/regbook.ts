@@ -40,6 +40,7 @@ import type { Control } from '../lib/assets/control'
 import { createTexture } from '../lib/assets/texture'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type Sentinel } from '../lib/engine'
+import { regBookKeyPress, regBookNameDisplay } from '../lib/interiors/rooms/books.ts'
 import { getScoreHistory } from '../lib/score-history.ts'
 import { infocenterState } from '../lib/session-state.ts'
 import { switchWorld } from '../lib/switch-world'
@@ -90,9 +91,15 @@ export class Name {
   private _name = ''
   private _letters: THREE.Sprite[]
 
-  constructor(scene: THREE.Scene, x: number, y: number, charWidth: number) {
+  constructor(
+    scene: THREE.Scene,
+    x: number,
+    y: number,
+    charWidth: number,
+    private readonly _display3d: ((name: string) => void) | null = null,
+  ) {
     this._letters = []
-    for (let n = 0; n < MAX_LENGTH; ++n) {
+    for (let n = 0; n < (_display3d == null ? MAX_LENGTH : 0); ++n) {
       const sprite = createNormalizedSprite(x + charWidth * n, y, A_Bitmap.location[2], A_Bitmap.dimensions.width, A_Bitmap.dimensions.height)
       sprite.name = `letter_${n}`
       sprite.visible = false
@@ -107,7 +114,8 @@ export class Name {
 
   public set name(value: string) {
     this._name = value.substring(0, MAX_LENGTH)
-    for (let n = 0; n < MAX_LENGTH; ++n) {
+    this._display3d?.(this._name)
+    for (let n = 0; n < this._letters.length; ++n) {
       if (n < this._name.length && this._name[n] !== ' ') {
         const texture = letterTextures.get(this._name[n])
         if (texture == null) {
@@ -144,6 +152,8 @@ export class RegBook extends World {
   private _names: NameWithCheck[] = []
   private _highLightSprite: THREE.Sprite
   private readonly _highlightBlink = engine.createInterval(500)
+  private _pressKey3d: ((state: number | null) => void) | null = null
+  private _pressedKey = 0
 
   private _idleTimer: number | null = null
   private _leaving = false
@@ -173,13 +183,15 @@ export class RegBook extends World {
 
     this._infoman = await this.getCharacter('infoman')
     this._names = []
+    const display3d = regBookNameDisplay(this._building.interior.model)
+    this._pressKey3d = regBookKeyPress(this._building.interior.model)
     for (let n = 0; n < 10; ++n) {
       const controlName = `Check${n}_Ctl`
       const button = this._building.getControl(controlName)
       if (button == null) {
         throw new Error(`Control ${controlName} does not exist`)
       }
-      this._names.push(new NameWithCheck(new Name(this._building.scene, X_OFFSET, Y_OFFSET + ROW_HEIGHT * n, CHAR_WIDTH), button))
+      this._names.push(new NameWithCheck(new Name(this._building.scene, X_OFFSET, Y_OFFSET + ROW_HEIGHT * n, CHAR_WIDTH, display3d == null ? null : name => display3d(n, name)), button))
     }
 
     this._building.onButtonClicked = (buttonName, event) => {
@@ -196,6 +208,7 @@ export class RegBook extends World {
       const state = event.state
       switch (buttonName) {
         case 'Alphabet_Ctl':
+          this._pressedKey = state
           if (state >= 1 && state <= 26) {
             if (this._names[0].name.length < MAX_LENGTH) {
               const nextChar = letterActions[state - 1][0]
@@ -320,7 +333,7 @@ export class RegBook extends World {
       return
     }
     this.resetIdleTimer()
-    if (this._building.pointerDown(event.normalizedX, event.normalizedY)) {
+    if (this._building.pointerDown(event)) {
       return
     }
     await super.pointerDown(event)
@@ -377,6 +390,9 @@ export class RegBook extends World {
     if (this._idleTimer != null && !this._leaving && engine.elapsedTimeMilliseconds - this._idleTimer >= 30_000) {
       this._idleTimer = null
       void this.playDialogue(iic007in_PlayWav)
+    }
+    if (this._pressKey3d != null) {
+      this._pressKey3d(this._building.getControl('Alphabet_Ctl')?.pressed === true ? this._pressedKey : null)
     }
     if (this._highlightBlink.resetExpired() && this._names[0].name.length > 0) {
       this._highLightSprite.visible = !this._highLightSprite.visible

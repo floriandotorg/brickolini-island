@@ -281,6 +281,9 @@ export class Render3D extends Render {
           continue
         }
         this._preparedMaterials.add(material)
+        if (material.userData.isolatedFromWorld === true) {
+          continue
+        }
         this._cascades?.setupMaterial(material)
         if (material instanceof THREE.MeshStandardMaterial) {
           this._probes?.irradiance.hook(material)
@@ -578,12 +581,12 @@ export class Composer {
     }
   }
 
-  public add(render: Render): void {
+  public add(render: Render, order = 0): void {
     render.resize(this._width, this._height)
     this._pipeline.push(render)
     this._bindRender(render)
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), render.material)
-    mesh.position.z = -100 + this._pipeline.length
+    mesh.position.z = -100 + this._pipeline.length + order * 40
     this._scene.add(mesh)
     this._layers.set(render, mesh)
   }

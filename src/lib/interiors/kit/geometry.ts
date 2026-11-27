@@ -1,0 +1,182 @@
+import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+
+export interface Transform {
+  x?: number
+  y?: number
+  z?: number
+  rx?: number
+  ry?: number
+  rz?: number
+  s?: number
+  sx?: number
+  sy?: number
+  sz?: number
+}
+
+const matrix = new THREE.Matrix4()
+const euler = new THREE.Euler()
+const quaternion = new THREE.Quaternion()
+const position = new THREE.Vector3()
+const scale = new THREE.Vector3()
+
+export const transform = <T extends THREE.BufferGeometry>(geometry: T, t: Transform): T => {
+  euler.set(t.rx ?? 0, t.ry ?? 0, t.rz ?? 0, 'YXZ')
+  quaternion.setFromEuler(euler)
+  position.set(t.x ?? 0, t.y ?? 0, t.z ?? 0)
+  scale.set(t.sx ?? t.s ?? 1, t.sy ?? t.s ?? 1, t.sz ?? t.s ?? 1)
+  geometry.applyMatrix4(matrix.compose(position, quaternion, scale))
+  return geometry
+}
+
+const ATTRIBUTES = ['position', 'normal', 'uv']
+
+const normalize = (geometry: THREE.BufferGeometry): THREE.BufferGeometry => {
+  const flat = geometry.index == null ? geometry : geometry.toNonIndexed()
+  for (const name of Object.keys(flat.attributes)) {
+    if (!ATTRIBUTES.includes(name)) {
+      flat.deleteAttribute(name)
+    }
+  }
+  if (flat.getAttribute('normal') == null) {
+    flat.computeVertexNormals()
+  }
+  if (flat.getAttribute('uv') == null) {
+    flat.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(flat.getAttribute('position').count * 2), 2))
+  }
+  if (flat !== geometry) {
+    geometry.dispose()
+  }
+  return flat
+}
+
+export const merge = (geometries: THREE.BufferGeometry[]): THREE.BufferGeometry => {
+  if (geometries.length === 1) {
+    return normalize(geometries[0])
+  }
+  const normalized = geometries.map(normalize)
+  const merged = mergeGeometries(normalized, false)
+  for (const geometry of normalized) {
+    geometry.dispose()
+  }
+  if (merged == null) {
+    throw new Error('Could not merge geometries')
+  }
+  return merged
+}
+
+export const roundedBox = (width: number, height: number, depth: number, radius: number, segments = 3): THREE.BufferGeometry => {
+  const safe = Math.max(1e-4, Math.min(radius, width / 2 - 1e-5, height / 2 - 1e-5, depth / 2 - 1e-5))
+  return new RoundedBoxGeometry(width, height, depth, segments, safe)
+}
+
+export const box = (width: number, height: number, depth: number): THREE.BufferGeometry => new THREE.BoxGeometry(width, height, depth)
+
+export const lathe = (points: readonly (readonly [number, number])[], segments = 40, start = 0, length = Math.PI * 2): THREE.BufferGeometry => {
+  const geometry = new THREE.LatheGeometry(
+    points.map(([x, y]) => new THREE.Vector2(Math.max(0, x), y)),
+    segments,
+    start,
+    length,
+  )
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const arc = (cx: number, cy: number, radius: number, from: number, to: number, steps: number): [number, number][] => {
+  const points: [number, number][] = []
+  for (let n = 0; n <= steps; ++n) {
+    const angle = from + ((to - from) * n) / steps
+    points.push([cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius])
+  }
+  return points
+}
+
+export const cylinderProfile = (radius: number, height: number, bevel: number, steps = 3): [number, number][] => {
+  const b = Math.min(bevel, radius * 0.5, height * 0.5)
+  return [[0, 0], ...arc(radius - b, b, b, -Math.PI / 2, 0, steps), ...arc(radius - b, height - b, b, 0, Math.PI / 2, steps), [0, height]]
+}
+
+export const cylinder = (radius: number, height: number, bevel = radius * 0.06, segments = 40): THREE.BufferGeometry => lathe(cylinderProfile(radius, height, bevel), segments)
+
+export const tube = (outer: number, inner: number, height: number, bevel = (outer - inner) * 0.2, segments = 40): THREE.BufferGeometry => {
+  const b = Math.min(bevel, (outer - inner) * 0.45, height * 0.45)
+  return lathe([[inner + b, 0], ...arc(outer - b, b, b, -Math.PI / 2, 0, 3), ...arc(outer - b, height - b, b, 0, Math.PI / 2, 3), ...arc(inner + b, height - b, b, Math.PI / 2, Math.PI, 3), ...arc(inner + b, b, b, Math.PI, Math.PI * 1.5, 3)], segments)
+}
+
+export const cone = (bottom: number, top: number, height: number, bevel = 0.01, segments = 40): THREE.BufferGeometry => {
+  const b = Math.min(bevel, height * 0.3)
+  return lathe(
+    [
+      [0, 0],
+      [bottom - b, 0],
+      [bottom, b],
+      [top, height - b],
+      [top - b, height],
+      [0, height],
+    ],
+    segments,
+  )
+}
+
+export const roundedRect = (width: number, height: number, radius: number, cx = 0, cy = 0): THREE.Shape => {
+  const r = Math.min(radius, width / 2, height / 2)
+  const x = cx - width / 2
+  const y = cy - height / 2
+  const shape = new THREE.Shape()
+  shape.moveTo(x + r, y)
+  shape.lineTo(x + width - r, y)
+  shape.quadraticCurveTo(x + width, y, x + width, y + r)
+  shape.lineTo(x + width, y + height - r)
+  shape.quadraticCurveTo(x + width, y + height, x + width - r, y + height)
+  shape.lineTo(x + r, y + height)
+  shape.quadraticCurveTo(x, y + height, x, y + height - r)
+  shape.lineTo(x, y + r)
+  shape.quadraticCurveTo(x, y, x + r, y)
+  return shape
+}
+
+export const polygon = (points: readonly (readonly [number, number])[]): THREE.Shape => new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)))
+
+export const extrude = (shape: THREE.Shape | THREE.Shape[], depth: number, bevel = 0, curveSegments = 24): THREE.BufferGeometry => {
+  const b = Math.min(bevel, depth * 0.45)
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(1e-4, depth - b * 2),
+    bevelEnabled: b > 0,
+    bevelThickness: b,
+    bevelSize: b,
+    bevelOffset: -b,
+    bevelSegments: 3,
+    curveSegments,
+  })
+  geometry.translate(0, 0, b)
+  return geometry
+}
+
+export const sweep = (points: readonly THREE.Vector3[], radius: number, segments = 64, radial = 16, closed = false): THREE.BufferGeometry => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([...points], closed, 'catmullrom', 0.5), segments, radius, radial, closed)
+
+export const sphere = (radius: number, widthSegments = 32, heightSegments = 16): THREE.BufferGeometry => new THREE.SphereGeometry(radius, widthSegments, heightSegments)
+
+export const plane = (width: number, height: number): THREE.BufferGeometry => new THREE.PlaneGeometry(width, height)
+
+export const ring = (outer: number, inner: number, height: number, start = 0, length = Math.PI * 2, segments = 64): THREE.BufferGeometry => {
+  const shape = new THREE.Shape()
+  shape.absarc(0, 0, outer, start, start + length, false)
+  shape.absarc(0, 0, inner, start + length, start, true)
+  const geometry = extrude(shape, height, Math.min(height, outer - inner) * 0.15, segments)
+  geometry.rotateX(-Math.PI / 2)
+  return geometry
+}
+
+export const planarUv = (geometry: THREE.BufferGeometry, axisU: 'x' | 'y' | 'z', axisV: 'x' | 'y' | 'z', scaleU = 1, scaleV = 1, offsetU = 0, offsetV = 0): THREE.BufferGeometry => {
+  const positions = geometry.getAttribute('position')
+  const uv = new Float32Array(positions.count * 2)
+  const value = (n: number, axis: 'x' | 'y' | 'z'): number => (axis === 'x' ? positions.getX(n) : axis === 'y' ? positions.getY(n) : positions.getZ(n))
+  for (let n = 0; n < positions.count; ++n) {
+    uv[n * 2] = value(n, axisU) * scaleU + offsetU
+    uv[n * 2 + 1] = value(n, axisV) * scaleV + offsetV
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+  return geometry
+}

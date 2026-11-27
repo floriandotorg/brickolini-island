@@ -9,7 +9,7 @@ import { calculateTransformationMatrix, forgetModelLods, getGlobalPart, Roi3D, R
 import type { SpawnLocation } from '../assets/spawn-location'
 import { WDB } from '../assets/wdb'
 import { type Composer, Render3D } from '../effect/composer'
-import { type AudioType, engine, type NormalizedMouseEvent } from '../engine'
+import { type AudioType, engine, type NormalizedMouseEvent, RESOLUTION_RATIO } from '../engine'
 import { PendingActions } from '../pending-actions'
 import { ReferenceCache } from '../reference-cache'
 import { SceneIndex } from '../scene-index.ts'
@@ -108,9 +108,9 @@ export abstract class World {
   private readonly _roiModels = new SceneIndex(this._render.scene, (object): object is RoiModel => object instanceof RoiModel)
   private _environment: THREE.WebGLRenderTarget | null = null
   private _disposed = false
-  public buildingInteriorPreference: boolean | null = null
   public fixedAspectRatio = false
-  public fovReferenceAspect: number | null = null
+  public interiorPreference: boolean | null = null
+  public cameraOverride: { position: [number, number, number]; target: [number, number, number]; fov: number; shift?: number; roll?: number } | null = null
 
   private readonly _debugGroup: THREE.Group = new THREE.Group()
   private readonly _debugBox: HTMLElement
@@ -248,9 +248,56 @@ export abstract class World {
     return this._render.camera
   }
 
+  private _referenceVerticalFov: number | null = null
+  private _referenceAspect = 0
+  public useReferenceFov = false
+
   protected setVerticalFOV(fov: number): void {
-    this._render.camera.fov = 2 * Math.atan(Math.tan((fov * Math.PI) / 180 / 2) / (this.fovReferenceAspect ?? this._render.camera.aspect)) * (180 / Math.PI)
+    if (this.useReferenceFov) {
+      this.setReferenceFov(2 * Math.atan(Math.tan((fov * Math.PI) / 180 / 2) / RESOLUTION_RATIO) * (180 / Math.PI))
+      return
+    }
+    this._render.camera.fov = 2 * Math.atan(Math.tan((fov * Math.PI) / 180 / 2) / this._render.camera.aspect) * (180 / Math.PI)
     this._render.camera.updateProjectionMatrix()
+  }
+
+  public applyCameraOverride(): boolean {
+    const view = this.cameraOverride
+    if (view == null) {
+      return false
+    }
+    this._render.camera.position.set(...view.position)
+    this._render.camera.up.set(0, 1, 0)
+    this._render.camera.lookAt(...view.target)
+    this._render.camera.rotateZ(view.roll ?? 0)
+    this.setReferenceFov(view.fov)
+    return true
+  }
+
+  public setReferenceFov(verticalFovAt4by3: number): void {
+    this._referenceVerticalFov = verticalFovAt4by3
+    this._referenceAspect = this._render.camera.aspect
+    const aspect = this._render.camera.aspect
+    const tangent = Math.tan((verticalFovAt4by3 * Math.PI) / 360)
+    this._render.camera.fov = aspect >= RESOLUTION_RATIO ? verticalFovAt4by3 : 2 * Math.atan((tangent * RESOLUTION_RATIO) / aspect) * (180 / Math.PI)
+    const shift = this.cameraOverride?.shift ?? 0
+    if (shift !== 0) {
+      const scale = tangent / Math.tan((this._render.camera.fov * Math.PI) / 360)
+      this._render.camera.setViewOffset(1000 * aspect, 1000, 0, shift * scale * 500, 1000 * aspect, 1000)
+    } else if (this._render.camera.view != null) {
+      this._render.camera.clearViewOffset()
+    }
+    this._render.camera.updateProjectionMatrix()
+  }
+
+  public get referenceFov(): number | null {
+    return this._referenceVerticalFov
+  }
+
+  private refreshReferenceFov(): void {
+    if (this._referenceVerticalFov != null && this._referenceAspect !== this._render.camera.aspect) {
+      this.setReferenceFov(this._referenceVerticalFov)
+    }
   }
 
   public setupCameraForAnimation(animationNode: Animation3DNode): void {
@@ -1211,6 +1258,7 @@ export abstract class World {
   }
 
   public updateWorld(delta: number): void {
+    this.refreshReferenceFov()
     this._render.motionBlur = engine.input.mouseWasd
     this._render.probeDebug = engine.debugMode
     this._render.cinematic = this._runningAnimations.some(animation => animation.metadata?.hasCameraTrack && !animation.metadata.released)

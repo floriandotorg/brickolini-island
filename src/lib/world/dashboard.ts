@@ -131,18 +131,27 @@ const vehicleToDashboard: {
 const DashboardColorNames = ['lego green', 'lego red', 'lego yellow', 'lego black', 'lego blue', 'lego white'] as const
 type DashboardColorName = (typeof DashboardColorNames)[number]
 
+const SLEEVE_COLOR = '#eeeeea'
+
 const interiorPaint: Record<DashboardColorName, string> = {
-  'lego green': '#006c29',
-  'lego red': '#c40000',
-  'lego yellow': '#ffce00',
-  'lego black': '#141414',
-  'lego blue': '#003dd0',
-  'lego white': '#f4f4f4',
+  'lego green': '#16843c',
+  'lego red': '#c4171d',
+  'lego yellow': '#f7c71a',
+  'lego black': '#1c1d20',
+  'lego blue': '#0b4fb5',
+  'lego white': '#f3f2ec',
+}
+
+export const paintInterior = (key: string): string | null => {
+  if (key === 'sleeve') {
+    return SLEEVE_COLOR
+  }
+  return isColorTableName(key) ? getDashboardMap(engine.currentSaveGame.getColor(key), interiorPaint) : null
 }
 
 const getInteriorOptions = (vehicle: Vehicle): InteriorOptions => ({
   variants: vehicle.type === 'helicopter' ? ['act1'] : vehicle.type === 'skate' ? [vehicle.showPizza ? 'pizza' : 'empty'] : [],
-  paint: key => (isColorTableName(key) ? getDashboardMap(engine.currentSaveGame.getColor(key), interiorPaint) : null),
+  paint: paintInterior,
 })
 
 const getDashboardMap = <T>(color: ColorName, record: Record<DashboardColorName, T>): T => {

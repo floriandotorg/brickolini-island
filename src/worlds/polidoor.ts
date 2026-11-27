@@ -40,11 +40,23 @@ export class PoliDoor extends Isle {
 
   public override async activate(composer: Composer, _param?: unknown): Promise<void> {
     await super.activate(composer)
+    this.hideIntrudingRois()
     this._building.activate(composer)
   }
 
+  private hideIntrudingRois(): void {
+    const hide: unknown = this._building.interior.model?.userData.hide
+    const names = Array.isArray(hide) ? hide.filter((name): name is string => typeof name === 'string') : []
+    for (const name of ['policsta', ...names]) {
+      const roi = this.findRoi(name)
+      if (roi != null) {
+        roi.visible = false
+      }
+    }
+  }
+
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._building.pointerDown(event.normalizedX, event.normalizedY)) {
+    if (this._building.pointerDown(event)) {
       return
     }
     await super.pointerDown(event)

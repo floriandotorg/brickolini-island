@@ -50,14 +50,22 @@ export class ElevDown extends Isle {
 
   public override async activate(composer: Composer, _param?: unknown): Promise<void> {
     await super.activate(composer)
+    this.hideInfocenter()
     this._building.activate(composer)
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._building.pointerDown(event.normalizedX, event.normalizedY)) {
+    if (this._building.pointerDown(event)) {
       return
     }
     await super.pointerDown(event)
+  }
+
+  private hideInfocenter(): void {
+    const infocenter = this.scene.getObjectByName('infocen')
+    if (infocenter != null) {
+      infocenter.visible = false
+    }
   }
 
   public override pointerUp(_event: NormalizedMouseEvent): void {

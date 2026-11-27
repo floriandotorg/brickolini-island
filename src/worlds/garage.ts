@@ -95,6 +95,7 @@ export class Garage extends World {
     const player = save.playerUnsafe
     if (player == null) {
       this._phase = 'declined'
+      this.hideIdleMechanic()
       return
     }
     const count = save.getGasStationVisitCount(player)
@@ -127,6 +128,13 @@ export class Garage extends World {
     })()
   }
 
+  private hideIdleMechanic(): void {
+    const mechanic = this.findRoi('nu')
+    if (mechanic != null) {
+      mechanic.visible = false
+    }
+  }
+
   private acceptAction = (): ClickAction | null => (this._queuedAccept || (this._phase !== 'explanation' && this._phase !== 'waiting') ? null : this.accept)
 
   private accept = (): void => {
@@ -151,7 +159,7 @@ export class Garage extends World {
     if (this._phase === 'leaving' || this._phase === 'accepting') {
       return
     }
-    if (!this._building.pointerDown(event.normalizedX, event.normalizedY)) {
+    if (!this._building.pointerDown(event)) {
       await super.pointerDown(event)
     }
   }

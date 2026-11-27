@@ -148,6 +148,14 @@ export const setPreset = (preset: Preset) => {
   setSettings({ graphics: { preset, ...presets[preset] } })
 }
 
+const interiorsOverride = (): boolean | null => {
+  if (!import.meta.env?.DEV || typeof location === 'undefined') {
+    return null
+  }
+  const value = new URLSearchParams(location.search).get('interiors')
+  return value == null ? null : value === '1'
+}
+
 export const getSettings = (): Settings => {
   if (snapshotDepth > 0 && snapshot != null) {
     return snapshot
@@ -193,7 +201,7 @@ export const getSettings = (): Settings => {
     },
     musicVolume: Number.isNaN(musicVolume) ? 1 : musicVolume,
     music: flag('settings.music', true),
-    interiors3d: flag('settings.interiors3d', false),
+    interiors3d: interiorsOverride() ?? flag('settings.interiors3d', false),
     mouseWasd: flag('settings.mouseWasd', false),
     pauseOnBlur: flag('settings.pauseOnBlur', true),
     freeRoam: flag('settings.freeRoam', false),

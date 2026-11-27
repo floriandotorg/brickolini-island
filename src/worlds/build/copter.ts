@@ -93,10 +93,10 @@ export class Copter extends World {
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._building.pointerDown(event.normalizedX, event.normalizedY)) {
+    if (this._building.pointerDown(event)) {
       return
     }
-    this._carbuild?.pointerDown(event.ndcX, event.ndcY)
+    this._carbuild?.pointerDown(event)
     await super.pointerDown(event)
   }
 
@@ -109,7 +109,7 @@ export class Copter extends World {
   }
 
   public override pointerMove(event: NormalizedMouseEvent): void {
-    this._carbuild?.pointerMove(event.ndcX, event.ndcY)
+    this._carbuild?.pointerMove(event)
   }
 
   protected override handleSkipKey(): void {
