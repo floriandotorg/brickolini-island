@@ -72,8 +72,18 @@ export type IsleParam = {
   }
 }
 const SECONDS_PER_DAY = 24 * 60
-const SKY_EXPOSURE = 0.14
+const SKY_EXPOSURE = 0.08
 const ENVIRONMENT_INTENSITY = 0.96
+const SUN_INTENSITY = 4
+const LINEAR_FOG_RANGE = [100, 380]
+const ATMOSPHERIC_FOG_RANGE = [1e9, 2e9]
+const ATMOSPHERIC_FOG_RADIANCE = 0.72
+const WATER_SUN_INTENSITY = 1.6
+const MINIMUM_LIGHT_HEIGHT = Math.sin(THREE.MathUtils.degToRad(18))
+const SUN_PEAK_ELEVATION = THREE.MathUtils.degToRad(62)
+const SUN_NOON_AZIMUTH = THREE.MathUtils.degToRad(135)
+const SUN_NOON = new THREE.Vector3(Math.sin(SUN_NOON_AZIMUTH) * Math.cos(SUN_PEAK_ELEVATION), Math.sin(SUN_PEAK_ELEVATION), Math.cos(SUN_NOON_AZIMUTH) * Math.cos(SUN_PEAK_ELEVATION))
+const SUN_RISE = new THREE.Vector3(Math.cos(SUN_NOON_AZIMUTH), 0, -Math.sin(SUN_NOON_AZIMUTH))
 
 export type CarBuildVehicleType = 'dunecar' | 'helicopter' | 'jetski' | 'racecar'
 export const CAR_BUILD_VEHICLES: { readonly type: CarBuildVehicleType; readonly model: ModelAction; readonly spawn: SpawnLocation; readonly createActor: (model: Roi3D, islebase: IsleBase) => Promise<Actor> }[] = [
@@ -332,7 +342,7 @@ export abstract class IsleBase extends World {
         this._waters.add(object)
       }
     })
-    this._applyFog(settings.graphics.distanceFog)
+    this._applyFog(settings.graphics.distanceFog, settings.graphics.toneMapping === 'filmic' && settings.graphics.sun)
     this._applyContactShadows(settings.graphics.contactShadows, settings.graphics.shadows)
     this._createSun(settings.graphics.sun, settings.graphics.pbrMaterials)
 
@@ -380,7 +390,7 @@ export abstract class IsleBase extends World {
       return
     }
     const graphics = getSettings().graphics
-    this._applyFog(graphics.distanceFog)
+    this._applyFog(graphics.distanceFog, graphics.toneMapping === 'filmic' && graphics.sun)
     this._applyContactShadows(graphics.contactShadows, graphics.shadows)
     this._applyGrass(graphics.grass)
     if (graphics.sun !== (this._sun.type === 'modern')) {
@@ -393,11 +403,19 @@ export abstract class IsleBase extends World {
     }
   }
 
-  private _applyFog(enabled: boolean): void {
-    if (enabled === (this.scene.fog != null)) {
+  private _applyFog(enabled: boolean, atmospheric: boolean): void {
+    this.scene.userData.atmosphericFog = enabled && atmospheric
+    if (!enabled) {
+      this.scene.fog = null
       return
     }
-    this.scene.fog = enabled ? new THREE.Fog(0xa8cddd, 100, 380) : null
+    const [near, far] = atmospheric ? ATMOSPHERIC_FOG_RANGE : LINEAR_FOG_RANGE
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.near = near
+      this.scene.fog.far = far
+      return
+    }
+    this.scene.fog = new THREE.Fog(0xa8cddd, near, far)
   }
 
   private _applyContactShadows(enabled: boolean, shadows: boolean): void {
@@ -637,19 +655,18 @@ export abstract class IsleBase extends World {
       }
       case 'modern': {
         const dayTime = this._modernDayTime
-        const elevationDeg = Math.sin(Math.PI * dayTime) * 90 // 0-90-0°
-        const phi = THREE.MathUtils.degToRad(90 - elevationDeg)
-        const theta = THREE.MathUtils.degToRad(135) // fixed azimuth
-
-        const sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta)
+        const daylight = Math.sin(Math.PI * dayTime)
+        const sunDir = SUN_RISE.clone()
+          .multiplyScalar(Math.cos(Math.PI * dayTime))
+          .addScaledVector(SUN_NOON, daylight)
 
         this._sun.sky.material.uniforms.sunPosition.value.copy(sunDir)
         this._sun.sky.visible = this._temporarySkyColor == null
 
-        const intensity = 0.25 + 0.75 * Math.sin(Math.PI * dayTime) // 0.25-1-0.25
-        const warm = new THREE.Color(0xff9f46) // ≈ 2500 K
-        const cold = new THREE.Color(0xfffefa) // ≈ 6500 K
-        const color = warm.clone().lerp(cold, Math.sin(Math.PI * dayTime)) // warm → cold → warm
+        const intensity = 0.25 + 0.75 * daylight
+        const warm = new THREE.Color(0xff9f46)
+        const cold = new THREE.Color(0xfffefa)
+        const color = warm.clone().lerp(cold, Math.min(1, daylight * 1.6))
 
         this.scene.environmentIntensity = ENVIRONMENT_INTENSITY * intensity
 
@@ -658,23 +675,23 @@ export abstract class IsleBase extends World {
           this._ambientLight.color.copy(color)
         }
 
-        const lightElevationDeg = Math.max(elevationDeg, 20)
-        const lightPhi = THREE.MathUtils.degToRad(90 - lightElevationDeg)
-        const lightDir = new THREE.Vector3().setFromSphericalCoords(1, lightPhi, theta)
+        const lightDir = sunDir.clone()
+        lightDir.y = Math.max(lightDir.y, MINIMUM_LIGHT_HEIGHT)
+        lightDir.normalize()
 
         this._sun.sunLight.target.position.set(0, 0, 0)
         this._sun.sunLight.position.copy(lightDir).multiplyScalar(100)
-        this._sun.sunLight.intensity = intensity * (getSettings().graphics.pbrMaterials ? 2.5 : 1)
+        this._sun.sunLight.intensity = intensity * (getSettings().graphics.pbrMaterials ? SUN_INTENSITY : 1)
         this._sun.sunLight.color.copy(color)
 
         if (this.scene.fog != null && this._temporarySkyColor == null) {
           this.scene.fog.color
             .set(0xa8cddd)
             .lerp(color, 0.12)
-            .multiplyScalar(0.6 + intensity * 0.4)
+            .multiplyScalar((0.6 + intensity * 0.4) * (this.scene.userData.atmosphericFog === true ? ATMOSPHERIC_FOG_RADIANCE : 1))
         }
         for (const water of this._waters) {
-          water.material.uniforms.sunColor.value.copy(color).multiplyScalar(intensity)
+          water.material.uniforms.sunColor.value.copy(color).multiplyScalar(intensity * WATER_SUN_INTENSITY)
           water.material.uniforms.sunDirection.value.copy(sunDir)
           water.material.uniforms.islandSkyColor.value
             .set(0xa8cddd)

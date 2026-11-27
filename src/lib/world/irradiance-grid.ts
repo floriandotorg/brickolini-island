@@ -534,11 +534,19 @@ export class IrradianceGrid {
             probeLight = vec4(mix(gridLight.rgb, probeLight.rgb, probeLight.a), max(gridLight.a, probeLight.a));
           }
           float probeBlend = islandProbeReady * probeLight.a;
-          iblIrradiance = mix(iblIrradiance, probeLight.rgb * PI, probeBlend);
+          vec3 probeIrradiance = probeLight.rgb * PI;
+          float probeOpenness = clamp(dot(probeIrradiance, vec3(0.2126, 0.7152, 0.0722)) / max(dot(iblIrradiance, vec3(0.2126, 0.7152, 0.0722)), 0.0001), 0.0, 1.0);
+          float probeSpecular = mix(1.0, probeOpenness, probeBlend);
+          radiance *= probeSpecular;
+          #ifdef USE_CLEARCOAT
+            clearcoatRadiance *= probeSpecular;
+          #endif
+          irradiance *= 1.0 - probeBlend;
+          iblIrradiance = mix(iblIrradiance, probeIrradiance, probeBlend);
         }`,
       )
     }
-    material.customProgramCacheKey = () => `${key}:island-grid-v6${screen ? '-screen' : ''}`
+    material.customProgramCacheKey = () => `${key}:island-grid-v7${screen ? '-screen' : ''}`
     material.needsUpdate = true
     markSharedShaderHook(material)
   }

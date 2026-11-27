@@ -3,8 +3,12 @@ import { CSM } from 'three/addons/csm/CSM.js'
 import { markSharedShaderHook } from '../effect/render-batches.ts'
 
 const SHADOW_MAP_SIZE = 2048
-const CASCADE_DISTANCES = [16, 72]
+const CASCADE_DISTANCES = [10, 34, 110]
+const SHADOW_DISTANCE = 400
+const LIGHT_RANGE = 600
+const LIGHT_MARGIN = 250
 const NORMAL_BIAS_TEXELS = 1.5
+const DEPTH_BIAS_TEXELS = 1
 
 const splitCascades = (_cascades: number, _near: number, far: number, target: number[]): void => {
   for (const distance of CASCADE_DISTANCES) {
@@ -30,7 +34,19 @@ export class CascadedShadows {
       created = true
       this._sun = sun
       sun.castShadow = false
-      this._csm = new CSM({ camera, parent: scene, cascades: 3, maxFar: 600, mode: 'custom', customSplitsCallback: splitCascades, shadowMapSize: SHADOW_MAP_SIZE, shadowBias: -0.00005, lightDirection: new THREE.Vector3().subVectors(sun.target.position, sun.position).normalize() })
+      this._csm = new CSM({
+        camera,
+        parent: scene,
+        cascades: CASCADE_DISTANCES.length + 1,
+        maxFar: SHADOW_DISTANCE,
+        lightFar: LIGHT_RANGE,
+        lightMargin: LIGHT_MARGIN,
+        mode: 'custom',
+        customSplitsCallback: splitCascades,
+        shadowMapSize: SHADOW_MAP_SIZE,
+        shadowBias: -0.00005,
+        lightDirection: new THREE.Vector3().subVectors(sun.target.position, sun.position).normalize(),
+      })
       this._csm.fade = true
       this._csm.updateFrustums()
     }
@@ -43,7 +59,9 @@ export class CascadedShadows {
     for (const light of csm.lights) {
       light.color.copy(sun.color)
       light.intensity = sun.intensity || this._intensity
-      light.shadow.normalBias = ((light.shadow.camera.right - light.shadow.camera.left) / SHADOW_MAP_SIZE) * NORMAL_BIAS_TEXELS
+      const texel = (light.shadow.camera.right - light.shadow.camera.left) / SHADOW_MAP_SIZE
+      light.shadow.normalBias = texel * NORMAL_BIAS_TEXELS
+      light.shadow.bias = (-texel * DEPTH_BIAS_TEXELS) / LIGHT_RANGE
       light.shadow.radius = 2
     }
     this._intensity = sun.intensity || this._intensity

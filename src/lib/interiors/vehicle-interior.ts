@@ -71,7 +71,7 @@ float worldShadowCascade(sampler2DShadow map, int cascade, float texel, vec3 pos
     return 1.0;
   }
   mat3 projection = mat3(worldShadowMatrices[cascade]);
-  return filterShadowMap(map, coord, projection * positionDx, projection * positionDy, vec2(texel), vec2(texel));
+  return filterShadowMap(map, coord, projection * positionDx, projection * positionDy, vec2(texel), vec2(texel), 0.0005);
 }
 
 float worldShadow(vec3 position, vec3 normal) {

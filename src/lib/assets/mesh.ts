@@ -150,6 +150,7 @@ const createGeometryAndMaterial = (modelMesh: WDB.Mesh, customColor: WDB.Color |
         throw new Error(`Unknown shading: ${modelMesh.shading}`)
     }
   })()
+  material.shadowSide = THREE.DoubleSide
   const geometry = new THREE.BufferGeometry()
   geometry.setIndex(indices)
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vertices), 3))

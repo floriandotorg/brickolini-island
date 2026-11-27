@@ -1,8 +1,7 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 
-const maximumHistory = 16
-const interleave = [0, 3, 1, 2]
+const maximumHistory = 32
 const filterSteps = [1, 2, 4]
 const resolutionScale = 0.25
 const maximumPixels = 160000
@@ -65,7 +64,6 @@ precision highp float;
 ${lightingShader}
 ${surfaceShader}
 uniform float uFrame;
-uniform ivec2 uPhase;
 out vec4 outColor;
 
 float gradientNoise(vec2 pixel) {
@@ -73,11 +71,11 @@ float gradientNoise(vec2 pixel) {
 }
 
 void main() {
-  ivec2 gatherPixel = ivec2(gl_FragCoord.xy) * 2 + uPhase;
+  ivec2 gatherPixel = ivec2(gl_FragCoord.xy);
   vec3 world;
   vec3 normal;
   float viewDepth;
-  if (any(greaterThanEqual(gatherPixel, ivec2(uSize))) || !gatherSurface(gatherPixel, world, normal, viewDepth)) {
+  if (!gatherSurface(gatherPixel, world, normal, viewDepth)) {
     outColor = vec4(0.0);
     return;
   }
@@ -113,7 +111,6 @@ uniform sampler2D tHistoryGuide;
 uniform mat4 uPreviousProjection;
 uniform mat4 uPreviousView;
 uniform float uHistory;
-uniform ivec2 uPhase;
 layout(location = 0) out vec4 outLight;
 layout(location = 1) out vec4 outGuide;
 
@@ -160,7 +157,7 @@ void main() {
     }
   }
   outGuide = vec4(viewDepth, normal);
-  vec4 traced = (gatherPixel & 1) == uPhase ? texelFetch(tTrace, gatherPixel >> 1, 0) : vec4(0.0);
+  vec4 traced = texelFetch(tTrace, gatherPixel, 0);
   if (traced.a > 0.5) {
     samples = min(samples + 1.0, ${maximumHistory}.0);
     history = mix(history, traced.rgb, 1.0 / samples);
@@ -262,7 +259,6 @@ export class ScreenGather {
   private readonly _previousView = new THREE.Matrix4()
   private readonly _quad = new FullScreenQuad()
   private readonly _traced = new THREE.WebGLRenderTarget(1, 1, targetOptions)
-  private readonly _phase = new THREE.Vector2()
   private readonly _trace: THREE.ShaderMaterial
   private readonly _accumulate: THREE.ShaderMaterial
   private readonly _filter: THREE.ShaderMaterial
@@ -282,7 +278,6 @@ export class ScreenGather {
       uProjectionInverse: uniform(new THREE.Matrix4()),
       uCameraWorld: uniform(new THREE.Matrix4()),
       uSize: uniform(this._size),
-      uPhase: uniform(this._phase),
     }
     this._trace = createPass(traceShader(lightingShader), { ...lighting, ...surface, uFrame: uniform(0) })
     this._accumulate = createPass(accumulateShader, {
@@ -306,10 +301,9 @@ export class ScreenGather {
   public resize(width: number, height: number): void {
     const scale = Math.min(resolutionScale, Math.sqrt(maximumPixels / Math.max(1, width * height)))
     this._size.set(Math.max(1, Math.ceil(width * scale)), Math.max(1, Math.ceil(height * scale)))
-    for (const target of [...this._accumulation, ...this._filtered]) {
+    for (const target of [...this._accumulation, ...this._filtered, this._traced]) {
       target.setSize(this._size.x, this._size.y)
     }
-    this._traced.setSize(Math.ceil(this._size.x / 2), Math.ceil(this._size.y / 2))
     this.suspend()
   }
 
@@ -321,8 +315,6 @@ export class ScreenGather {
   public render(renderer: THREE.WebGLRenderer, depth: THREE.DepthTexture, camera: THREE.PerspectiveCamera): void {
     const [previous, current] = this._accumulation
     const target = renderer.getRenderTarget()
-    const phase = interleave[this._frame % interleave.length]
-    this._phase.set(phase & 1, phase >> 1)
     const trace = this._trace.uniforms
     const accumulate = this._accumulate.uniforms
     for (const uniforms of [trace, accumulate]) {
@@ -330,7 +322,7 @@ export class ScreenGather {
       uniforms.uProjectionInverse.value.copy(camera.projectionMatrixInverse)
       uniforms.uCameraWorld.value.copy(camera.matrixWorld)
     }
-    trace.uFrame.value = Math.floor(this._frame++ / interleave.length) % 1024
+    trace.uFrame.value = this._frame++ % 1024
     renderer.setRenderTarget(this._traced)
     this._quad.material = this._trace
     this._quad.render(renderer)

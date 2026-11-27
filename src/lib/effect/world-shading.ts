@@ -16,9 +16,10 @@ const meterColumns = 24
 const meterRows = 14
 const exposureKey = 0.26
 const exposureStrength = 0.65
-const exposureRange = [0.85, 3]
+const exposureRange = [0.4, 3]
 const brighteningRate = 0.06
 const darkeningRate = 0.025
+const sunScatter = 0.07
 
 const meterShader = `
 precision highp float;
@@ -51,6 +52,9 @@ const createMeter = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFl
 export class WorldShadingEffect extends Effect {
   private readonly _sunDirection = new THREE.Vector3(0, 1, 0)
   private readonly _contact = { value: false }
+  private readonly _atmosphere = { value: false }
+  private readonly _fogColor = new THREE.Color()
+  private readonly _fogSun = new THREE.Color()
   private readonly _grading = ['dawn', 'noon', 'dusk'].map(mood => {
     if (mood !== 'dawn' && mood !== 'noon' && mood !== 'dusk') {
       throw new Error('Invalid grading mood')
@@ -180,8 +184,14 @@ export class WorldShadingEffect extends Effect {
     this._dayPhase.value = typeof scene.userData.dayPhase === 'number' ? scene.userData.dayPhase : 0.5
     const sun = scene.children.find(object => object instanceof THREE.DirectionalLight && object.intensity > 0)
     this._contact.value = this._contactShadows && sun instanceof THREE.DirectionalLight
+    this._atmosphere.value = scene.fog != null && scene.userData.atmosphericFog === true
+    if (scene.fog != null) {
+      this._fogColor.copy(scene.fog.color)
+    }
+    this._fogSun.setRGB(0, 0, 0)
     if (sun instanceof THREE.DirectionalLight) {
       this._sunDirection.subVectors(sun.position, sun.target.position).normalize().transformDirection(this._camera.matrixWorldInverse)
+      this._fogSun.copy(sun.color).multiplyScalar(sun.intensity * sunScatter)
     }
   }
 
@@ -209,6 +219,11 @@ export class WorldShadingEffect extends Effect {
       tWorldDepth: { value: this._depth },
       uProjectionInverse: { value: this._camera.projectionMatrixInverse },
       uProjection: { value: this._camera.projectionMatrix },
+      uCameraWorld: { value: this._camera.matrixWorld },
+      uAtmosphere: this._atmosphere,
+      uFogColor: { value: this._fogColor },
+      uFogSun: { value: this._fogSun },
+      uSunView: { value: this._sunDirection },
       tDawnLut: { value: this._grading[0] },
       tNoonLut: { value: this._grading[1] },
       tDuskLut: { value: this._grading[2] },

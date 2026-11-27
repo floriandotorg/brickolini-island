@@ -1,7 +1,7 @@
-import type * as THREE from 'three'
+import * as THREE from 'three'
 import { markSharedShaderHook } from './render-batches.ts'
 
-export type SurfaceKind = 'grass' | 'ground' | 'rock' | 'road'
+export type SurfaceKind = 'grass' | 'ground' | 'rock'
 
 export const surfaceKind = (name: string): SurfaceKind | null => {
   const surface = name.toLowerCase()
@@ -13,9 +13,6 @@ export const surfaceKind = (name: string): SurfaceKind | null => {
   }
   if (['rock', 'cave'].some(value => surface.includes(value))) {
     return 'rock'
-  }
-  if (['road', 'curve', 'track', 'path'].some(value => surface.includes(value))) {
-    return 'road'
   }
   return null
 }
@@ -50,11 +47,22 @@ const variation: Record<SurfaceKind, string> = {
     vec2 detailFace = vec2(detailWorld.x + detailWorld.z, detailWorld.y * 1.6);
     float detailMacro = islandDetailNoise(detailFace * 0.11) * 0.6 + islandDetailNoise(detailFace * 0.37 + 31.7) * 0.4;
     diffuseColor.rgb *= mix(0.82, 1.16, detailMacro);`,
-  road: `${world}
-    vec2 detailGrain = detailWorld.xz * 9.0;
-    float detailFine = (islandDetailNoise(detailGrain) * 0.6 + islandDetailNoise(detailGrain * 3.1 + 17.0) * 0.4 - 0.5) * islandDetailFade(detailGrain * 3.1);
-    float detailWear = islandDetailNoise(detailWorld.xz * 0.31) * 0.65 + islandDetailNoise(detailWorld.xz * 1.3 + 9.0) * 0.35;
-    diffuseColor.rgb *= (1.0 + detailFine * 0.14) * mix(0.93, 1.06, detailWear);`,
+}
+
+const reliefNoise = `
+vec2 islandReliefSlope(vec2 point) {
+  float fade = islandDetailFade(point);
+  if (fade <= 0.0) {
+    return vec2(0.0);
+  }
+  float height = islandDetailNoise(point);
+  return vec2(islandDetailNoise(point + vec2(0.35, 0.0)) - height, islandDetailNoise(point + vec2(0.0, 0.35)) - height) * fade;
+}`
+
+const relief: Partial<Record<SurfaceKind, string>> = {
+  ground: `${world}
+    vec2 reliefSlope = islandReliefSlope(detailWorld.xz * vec2(1.1, 3.2)) * 0.55 + islandReliefSlope(detailWorld.xz * 16.0 + 5.0) * 0.4;
+    normal = normalize(normal - mat3(viewMatrix) * vec3(reliefSlope.x, 0.0, reliefSlope.y));`,
 }
 
 export const applySurfaceDetail = (material: THREE.MeshStandardMaterial, kind: SurfaceKind): void => {
@@ -62,8 +70,15 @@ export const applySurfaceDetail = (material: THREE.MeshStandardMaterial, kind: S
   const key = material.customProgramCacheKey()
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer)
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${noise}`).replace('#include <map_fragment>', `#include <map_fragment>\n{\n${variation[kind]}\n}`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${noise}\n${reliefNoise}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\n{\n${variation[kind]}\n}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n{\n${relief[kind] ?? ''}\n}`)
   }
-  material.customProgramCacheKey = () => `${key}:surface-detail-${kind}`
-  markSharedShaderHook(material)
+  material.customProgramCacheKey = () => `${key}:surface-detail-v4-${kind}`
+  markSharedShaderHook(material, batched => {
+    if (batched instanceof THREE.MeshStandardMaterial) {
+      applySurfaceDetail(batched, kind)
+    }
+  })
 }

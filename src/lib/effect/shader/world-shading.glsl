@@ -13,6 +13,14 @@ uniform sampler2D tScreenShading;
 uniform bool uScreenShading;
 uniform sampler2D tExposure;
 uniform bool uExposed;
+uniform mat4 uCameraWorld;
+uniform bool uAtmosphere;
+uniform vec3 uFogColor;
+uniform vec3 uFogSun;
+uniform vec3 uSunView;
+
+const float fogDensity = 0.0026;
+const float fogFalloff = 0.04;
 
 vec3 viewPosition(vec2 sampleUv, float depth) {
   float reciprocalW = 1.0 / (uProjectionInverse[2][3] * (depth * 2.0 - 1.0) + uProjectionInverse[3][3]);
@@ -74,6 +82,23 @@ float plasticBevel(vec3 position, vec3 normal) {
   return edge * 0.16;
 }
 
+vec3 atmosphere(vec3 color, vec3 viewPoint, bool sky) {
+  float span = length(viewPoint);
+  vec3 viewDirection = viewPoint / span;
+  float climb = dot(vec3(uCameraWorld[0].y, uCameraWorld[1].y, uCameraWorld[2].y), viewDirection);
+  float density = fogDensity * exp(-fogFalloff * max(uCameraWorld[3].y, 0.0));
+  float slope = fogFalloff * climb;
+  float thickness;
+  if (sky) {
+    thickness = climb > 0.0 ? density / max(slope, 0.00001) : 1000.0;
+  } else {
+    float rise = max(slope * span, -40.0);
+    thickness = density * span * (abs(rise) > 0.0001 ? (1.0 - exp(-rise)) / rise : 1.0);
+  }
+  float glow = pow(max(dot(viewDirection, uSunView), 0.0), 6.0);
+  return mix(uFogColor + uFogSun * glow, color, exp(-thickness));
+}
+
 void mainImage(const in vec4 inputColor, out vec4 outputColor) {
   outputColor = inputColor;
   float depth = texture(tWorldDepth, uv).r;
@@ -89,6 +114,11 @@ void mainImage(const in vec4 inputColor, out vec4 outputColor) {
     if (uPlasticEdges) {
       outputColor.rgb += plasticBevel(position, surfaceNormal(uv)) * sqrt(max(inputColor.rgb, vec3(0.0)));
     }
+    if (uAtmosphere) {
+      outputColor.rgb = atmosphere(outputColor.rgb, position, false);
+    }
+  } else if (uAtmosphere) {
+    outputColor.rgb = atmosphere(outputColor.rgb, viewPosition(uv, 0.5), true);
   }
   if (uFilmic) {
     if (uExposed) {

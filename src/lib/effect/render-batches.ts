@@ -17,10 +17,16 @@ type Source = {
 
 type Batch = { mesh: THREE.BatchedMesh; material: BatchMaterial; sources: Source[] }
 
-const sharedShaderHooks = new WeakSet<THREE.Material>()
+type ShaderHookTransfer = (material: THREE.Material) => void
 
-export const markSharedShaderHook = (material: THREE.Material): void => {
-  sharedShaderHooks.add(material)
+const sharedShaderHooks = new WeakMap<THREE.Material, ShaderHookTransfer[]>()
+
+export const markSharedShaderHook = (material: THREE.Material, transfer?: ShaderHookTransfer): void => {
+  const transfers = sharedShaderHooks.get(material) ?? []
+  if (transfer != null) {
+    transfers.push(transfer)
+  }
+  sharedShaderHooks.set(material, transfers)
 }
 
 const eligible = (object: THREE.Object3D): object is THREE.Mesh<THREE.BufferGeometry, BatchMaterial> =>
@@ -201,6 +207,9 @@ export class RenderBatches {
     }
     const material = meshes[0].material.clone()
     material.color.set(0xffffff)
+    for (const transfer of sharedShaderHooks.get(meshes[0].material) ?? []) {
+      transfer(material)
+    }
     const mesh = new THREE.BatchedMesh(meshes.length, vertices, indices, material)
     mesh.name = 'opaque-batch'
     mesh.raycast = () => {}
