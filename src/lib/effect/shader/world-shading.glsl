@@ -11,6 +11,8 @@ uniform float uDayPhase;
 uniform bool uPlasticEdges;
 uniform sampler2D tScreenShading;
 uniform bool uScreenShading;
+uniform sampler2D tExposure;
+uniform bool uExposed;
 
 vec3 viewPosition(vec2 sampleUv, float depth) {
   float reciprocalW = 1.0 / (uProjectionInverse[2][3] * (depth * 2.0 - 1.0) + uProjectionInverse[3][3]);
@@ -89,6 +91,9 @@ void mainImage(const in vec4 inputColor, out vec4 outputColor) {
     }
   }
   if (uFilmic) {
+    if (uExposed) {
+      outputColor.rgb *= texelFetch(tExposure, ivec2(0), 0).g;
+    }
     outputColor.rgb = ACESFilmicToneMapping(outputColor.rgb);
     vec3 coordinate = sRGBTransferOETF(vec4(clamp(outputColor.rgb, 0.0, 1.0), 1.0)).rgb * (16.0 / 17.0) + 0.5 / 17.0;
     vec3 dawn = texture(tDawnLut, coordinate).rgb;

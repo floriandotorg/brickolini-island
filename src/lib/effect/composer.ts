@@ -138,7 +138,7 @@ export class Render3D extends Render {
     this._applyGlobalIllumination(graphics.globalIllumination)
     this._applyDepthOfField(graphics.depthOfField)
     const bloomChanged = this._applyBloom(graphics.bloom)
-    const shadingChanged = this._applyWorldShading({ ambientOcclusion: graphics.ambientOcclusion, toneMapping: graphics.toneMapping === 'filmic', plasticEdges: graphics.plasticEdges, contactShadows: graphics.shadows && graphics.screenSpaceShadows })
+    const shadingChanged = this._applyWorldShading({ ambientOcclusion: graphics.ambientOcclusion, toneMapping: graphics.toneMapping === 'filmic', plasticEdges: graphics.plasticEdges, contactShadows: graphics.shadows && graphics.screenSpaceShadows, autoExposure: graphics.toneMapping === 'filmic' && graphics.sun })
     if (bloomChanged || shadingChanged) {
       this.setEffects([this._bloom?.effect, this._worldShading].filter(effect => effect != null))
     }
@@ -148,6 +148,7 @@ export class Render3D extends Render {
     this._globalIllumination = enabled && this._probesAvailable
     if (this._globalIllumination && this._probes == null) {
       this._probes = { irradiance: new IrradianceGrid(), reflections: new ReflectionProbes() }
+      this._probes.irradiance.resize(this._width, this._height)
       this._preparedMaterials = new WeakSet()
     }
     if (!this._globalIllumination) {
@@ -237,6 +238,10 @@ export class Render3D extends Render {
     return this._probes?.irradiance ?? null
   }
 
+  public get exposureTexture(): THREE.Texture | null {
+    return this._worldShading?.exposureTexture ?? null
+  }
+
   public get shadowLights(): readonly THREE.DirectionalLight[] {
     if (this._cascades != null) {
       return this._cascades.lights
@@ -262,6 +267,7 @@ export class Render3D extends Render {
     this._motionBlur.resize(width, height)
     this._bloom?.bloom.setSize(width, height)
     this._worldShading?.resize(width, height)
+    this._probes?.irradiance.resize(width, height)
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
   }
@@ -331,16 +337,14 @@ export class Render3D extends Render {
   public render(renderer: THREE.WebGLRenderer): void {
     this._prepareMaterials()
     const probes = this._globalIllumination ? this._probes : null
-    const sun = probes == null ? null : this.scene.children.find(object => object instanceof THREE.DirectionalLight)
     const batching = renderer.extensions.has('WEBGL_multi_draw')
     try {
       if (batching && this._batches.prepare(this.scene)) {
         this._hookMaterials()
       }
       if (probes != null) {
-        const phase = sun instanceof THREE.DirectionalLight ? Math.round(Math.atan2(sun.position.y - sun.target.position.y, sun.position.x - sun.target.position.x) * 8) : 0
         probes.reflections.capture(renderer, this.scene)
-        probes.irradiance.update(renderer, this.scene, phase)
+        probes.irradiance.update(renderer, this.scene)
       }
       this._waterDepth.render(renderer, this.scene, this.camera, this._renderTarget.texture, this._depth)
       renderer.setRenderTarget(this._renderTarget)
@@ -360,6 +364,8 @@ export class Render3D extends Render {
         }
       }
       renderer.render(this.scene, this.camera)
+      probes?.irradiance.gather(renderer, this._depth, this.camera)
+      this._worldShading?.measureExposure(renderer, this._renderTarget.texture)
       this._worldShading?.updateSun(this.scene)
       this._worldShading?.renderScreenSpace(renderer)
       this._bloom?.bloom.render(renderer, this._renderTarget.texture)

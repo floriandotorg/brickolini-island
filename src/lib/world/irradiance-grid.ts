@@ -1,224 +1,302 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { markSharedShaderHook } from '../effect/render-batches.ts'
-import { captureProbe } from './probe-capture.ts'
+import { octahedralShader, sphericalFibonacciShader, texelDirectionShader } from './gi/probe-math.ts'
+import { placeProbe } from './gi/probe-placement.ts'
+import { ScreenGather, screenSamplingShader } from './gi/screen-gather.ts'
+import { collectStaticSurfaces, surfaceSignature, TracedScene, traceShader } from './gi/traced-scene.ts'
 
-const columns = new THREE.Vector2(18, 14)
-const layerHeights = [1.2, 4, 8]
-const columnCount = columns.x * columns.y
-const count = columnCount * layerHeights.length
-const coefficients = 9
-const bounces = 2
-const maximumCachedPhases = 48
-const groundSamples = 3
-const maximumPush = 6
-const pushMargin = 1
-const clearance = 1
-const readyFadeStep = 0.02
-const missDistance = 600
-const positionRow = 2
-const groundRow = 3
-const directions = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1)]
-const downward = 4
-const facesPerFrame = [
-  [0, 1],
-  [2, 3],
-  [4, 5],
-]
-type ProbeHit = { distance: number; backface: boolean }
+const spacing = new THREE.Vector3(6, 4, 6)
+const raysPerProbe = 48
+const irradianceTexels = 8
+const visibilityTexels = 16
+const atlasColumns = 128
+const batchRows = 2
+const batchProbes = atlasColumns * batchRows
+const dataWidth = 256
+const hysteresis = 0.9
+const rayReach = 400
+const visibilityReach = spacing.length() * 1.5
+const normalBias = 0.25
+const viewBias = 0.15
+const readyFadeStep = 0.04
+const skyInterval = 20
+const sceneCheckInterval = 180
+const albedoRefreshInterval = 60
+const skySize = 32
+const skyLimit = 3
+const DEBUG_LAYER = 7
 
+const float = (value: number): string => (Number.isInteger(value) ? `${value}.0` : `${value}`)
+const uniform = <T>(value: T): { value: T } => ({ value })
 const fullScreenVertex = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }'
-const float = (value: number) => value.toFixed(4)
 
-const layerFunction = `float islandProbeLayer(float height) {
-${layerHeights
-  .slice(1)
-  .map((upper, n) => `  if (height < ${float(upper)}) {\n    return ${float(n)} + max(height - ${float(layerHeights[n])}, 0.0) / ${float(upper - layerHeights[n])};\n  }`)
-  .join('\n')}
-  return ${float(layerHeights.length - 1)};
-}`
-
-const sphericalHarmonics = `vec3 islandProbeIrradiance(int index, vec3 normal) {
-  vec3 light = texelFetch(islandIrradiance, ivec2(index, 0), 0).rgb * 0.886227;
-  light += texelFetch(islandIrradiance, ivec2(index, 1), 0).rgb * (1.023328 * normal.y);
-  light += texelFetch(islandIrradiance, ivec2(index, 2), 0).rgb * (1.023328 * normal.z);
-  light += texelFetch(islandIrradiance, ivec2(index, 3), 0).rgb * (1.023328 * normal.x);
-  light += texelFetch(islandIrradiance, ivec2(index, 4), 0).rgb * (0.858086 * normal.x * normal.y);
-  light += texelFetch(islandIrradiance, ivec2(index, 5), 0).rgb * (0.858086 * normal.y * normal.z);
-  light += texelFetch(islandIrradiance, ivec2(index, 6), 0).rgb * (0.743125 * normal.z * normal.z - 0.247708);
-  light += texelFetch(islandIrradiance, ivec2(index, 7), 0).rgb * (0.858086 * normal.x * normal.z);
-  light += texelFetch(islandIrradiance, ivec2(index, 8), 0).rgb * (0.429043 * (normal.x * normal.x - normal.y * normal.y));
-  return max(light, vec3(0.0));
-}`
-
-const declarations = `
+export const samplingShader = `
+uniform sampler2D islandProbeData;
 uniform sampler2D islandIrradiance;
 uniform sampler2D islandVisibility;
-uniform vec2 islandProbeOrigin;
-uniform vec2 islandProbeSpacing;
+uniform vec3 islandGridOrigin;
+uniform vec3 islandGridSize;
 uniform float islandProbeReady;
-${layerFunction}
-${sphericalHarmonics}
-vec3 islandGI(vec3 worldPosition, vec3 normal, vec3 fallback) {
-  vec2 grid = clamp((worldPosition.xz - islandProbeOrigin) / islandProbeSpacing, vec2(0.0), vec2(${float(columns.x - 1.001)}, ${float(columns.y - 1.001)}));
-  vec2 base = floor(grid);
-  vec2 fraction = grid - base;
-  vec3 result = vec3(0.0);
-  float total = 0.0;
-  for (int n = 0; n < 4; ++n) {
-    vec2 corner = vec2(n & 1, n >> 1);
-    ivec2 cell = ivec2(base + corner);
-    int column = cell.x + cell.y * ${columns.x};
-    float ground = texelFetch(islandVisibility, ivec2(column, ${groundRow}), 0).r;
-    float layer = min(islandProbeLayer(worldPosition.y - ground), ${float(layerHeights.length - 1.001)});
-    float layerBase = floor(layer);
-    vec2 horizontal = mix(1.0 - fraction, fraction, corner);
-    for (int level = 0; level < 2; ++level) {
-      int index = column + (int(layerBase) + level) * ${columnCount};
-      vec3 probe = texelFetch(islandVisibility, ivec2(index, ${positionRow}), 0).xyz;
-      vec3 delta = worldPosition - probe;
-      vec4 positiveDepth = texelFetch(islandVisibility, ivec2(index, 0), 0);
-      vec3 negativeDepth = texelFetch(islandVisibility, ivec2(index, 1), 0).rgb;
-      vec3 limit = mix(negativeDepth, positiveDepth.rgb, step(vec3(0.0), delta));
-      float visibility = exp(-4.0 * max(max(abs(delta.x) - limit.x, abs(delta.y) - limit.y), max(abs(delta.z) - limit.z, 0.0)));
-      float vertical = level == 0 ? 1.0 - (layer - layerBase) : layer - layerBase;
-      float weight = horizontal.x * horizontal.y * vertical * max(visibility, 0.0001) * positiveDepth.a;
-      result += islandProbeIrradiance(index, normal) * weight;
-      total += weight;
-    }
-  }
-  return total > 0.00001 ? result / total : fallback;
-}`
-
-const projectionShader = `
-uniform samplerCube cube;
-uniform float column;
-out vec4 outColor;
-float basis(int coefficient, vec3 direction) {
-  if (coefficient == 0) return 0.282095;
-  if (coefficient == 1) return 0.488603 * direction.y;
-  if (coefficient == 2) return 0.488603 * direction.z;
-  if (coefficient == 3) return 0.488603 * direction.x;
-  if (coefficient == 4) return 1.092548 * direction.x * direction.y;
-  if (coefficient == 5) return 1.092548 * direction.y * direction.z;
-  if (coefficient == 6) return 0.315392 * (3.0 * direction.z * direction.z - 1.0);
-  if (coefficient == 7) return 1.092548 * direction.x * direction.z;
-  return 0.546274 * (direction.x * direction.x - direction.y * direction.y);
+${octahedralShader}
+vec2 islandAtlasUv(float slot, vec2 octahedral, float texels, vec2 atlasSize) {
+  vec2 cell = vec2(mod(slot, ${float(atlasColumns)}), floor(slot / ${float(atlasColumns)}));
+  return (cell * texels + 1.0 + (octahedral * 0.5 + 0.5) * (texels - 2.0)) / atlasSize;
 }
-void main() {
-  if (abs(gl_FragCoord.x - 0.5 - column) > 0.25) {
-    discard;
-  }
-  int coefficient = int(gl_FragCoord.y);
+vec4 islandGI(vec3 position, vec3 normal, vec3 toViewer) {
+  vec3 grid = clamp((position - islandGridOrigin) / vec3(${float(spacing.x)}, ${float(spacing.y)}, ${float(spacing.z)}), vec3(0.0), islandGridSize - 1.0);
+  vec3 base = min(floor(grid), islandGridSize - 2.0);
+  vec3 fraction = clamp(grid - base, 0.0, 1.0);
+  vec3 biased = position + normal * ${float(normalBias)} + toViewer * ${float(viewBias)};
+  vec2 irradianceSize = vec2(textureSize(islandIrradiance, 0));
+  vec2 visibilitySize = vec2(textureSize(islandVisibility, 0));
+  vec2 irradianceDirection = islandOctahedralEncode(normal);
   vec3 sum = vec3(0.0);
   float total = 0.0;
-  for (int face = 0; face < 6; ++face) {
-    for (int y = 0; y < 16; ++y) {
-      for (int x = 0; x < 16; ++x) {
-        vec2 plane = (vec2(x, y) + 0.5) / 8.0 - 1.0;
-        vec3 direction = face == 0 ? vec3(1.0, plane.y, -plane.x) : face == 1 ? vec3(-1.0, plane.y, plane.x) : face == 2 ? vec3(plane.x, 1.0, -plane.y) : face == 3 ? vec3(plane.x, -1.0, plane.y) : face == 4 ? vec3(plane.x, plane.y, 1.0) : vec3(-plane.x, plane.y, -1.0);
-        float weight = 1.0 / pow(dot(direction, direction), 1.5);
-        direction = normalize(direction);
-        sum += texture(cube, direction).rgb * basis(coefficient, direction) * weight;
-        total += weight;
-      }
+  for (int n = 0; n < 8; ++n) {
+    vec3 corner = vec3(n & 1, (n >> 1) & 1, (n >> 2) & 1);
+    vec3 cell = base + corner;
+    int index = int(cell.x + islandGridSize.x * (cell.z + islandGridSize.z * cell.y));
+    vec4 probe = texelFetch(islandProbeData, ivec2(index % ${dataWidth}, index / ${dataWidth}), 0);
+    if (probe.w < 0.0) {
+      continue;
     }
+    vec3 trilinear = mix(1.0 - fraction, fraction, corner);
+    float weight = trilinear.x * trilinear.y * trilinear.z;
+    float facing = (dot(normalize(probe.xyz - position), normal) + 1.0) * 0.5;
+    weight *= facing * facing + 0.2;
+    vec3 fromProbe = biased - probe.xyz;
+    float separation = length(fromProbe);
+    vec2 moments = texture(islandVisibility, islandAtlasUv(probe.w, islandOctahedralEncode(fromProbe / max(separation, 0.0001)), ${float(visibilityTexels)}, visibilitySize)).rg;
+    if (separation > moments.x) {
+      float variance = abs(moments.x * moments.x - moments.y);
+      float excess = separation - moments.x;
+      float chebyshev = variance / (variance + excess * excess);
+      weight *= max(chebyshev * chebyshev * chebyshev, 0.05);
+    }
+    weight = max(weight, 0.000001);
+    if (weight < 0.2) {
+      weight *= weight * weight / 0.04;
+    }
+    sum += texture(islandIrradiance, islandAtlasUv(probe.w, irradianceDirection, ${float(irradianceTexels)}, irradianceSize)).rgb * weight;
+    total += weight;
   }
-  outColor = vec4(sum * (4.0 * 3.14159265 / total), 1.0);
+  return total > 0.0 ? vec4(sum / total, 1.0) : vec4(0.0);
 }`
 
-const blendShader = `
-uniform sampler2D current;
-uniform sampler2D target;
-uniform float amount;
+export const lightingShader = `
+${traceShader}
+${samplingShader}
+uniform samplerCube islandSky;
+uniform vec3 islandSkyColor;
+uniform float islandSkyTextured;
+uniform vec3 islandSunDirection;
+uniform vec3 islandSunColor;
+vec3 islandSkyRadiance(vec3 direction) {
+  vec3 sky = islandSkyTextured > 0.5 ? textureLod(islandSky, vec3(-direction.x, abs(direction.y), direction.z), 2.0).rgb : islandSkyColor;
+  return direction.y < 0.0 ? sky * mix(vec3(0.3, 0.45, 0.5), vec3(0.08, 0.2, 0.26), -direction.y) : sky;
+}
+vec3 islandSurfaceRadiance(vec3 position, vec3 normal, vec3 albedo, vec3 toViewer) {
+  vec3 light = islandGI(position, normal, toViewer).rgb;
+  float facing = dot(normal, islandSunDirection);
+  if (facing > 0.0 && islandSunColor != vec3(0.0) && !islandOccluded(position + normal * 0.03, islandSunDirection, ${float(rayReach)})) {
+    light += islandSunColor * facing * 0.31830988618;
+  }
+  return albedo * light;
+}`
+
+const rayShader = `
+${lightingShader}
+${sphericalFibonacciShader}
+uniform sampler2D islandSlots;
+uniform mat3 rayRotation;
+uniform float slotOffset;
+uniform float slotCount;
+out vec4 outColor;
+void main() {
+  float slot = slotOffset + floor(gl_FragCoord.y);
+  if (slot >= slotCount) {
+    outColor = vec4(0.0);
+    return;
+  }
+  vec3 origin = texelFetch(islandSlots, ivec2(int(slot) % ${atlasColumns}, int(slot) / ${atlasColumns}), 0).xyz;
+  vec3 direction = rayRotation * islandSphericalFibonacci(floor(gl_FragCoord.x), ${float(raysPerProbe)});
+  float hitDistance;
+  vec3 hitNormal;
+  vec3 hitAlbedo;
+  bool hitBackface;
+  if (!islandTrace(origin, direction, ${float(rayReach)}, hitDistance, hitNormal, hitAlbedo, hitBackface)) {
+    outColor = vec4(islandSkyRadiance(direction), ${float(rayReach)});
+    return;
+  }
+  if (hitBackface) {
+    outColor = vec4(0.0, 0.0, 0.0, -hitDistance);
+    return;
+  }
+  vec3 radiance = islandSurfaceRadiance(origin + direction * hitDistance, hitNormal, hitAlbedo, -direction);
+  outColor = dot(radiance, vec3(1.0)) >= 0.0 ? vec4(radiance, hitDistance) : vec4(0.0, 0.0, 0.0, -hitDistance);
+}`
+
+const blendShader = (texels: number, visibility: boolean): string => `
+${octahedralShader}
+${texelDirectionShader}
+${sphericalFibonacciShader}
+uniform sampler2D rays;
+uniform mat3 rayRotation;
+uniform float slotOffset;
+uniform float slotCount;
+uniform float blend;
 out vec4 outColor;
 void main() {
   ivec2 pixel = ivec2(gl_FragCoord.xy);
-  outColor = mix(texelFetch(current, pixel, 0), texelFetch(target, pixel, 0), amount);
+  ivec2 cell = pixel / ${texels};
+  float slot = float(cell.x + cell.y * ${atlasColumns});
+  if (slot >= slotCount) {
+    discard;
+  }
+  int row = int(slot - slotOffset);
+  vec3 direction = islandTexelDirection(pixel - cell * ${texels}, ${texels});
+  vec3 sum = vec3(0.0);
+  float total = 0.0;
+  for (int n = 0; n < ${raysPerProbe}; ++n) {
+    vec4 ray = texelFetch(rays, ivec2(n, row), 0);
+    float alignment = max(0.0, dot(direction, rayRotation * islandSphericalFibonacci(float(n), ${float(raysPerProbe)})));
+    ${
+      visibility
+        ? `float weight = pow(alignment, 50.0);
+    float reach = min(abs(ray.a), ${float(visibilityReach)});
+    sum.xy += vec2(reach, reach * reach) * weight;
+    total += weight;`
+        : `if (ray.a >= 0.0) {
+      sum += ray.rgb * alignment;
+      total += alignment;
+    }`
+    }
+  }
+  if (total < 0.0001) {
+    discard;
+  }
+  outColor = vec4(sum / total, blend);
 }`
 
-const DEBUG_LAYER = 7
-
 const debugVertex = `
-uniform sampler2D islandVisibility;
-flat out int vProbe;
+uniform sampler2D islandSlots;
+flat out float vSlot;
 out vec3 vNormal;
 void main() {
-  vProbe = gl_InstanceID;
+  vSlot = float(gl_InstanceID);
   vNormal = normal;
-  vec4 probe = texelFetch(islandVisibility, ivec2(gl_InstanceID, ${positionRow}), 0);
-  gl_Position = probe.w < 0.0 ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(probe.xyz + position, 1.0);
+  vec3 probe = texelFetch(islandSlots, ivec2(gl_InstanceID % ${atlasColumns}, gl_InstanceID / ${atlasColumns}), 0).xyz;
+  gl_Position = projectionMatrix * viewMatrix * vec4(probe + position, 1.0);
 }`
 
 const debugFragment = `
 uniform sampler2D islandIrradiance;
-uniform sampler2D islandVisibility;
-flat in int vProbe;
+${octahedralShader}
+flat in float vSlot;
 in vec3 vNormal;
 out vec4 outColor;
-${sphericalHarmonics}
 void main() {
-  if (texelFetch(islandVisibility, ivec2(vProbe, ${positionRow}), 0).w == 0.0) {
-    outColor = vec4(0.9, 0.1, 0.0, 1.0);
-    return;
-  }
-  if (texelFetch(islandVisibility, ivec2(vProbe, 0), 0).a == 0.0) {
-    outColor = vec4(0.6, 0.0, 0.6, 1.0);
-    return;
-  }
-  outColor = vec4(islandProbeIrradiance(vProbe, normalize(vNormal)) * (0.8 / 3.14159265), 1.0);
+  vec2 cell = vec2(mod(vSlot, ${float(atlasColumns)}), floor(vSlot / ${float(atlasColumns)}));
+  vec2 uv = (cell * ${float(irradianceTexels)} + 1.0 + (islandOctahedralEncode(normalize(vNormal)) * 0.5 + 0.5) * ${float(irradianceTexels - 2)}) / vec2(textureSize(islandIrradiance, 0));
+  outColor = vec4(texture(islandIrradiance, uv).rgb, 1.0);
 }`
 
-const createAtlas = () => new THREE.WebGLRenderTarget(count, coefficients, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })
+const createPass = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>, blended = false): THREE.ShaderMaterial =>
+  new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    vertexShader: fullScreenVertex,
+    fragmentShader,
+    uniforms,
+    depthTest: false,
+    depthWrite: false,
+    blending: blended ? THREE.CustomBlending : THREE.NoBlending,
+    blendSrc: THREE.SrcAlphaFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.OneFactor,
+    blendDstAlpha: THREE.ZeroFactor,
+  })
 
-const createPass = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: fullScreenVertex, fragmentShader, uniforms, depthTest: false, depthWrite: false })
+const createAtlas = (width: number, height: number, format: THREE.PixelFormat): THREE.WebGLRenderTarget => new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, format, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false })
+
+type Volume = {
+  scene: TracedScene
+  count: number
+  active: number
+  buried: number
+  relocated: number
+  data: THREE.DataTexture
+  slots: THREE.DataTexture
+  irradiance: THREE.WebGLRenderTarget
+  visibility: THREE.WebGLRenderTarget
+  buildTime: number
+}
 
 export class IrradianceGrid {
-  private readonly _visibilityPixels = new Float32Array(count * 4 * 4)
-  private readonly _visibility = new THREE.DataTexture(this._visibilityPixels, count, 4, THREE.RGBAFormat, THREE.FloatType)
-  private readonly _measured = new Uint8Array(count)
-  private readonly _pending = createAtlas()
-  private _target = createAtlas()
-  private _display = [createAtlas(), createAtlas()]
-  private readonly _bounds = new THREE.Box3()
-  private readonly _origin = new THREE.Vector2()
-  private readonly _spacing = new THREE.Vector2()
+  private readonly _origin = new THREE.Vector3()
+  private readonly _size = new THREE.Vector3(2, 2, 2)
   private readonly _ready = { value: 0 }
-  private readonly _irradiance = { value: this._display[0].texture }
-  private readonly _materials = new WeakSet<THREE.Material>()
-  private readonly _cube = new THREE.WebGLCubeRenderTarget(32, { type: THREE.HalfFloatType })
-  private readonly _camera = new THREE.CubeCamera(0.1, 600, this._cube)
-  private readonly _ray = new THREE.Raycaster()
-  private readonly _cache = new Map<number, THREE.WebGLRenderTarget>()
+  private readonly _sampling = {
+    islandProbeData: uniform<THREE.Texture | null>(null),
+    islandIrradiance: uniform<THREE.Texture | null>(null),
+    islandVisibility: uniform<THREE.Texture | null>(null),
+    islandGridOrigin: { value: this._origin },
+    islandGridSize: { value: this._size },
+    islandProbeReady: this._ready,
+  }
+  private readonly _skyTarget = new THREE.WebGLCubeRenderTarget(skySize, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })
+  private readonly _skyCamera = new THREE.CubeCamera(1, 20000, this._skyTarget)
+  private readonly _skyScene = new THREE.Scene()
+  private readonly _skyProxy = new THREE.Mesh()
+  private readonly _rotation = new THREE.Matrix3()
+  private readonly _slotOffset = { value: 0 }
+  private readonly _slotCount = { value: 0 }
+  private readonly _blend = { value: 1 }
+  private readonly _lighting = {
+    islandNodes: uniform<THREE.Texture | null>(null),
+    islandTriangles: uniform<THREE.Texture | null>(null),
+    islandSlots: uniform<THREE.Texture | null>(null),
+    islandSky: { value: this._skyTarget.texture },
+    islandSkyColor: { value: new THREE.Color(0.3, 0.4, 0.5) },
+    islandSkyTextured: { value: 0 },
+    islandSunDirection: { value: new THREE.Vector3(0, 1, 0) },
+    islandSunColor: { value: new THREE.Color(0, 0, 0) },
+  }
+  private readonly _rays = new THREE.WebGLRenderTarget(raysPerProbe, batchProbes, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })
+  private readonly _passUniforms = { rays: { value: this._rays.texture }, rayRotation: { value: this._rotation }, slotOffset: this._slotOffset, slotCount: this._slotCount, blend: this._blend }
+  private readonly _rayPass = createPass(rayShader, { ...this._sampling, ...this._lighting, ...this._passUniforms })
+  private readonly _irradiancePass = createPass(blendShader(irradianceTexels, false), this._passUniforms, true)
+  private readonly _visibilityPass = createPass(blendShader(visibilityTexels, true), this._passUniforms, true)
   private readonly _quad = new FullScreenQuad()
-  private readonly _column = { value: 0 }
-  private readonly _projection = createPass(projectionShader, { cube: { value: this._cube.texture }, column: this._column })
-  private readonly _blendAmount = { value: 1 }
-  private readonly _blend = createPass(blendShader, { current: { value: null }, target: { value: null }, amount: this._blendAmount })
-  private _index = 0
-  private _surfaces: THREE.Mesh[] = []
-  private _face = 0
-  private _bounce = 0
-  private _sun = Number.NaN
-  private _lit = false
+  private readonly _materials = new WeakSet<THREE.Material>()
+  private readonly _previousSun = new THREE.Vector3()
+  private readonly _euler = new THREE.Euler()
+  private readonly _matrix = new THREE.Matrix4()
+  private readonly _gather = new ScreenGather(lightingShader, { ...this._sampling, ...this._lighting })
+  private _volume: Volume | null = null
   private _debug: THREE.InstancedMesh | null = null
-  private _relocated = 0
+  private _frame = 0
+  private _batch = 0
+  private _cycle = 0
 
   public constructor() {
-    this._visibility.needsUpdate = true
+    this._skyScene.add(this._skyProxy)
   }
 
   public get status(): string {
-    const ready = this._ready.value > 0 ? 'on' : 'waiting'
-    return this._bounds.isEmpty()
-      ? 'no pbr surfaces'
-      : `${ready}, bounce ${Math.min(this._bounce + 1, bounces)}/${bounces}, probe ${this._index}/${count}, ${Math.round(this.progress * 100)}%, ${this._cache.size} cached sun phases, ${this._probeCount(1)} valid (${this._relocated} pushed out) ${this._probeCount(0)} blocked ${this._probeCount(-1)} off-island, ${columns.x}x${columns.y} columns at ${this._spacing.x.toFixed(0)}x${this._spacing.y.toFixed(0)}, layers +${layerHeights.join('/+')}`
+    const volume = this._volume
+    if (volume == null) {
+      return 'no pbr surfaces'
+    }
+    const batches = Math.ceil(volume.active / batchProbes)
+    return `${this._ready.value > 0 ? 'on' : 'warming up'}, ${volume.active} active probes of ${volume.count} (${volume.relocated} moved, ${volume.buried} buried), grid ${this._size.x}x${this._size.y}x${this._size.z} at ${spacing.x}x${spacing.y}x${spacing.z}, ${raysPerProbe} rays, batch ${this._batch + 1}/${batches}, cycle ${this._cycle}, ${volume.scene.triangles} triangles, built in ${volume.buildTime.toFixed(0)} ms`
   }
 
   public showDebug(scene: THREE.Scene, camera: THREE.Camera, visible: boolean): void {
-    if (visible && this._debug == null && !this._bounds.isEmpty()) {
-      const material = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: debugVertex, fragmentShader: debugFragment, uniforms: { islandIrradiance: this._irradiance, islandVisibility: { value: this._visibility } } })
-      this._debug = new THREE.InstancedMesh(new THREE.SphereGeometry(0.45, 16, 12), material, count)
+    const volume = this._volume
+    if (visible && this._debug == null && volume != null) {
+      const material = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: debugVertex, fragmentShader: debugFragment, uniforms: { islandSlots: this._lighting.islandSlots, islandIrradiance: this._sampling.islandIrradiance } })
+      this._debug = new THREE.InstancedMesh(new THREE.SphereGeometry(0.25, 16, 12), material, volume.active)
       this._debug.frustumCulled = false
       this._debug.name = 'irradiance-probes'
       this._debug.layers.set(DEBUG_LAYER)
@@ -238,91 +316,203 @@ export class IrradianceGrid {
     }
   }
 
-  public get progress(): number {
-    return Math.min(1, (this._bounce * count + this._index) / (bounces * count))
-  }
-
   public suspend(): void {
     this._ready.value = 0
+    this._gather.suspend()
   }
 
-  public prepare(scene: THREE.Scene): void {
-    if (this._bounds.isEmpty()) {
-      this._measureBounds(scene)
-    }
-    if (!this._bounds.isEmpty() && this._bounce < bounces && this._measured[this._index] === 0) {
-      this._measureVisibility(scene, this._index)
-    }
+  public resize(width: number, height: number): void {
+    this._gather.resize(width, height)
   }
 
-  public update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sun: number): void {
-    if (this._bounds.isEmpty()) {
+  public gather(renderer: THREE.WebGLRenderer, depth: THREE.DepthTexture, camera: THREE.PerspectiveCamera): void {
+    if (this._volume == null || this._ready.value === 0) {
       return
-    }
-    const target = renderer.getRenderTarget()
-    if (sun !== this._sun && (Number.isNaN(this._sun) || this._bounce >= bounces)) {
-      this._sun = sun
-      this._index = 0
-      this._face = 0
-      const cached = this._cache.get(sun)
-      if (cached != null) {
-        this._cache.delete(sun)
-        this._cache.set(sun, cached)
-        this._target = cached
-        this._bounce = bounces
-      } else {
-        this._bounce = 0
-        if ([...this._cache.values()].includes(this._target)) {
-          const previous = this._target
-          this._target = createAtlas()
-          this._copy(renderer, previous, this._target)
-        }
-      }
     }
     const xr = renderer.xr.enabled
     renderer.xr.enabled = false
     try {
-      while (this._bounce < bounces && this._measured[this._index] === 1 && this._probeState(this._index) <= 0) {
-        this._advance(renderer)
+      this._gather.render(renderer, depth, camera)
+    } finally {
+      renderer.xr.enabled = xr
+    }
+  }
+
+  public prepare(scene: THREE.Scene): void {
+    ++this._frame
+    const volume = this._volume
+    if (volume != null && !volume.scene.settled && this._frame % albedoRefreshInterval === 0) {
+      volume.scene.refreshAlbedo()
+    }
+    if (volume != null && this._frame % sceneCheckInterval !== 0) {
+      return
+    }
+    const surfaces = collectStaticSurfaces(scene)
+    if (surfaces.length === 0 || (volume != null && surfaceSignature(surfaces) === volume.scene.signature)) {
+      return
+    }
+    this._build(new TracedScene(surfaces))
+  }
+
+  private _build(traced: TracedScene): void {
+    const start = performance.now()
+    this._disposeVolume()
+    const bounds = traced.bounds.clone().expandByVector(spacing.clone().multiplyScalar(0.5))
+    this._origin.copy(bounds.min)
+    this._size.copy(bounds.max).sub(bounds.min).divide(spacing).ceil().addScalar(1)
+    const count = this._size.x * this._size.y * this._size.z
+    const dataPixels = new Float32Array(dataWidth * Math.ceil(count / dataWidth) * 4)
+    const positions: THREE.Vector3[] = []
+    const nominal = new THREE.Vector3()
+    let buried = 0
+    let relocated = 0
+    for (let index = 0; index < count; ++index) {
+      const x = index % this._size.x
+      const z = Math.floor(index / this._size.x) % this._size.z
+      const y = Math.floor(index / (this._size.x * this._size.z))
+      nominal.set(x, y, z).multiply(spacing).add(this._origin)
+      const placement = placeProbe(traced.bvh, nominal, spacing)
+      buried += placement.state === 'buried' ? 1 : 0
+      if (placement.state !== 'active') {
+        dataPixels.set([nominal.x, nominal.y, nominal.z, -1], index * 4)
+        continue
       }
-      if (this._bounce < bounces && this._measured[this._index] === 1) {
-        this._capture(renderer, scene)
+      relocated += placement.position.distanceToSquared(nominal) > 0.0001 ? 1 : 0
+      dataPixels.set([placement.position.x, placement.position.y, placement.position.z, positions.length], index * 4)
+      positions.push(placement.position)
+    }
+    const rows = Math.max(1, Math.ceil(positions.length / atlasColumns))
+    const slotPixels = new Float32Array(atlasColumns * rows * 4)
+    for (let n = 0; n < positions.length; ++n) {
+      slotPixels.set([positions[n].x, positions[n].y, positions[n].z, 1], n * 4)
+    }
+    const data = new THREE.DataTexture(dataPixels, dataWidth, Math.ceil(count / dataWidth), THREE.RGBAFormat, THREE.FloatType)
+    const slots = new THREE.DataTexture(slotPixels, atlasColumns, rows, THREE.RGBAFormat, THREE.FloatType)
+    data.needsUpdate = true
+    slots.needsUpdate = true
+    const irradiance = createAtlas(atlasColumns * irradianceTexels, rows * irradianceTexels, THREE.RGBAFormat)
+    const visibility = createAtlas(atlasColumns * visibilityTexels, rows * visibilityTexels, THREE.RGFormat)
+    this._volume = { scene: traced, count, active: positions.length, buried, relocated, data, slots, irradiance, visibility, buildTime: performance.now() - start }
+    this._sampling.islandProbeData.value = data
+    this._sampling.islandIrradiance.value = irradiance.texture
+    this._sampling.islandVisibility.value = visibility.texture
+    this._lighting.islandNodes.value = traced.uniforms.islandNodes.value
+    this._lighting.islandTriangles.value = traced.uniforms.islandTriangles.value
+    this._lighting.islandSlots.value = slots
+    this._slotCount.value = positions.length
+    this._batch = 0
+    this._cycle = 0
+    this._ready.value = 0
+  }
+
+  public update(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
+    const volume = this._volume
+    if (volume == null || volume.active === 0) {
+      return
+    }
+    const target = renderer.getRenderTarget()
+    const xr = renderer.xr.enabled
+    const autoClear = renderer.autoClear
+    renderer.xr.enabled = false
+    try {
+      if (this._cycle === 0 && this._batch === 0) {
+        this._clear(renderer, volume.irradiance, 0, 0)
+        this._clear(renderer, volume.visibility, visibilityReach, visibilityReach * visibilityReach)
       }
-      if (this._lit) {
-        this._blendDisplay(renderer)
+      this._updateSun(scene)
+      if (this._frame % skyInterval === 1 || this._cycle === 0) {
+        this._captureSky(renderer, scene)
+      }
+      this._rotation.setFromMatrix4(this._matrix.makeRotationFromEuler(this._euler.set(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2)))
+      this._slotOffset.value = this._batch * batchProbes
+      this._blend.value = Math.max(1 - hysteresis, 1 / (this._cycle + 1))
+      renderer.autoClear = false
+      renderer.setRenderTarget(this._rays)
+      this._quad.material = this._rayPass
+      this._quad.render(renderer)
+      this._blendAtlas(renderer, volume.irradiance, this._irradiancePass, irradianceTexels)
+      this._blendAtlas(renderer, volume.visibility, this._visibilityPass, visibilityTexels)
+      if (++this._batch * batchProbes >= volume.active) {
+        this._batch = 0
+        ++this._cycle
+      }
+      if (this._cycle > 0) {
         this._ready.value = Math.min(1, this._ready.value + readyFadeStep)
       }
     } finally {
+      renderer.autoClear = autoClear
       renderer.xr.enabled = xr
       renderer.setRenderTarget(target)
     }
   }
 
-  public dispose(): void {
-    this._debug?.removeFromParent()
-    this._debug?.geometry.dispose()
-    if (this._debug?.material instanceof THREE.Material) {
-      this._debug.material.dispose()
-    }
-    this._visibility.dispose()
-    this._pending.dispose()
-    for (const atlas of this._display) {
-      atlas.dispose()
-    }
-    for (const atlas of this._cache.values()) {
-      atlas.dispose()
-    }
-    if (![...this._cache.values()].includes(this._target)) {
-      this._target.dispose()
-    }
-    this._cache.clear()
-    this._cube.dispose()
-    this._projection.dispose()
-    this._blend.dispose()
-    this._quad.dispose()
+  private _clear(renderer: THREE.WebGLRenderer, atlas: THREE.WebGLRenderTarget, red: number, green: number): void {
+    const color = renderer.getClearColor(new THREE.Color())
+    const alpha = renderer.getClearAlpha()
+    renderer.setRenderTarget(atlas)
+    renderer.setClearColor(new THREE.Color().setRGB(red, green, 0, THREE.LinearSRGBColorSpace), 1)
+    renderer.clear(true, false, false)
+    renderer.setClearColor(color, alpha)
   }
 
-  public hook(material: THREE.MeshStandardMaterial): void {
+  private _blendAtlas(renderer: THREE.WebGLRenderer, atlas: THREE.WebGLRenderTarget, pass: THREE.ShaderMaterial, texels: number): void {
+    atlas.scissor.set(0, this._batch * batchRows * texels, atlas.width, batchRows * texels)
+    atlas.scissorTest = true
+    renderer.setRenderTarget(atlas)
+    this._quad.material = pass
+    this._quad.render(renderer)
+    atlas.scissorTest = false
+  }
+
+  private _updateSun(scene: THREE.Scene): void {
+    let sun: THREE.DirectionalLight | null = null
+    for (const object of scene.children) {
+      if (object instanceof THREE.DirectionalLight && object.visible && object.intensity > (sun?.intensity ?? 0)) {
+        sun = object
+      }
+    }
+    const direction = this._lighting.islandSunDirection.value
+    const color = this._lighting.islandSunColor.value
+    if (sun == null) {
+      color.setRGB(0, 0, 0)
+      return
+    }
+    direction.subVectors(sun.position, sun.target.position).normalize()
+    color.copy(sun.color).multiplyScalar(sun.intensity)
+    if (direction.dot(this._previousSun) < 0.995) {
+      this._cycle = Math.min(this._cycle, 1)
+      this._previousSun.copy(direction)
+    }
+  }
+
+  private _captureSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
+    const sky = scene.children.find((object): object is THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> => object instanceof THREE.Mesh && object.material instanceof THREE.ShaderMaterial && object.material.name === 'SkyShader' && object.visible)
+    this._lighting.islandSkyTextured.value = sky == null ? 0 : 1
+    if (sky == null) {
+      const color = scene.background instanceof THREE.Color ? scene.background : (scene.fog?.color ?? null)
+      if (color != null) {
+        this._lighting.islandSkyColor.value.copy(color)
+      }
+      return
+    }
+    const limit = sky.material.uniforms.islandSkyLimit
+    const previous = limit?.value
+    if (limit != null) {
+      limit.value = skyLimit
+    }
+    this._skyProxy.geometry = sky.geometry
+    this._skyProxy.material = sky.material
+    this._skyProxy.scale.copy(sky.scale)
+    try {
+      this._skyCamera.update(renderer, this._skyScene)
+    } finally {
+      if (limit != null) {
+        limit.value = previous
+      }
+    }
+  }
+
+  public hook(material: THREE.MeshStandardMaterial, screen = true): void {
     if (this._materials.has(material)) {
       return
     }
@@ -331,244 +521,55 @@ export class IrradianceGrid {
     const key = material.customProgramCacheKey()
     material.onBeforeCompile = (shader, renderer) => {
       previous.call(material, shader, renderer)
-      Object.assign(shader.uniforms, {
-        islandIrradiance: this._irradiance,
-        islandVisibility: { value: this._visibility },
-        islandProbeOrigin: { value: this._origin },
-        islandProbeSpacing: { value: this._spacing },
-        islandProbeReady: this._ready,
-      })
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${declarations}`).replace(
+      Object.assign(shader.uniforms, this._sampling, screen ? this._gather.uniforms : {})
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${samplingShader}\n${screen ? screenSamplingShader : ''}`).replace(
         '#include <lights_fragment_maps>',
-        `#include <lights_fragment_maps>\nif (islandProbeReady > 0.0) {
+        `#include <lights_fragment_maps>
+        if (islandProbeReady > 0.0) {
           vec3 probeWorld = cameraPosition + transpose(mat3(viewMatrix)) * -vViewPosition;
           vec3 probeNormal = transformNormalByInverseViewMatrix(geometryNormal, viewMatrix);
-          iblIrradiance = mix(iblIrradiance, islandGI(probeWorld + probeNormal * 0.15, probeNormal, iblIrradiance), islandProbeReady);
+          vec4 probeLight = ${screen ? 'islandScreenGI(probeWorld, probeNormal)' : 'vec4(0.0)'};
+          if (probeLight.a < 1.0) {
+            vec4 gridLight = islandGI(probeWorld, probeNormal, normalize(cameraPosition - probeWorld));
+            probeLight = vec4(mix(gridLight.rgb, probeLight.rgb, probeLight.a), max(gridLight.a, probeLight.a));
+          }
+          float probeBlend = islandProbeReady * probeLight.a;
+          iblIrradiance = mix(iblIrradiance, probeLight.rgb * PI, probeBlend);
         }`,
       )
     }
-    material.customProgramCacheKey = () => `${key}:island-grid-v3`
+    material.customProgramCacheKey = () => `${key}:island-grid-v6${screen ? '-screen' : ''}`
     material.needsUpdate = true
     markSharedShaderHook(material)
   }
 
-  private _collectSurfaces(scene: THREE.Scene): void {
-    this._surfaces = []
-    scene.traverse(object => {
-      if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial && object.layers.mask !== 0) {
-        this._surfaces.push(object)
-      }
-    })
-  }
-
-  private _measureBounds(scene: THREE.Scene): void {
-    this._collectSurfaces(scene)
-    if (this._surfaces.length === 0) {
+  private _disposeVolume(): void {
+    const volume = this._volume
+    if (volume == null) {
       return
     }
-    scene.updateMatrixWorld(true)
-    const grounds = this._surfaces.map(surface => ({ surface, box: new THREE.Box3().setFromObject(surface) })).filter(({ box }) => !box.isEmpty() && box.getSize(new THREE.Vector3()).length() < 1500)
-    for (const { box } of grounds) {
-      this._bounds.union(box)
+    this._debug?.removeFromParent()
+    this._debug?.geometry.dispose()
+    if (this._debug?.material instanceof THREE.Material) {
+      this._debug.material.dispose()
     }
-    if (this._bounds.isEmpty()) {
-      return
-    }
-    this._bounds.expandByScalar(2)
-    this._origin.set(this._bounds.min.x, this._bounds.min.z)
-    this._spacing.set((this._bounds.max.x - this._bounds.min.x) / (columns.x - 1), (this._bounds.max.z - this._bounds.min.z) / (columns.y - 1))
-    const footprint = new THREE.Box3()
-    const down = directions[downward]
-    for (let column = 0; column < columnCount; ++column) {
-      const center = new THREE.Vector3(this._origin.x + (column % columns.x) * this._spacing.x, this._bounds.max.y + 1, this._origin.y + Math.floor(column / columns.x) * this._spacing.y)
-      footprint.min.set(center.x - this._spacing.x / 2, Number.NEGATIVE_INFINITY, center.z - this._spacing.y / 2)
-      footprint.max.set(center.x + this._spacing.x / 2, Number.POSITIVE_INFINITY, center.z + this._spacing.y / 2)
-      const candidates = grounds.filter(({ box }) => box.intersectsBox(footprint)).map(({ surface }) => surface)
-      const heights: number[] = []
-      for (let n = 0; n < groundSamples * groundSamples; ++n) {
-        const offset = new THREE.Vector3(((n % groundSamples) / (groundSamples - 1) - 0.5) * this._spacing.x * 0.7, 0, (Math.floor(n / groundSamples) / (groundSamples - 1) - 0.5) * this._spacing.y * 0.7)
-        this._ray.set(center.clone().add(offset), down)
-        this._ray.far = this._bounds.max.y - this._bounds.min.y + 2
-        const hit = this._ray.intersectObjects(candidates, false)[0]
-        if (hit != null) {
-          heights.push(hit.point.y)
-        }
-      }
-      heights.sort((a, b) => a - b)
-      const onIsland = heights.length >= 2
-      const ground = onIsland ? heights[Math.floor((heights.length - 1) / 4)] : this._bounds.min.y
-      this._visibilityPixels[(groundRow * count + column) * 4] = ground
-      for (let layer = 0; layer < layerHeights.length; ++layer) {
-        const index = column + layer * columnCount
-        this._setProbe(index, center.setY(ground + layerHeights[layer]), onIsland ? 1 : -1)
-        this._measured[index] = onIsland ? 0 : 1
-      }
-    }
-    this._visibility.needsUpdate = true
+    this._debug = null
+    volume.scene.dispose()
+    volume.data.dispose()
+    volume.slots.dispose()
+    volume.irradiance.dispose()
+    volume.visibility.dispose()
+    this._volume = null
   }
 
-  private _setProbe(index: number, position: THREE.Vector3, state: number): void {
-    this._visibilityPixels.set([position.x, position.y, position.z, state], (positionRow * count + index) * 4)
-    this._visibility.needsUpdate = true
-  }
-
-  private _probeState(index: number): number {
-    return this._visibilityPixels[(positionRow * count + index) * 4 + 3]
-  }
-
-  private _probeCount(state: number): number {
-    let total = 0
-    for (let n = 0; n < count; ++n) {
-      if (this._measured[n] === 1 && this._probeState(n) === state) {
-        ++total
-      }
-    }
-    return total
-  }
-
-  private _probePosition(index: number): THREE.Vector3 {
-    return new THREE.Vector3().fromArray(this._visibilityPixels, (positionRow * count + index) * 4)
-  }
-
-  private _castProbeRays(position: THREE.Vector3, surfaces: THREE.Mesh[]): ProbeHit[] {
-    return directions.map(direction => {
-      this._ray.set(position, direction)
-      this._ray.far = missDistance
-      const hit = this._ray.intersectObjects(surfaces, false)[0]
-      if (hit?.face == null) {
-        return { distance: hit?.distance ?? missDistance, backface: false }
-      }
-      const facing = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).dot(direction) * Math.sign(hit.object.matrixWorld.determinant())
-      return { distance: hit.distance, backface: facing > 0 }
-    })
-  }
-
-  private _keepClear(position: THREE.Vector3, hits: ProbeHit[]): boolean {
-    const shiftAway = (near: ProbeHit, far: ProbeHit) => (near.backface || near.distance >= clearance ? 0 : Math.max(0, Math.min(clearance - near.distance, (far.distance - near.distance) / 2)))
-    let moved = false
-    for (let axis = 0; axis < 3; ++axis) {
-      const offset = shiftAway(hits[axis + 3], hits[axis]) - shiftAway(hits[axis], hits[axis + 3])
-      if (offset !== 0) {
-        position.setComponent(axis, position.getComponent(axis) + offset)
-        moved = true
-      }
-    }
-    return moved
-  }
-
-  private _measureVisibility(scene: THREE.Scene, index: number): void {
-    if (index === 0 || this._surfaces.length === 0) {
-      this._collectSurfaces(scene)
-    }
-    const surfaces = this._surfaces.filter(surface => surface.parent != null)
-    const sides = new Map<THREE.Material, THREE.Side>()
-    for (const surface of surfaces) {
-      if (surface.material instanceof THREE.Material && !sides.has(surface.material)) {
-        sides.set(surface.material, surface.material.side)
-        surface.material.side = THREE.DoubleSide
-      }
-    }
-    try {
-      const position = this._probePosition(index)
-      this._measured[index] = 1
-      for (let attempt = 0; attempt < 3; ++attempt) {
-        const hits = this._castProbeRays(position, surfaces)
-        if (hits.filter(hit => hit.backface).length < 3) {
-          const settled = this._keepClear(position, hits) ? this._castProbeRays(position, surfaces) : hits
-          for (let n = 0; n < 6; ++n) {
-            this._visibilityPixels[(Math.floor(n / 3) * count + index) * 4 + (n % 3)] = settled[n].distance
-          }
-          this._setProbe(index, position, 1)
-          this._relocated += attempt > 0 ? 1 : 0
-          return
-        }
-        const exits = hits.map((hit, n) => ({ ...hit, n })).filter(hit => hit.n !== downward && hit.backface && hit.distance < maximumPush)
-        const exit = exits.sort((a, b) => a.distance - b.distance)[0]
-        if (exit == null) {
-          break
-        }
-        position.addScaledVector(directions[exit.n], exit.distance + pushMargin)
-      }
-      this._setProbe(index, this._probePosition(index), 0)
-    } finally {
-      for (const [material, side] of sides) {
-        material.side = side
-      }
-    }
-  }
-
-  private _capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
-    const index = this._index
-    if (this._face === 0) {
-      this._camera.position.copy(this._probePosition(index))
-    }
-    captureProbe(renderer, scene, this._camera, facesPerFrame[this._face / 2])
-    this._face += 2
-    if (this._face < 6) {
-      return
-    }
-    this._face = 0
-    const atlas = this._lit ? this._pending : this._target
-    atlas.viewport.set(0, 0, count, coefficients)
-    atlas.scissor.set(index, 0, 1, coefficients)
-    atlas.scissorTest = true
-    this._column.value = index
-    renderer.setRenderTarget(atlas)
-    this._quad.material = this._projection
-    this._quad.render(renderer)
-    atlas.scissorTest = false
-    if (this._visibilityPixels[index * 4 + 3] === 0) {
-      this._visibilityPixels[index * 4 + 3] = 1
-      this._visibility.needsUpdate = true
-    }
-    this._advance(renderer)
-  }
-
-  private _advance(renderer: THREE.WebGLRenderer): void {
-    ++this._index
-    if (this._index < count) {
-      return
-    }
-    this._index = 0
-    ++this._bounce
-    if (this._lit) {
-      this._copy(renderer, this._pending, this._target)
-    }
-    this._lit = true
-    if (this._bounce === bounces) {
-      const snapshot = createAtlas()
-      this._copy(renderer, this._target, snapshot)
-      this._cache.set(this._sun, snapshot)
-      this._target = snapshot
-      while (this._cache.size > maximumCachedPhases) {
-        const [phase, oldest] = this._cache.entries().next().value ?? []
-        if (phase == null || oldest == null) {
-          break
-        }
-        this._cache.delete(phase)
-        oldest.dispose()
-      }
-    }
-  }
-
-  private _copy(renderer: THREE.WebGLRenderer, source: THREE.WebGLRenderTarget, destination: THREE.WebGLRenderTarget): void {
-    this._blend.uniforms.current.value = source.texture
-    this._blend.uniforms.target.value = source.texture
-    this._blendAmount.value = 1
-    renderer.setRenderTarget(destination)
-    this._quad.material = this._blend
-    this._quad.render(renderer)
-  }
-
-  private _blendDisplay(renderer: THREE.WebGLRenderer): void {
-    const [current, next] = this._display
-    this._blend.uniforms.current.value = current.texture
-    this._blend.uniforms.target.value = this._target.texture
-    this._blendAmount.value = this._ready.value < 1 ? 1 : 0.04
-    renderer.setRenderTarget(next)
-    this._quad.material = this._blend
-    this._quad.render(renderer)
-    this._display = [next, current]
-    this._irradiance.value = next.texture
+  public dispose(): void {
+    this._disposeVolume()
+    this._gather.dispose()
+    this._skyTarget.dispose()
+    this._rays.dispose()
+    this._rayPass.dispose()
+    this._irradiancePass.dispose()
+    this._visibilityPass.dispose()
+    this._quad.dispose()
   }
 }

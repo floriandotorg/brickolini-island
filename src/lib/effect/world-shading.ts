@@ -10,7 +10,43 @@ const fullScreenVertex = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0
 
 const createTarget = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })
 
-export type WorldShadingOptions = { ambientOcclusion: boolean; toneMapping: boolean; plasticEdges: boolean; contactShadows: boolean }
+export type WorldShadingOptions = { ambientOcclusion: boolean; toneMapping: boolean; plasticEdges: boolean; contactShadows: boolean; autoExposure: boolean }
+
+const meterColumns = 24
+const meterRows = 14
+const exposureKey = 0.26
+const exposureStrength = 0.65
+const exposureRange = [0.85, 3]
+const brighteningRate = 0.06
+const darkeningRate = 0.025
+
+const meterShader = `
+precision highp float;
+uniform sampler2D tSource;
+uniform sampler2D tPrevious;
+uniform bool uReset;
+out vec4 outColor;
+void main() {
+  float sum = 0.0;
+  float total = 0.0;
+  for (int y = 0; y < ${meterRows}; ++y) {
+    for (int x = 0; x < ${meterColumns}; ++x) {
+      vec2 uv = (vec2(x, y) + 0.5) / vec2(${meterColumns}.0, ${meterRows}.0);
+      float luminance = dot(texture(tSource, uv).rgb, vec3(0.2126, 0.7152, 0.0722));
+      float weight = 1.0 - 0.8 * length(uv - 0.5);
+      if (luminance >= 0.0) {
+        sum += log(max(luminance, 0.0005)) * weight;
+        total += weight;
+      }
+    }
+  }
+  float measured = total > 0.0 ? exp(sum / total) : ${exposureKey};
+  float previous = texelFetch(tPrevious, ivec2(0), 0).r;
+  float adapted = uReset || !(previous > 0.0) ? measured : mix(previous, measured, measured > previous ? ${brighteningRate} : ${darkeningRate});
+  outColor = vec4(adapted, clamp(pow(${exposureKey} / adapted, ${exposureStrength}), ${exposureRange[0].toFixed(2)}, ${exposureRange[1].toFixed(2)}), 0.0, 1.0);
+}`
+
+const createMeter = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })
 
 export class WorldShadingEffect extends Effect {
   private readonly _sunDirection = new THREE.Vector3(0, 1, 0)
@@ -30,6 +66,19 @@ export class WorldShadingEffect extends Effect {
   private readonly _filmic = { value: false }
   private readonly _plasticEdges = { value: false }
   private _contactShadows = false
+  private _meters = [createMeter(), createMeter()]
+  private _metered = false
+  private _measuresExposure = false
+  private readonly _exposure: { value: THREE.Texture | null } = { value: null }
+  private readonly _exposed = { value: false }
+  private readonly _meterMaterial = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    vertexShader: fullScreenVertex,
+    fragmentShader: meterShader,
+    uniforms: { tSource: { value: null }, tPrevious: { value: null }, uReset: { value: true } },
+    depthTest: false,
+    depthWrite: false,
+  })
   private readonly _shadingMaterial: THREE.ShaderMaterial
   private readonly _blurMaterial: THREE.ShaderMaterial
   private readonly _quad = new FullScreenQuad()
@@ -72,6 +121,38 @@ export class WorldShadingEffect extends Effect {
     this._filmic.value = options.toneMapping
     this._plasticEdges.value = options.plasticEdges
     this._contactShadows = options.contactShadows
+    this._measuresExposure = options.autoExposure
+    if (!options.autoExposure) {
+      this._metered = false
+      this.exposureTexture = null
+    }
+  }
+
+  public get exposureTexture(): THREE.Texture | null {
+    return this._exposure.value
+  }
+
+  public set exposureTexture(texture: THREE.Texture | null) {
+    this._exposure.value = texture
+    this._exposed.value = texture != null
+  }
+
+  public measureExposure(renderer: THREE.WebGLRenderer, source: THREE.Texture): void {
+    if (!this._measuresExposure) {
+      return
+    }
+    const [previous, current] = this._meters
+    const target = renderer.getRenderTarget()
+    this._meterMaterial.uniforms.tSource.value = source
+    this._meterMaterial.uniforms.tPrevious.value = previous.texture
+    this._meterMaterial.uniforms.uReset.value = !this._metered
+    renderer.setRenderTarget(current)
+    this._quad.material = this._meterMaterial
+    this._quad.render(renderer)
+    renderer.setRenderTarget(target)
+    this._meters = [current, previous]
+    this._metered = true
+    this.exposureTexture = current.texture
   }
 
   public resize(width: number, height: number): void {
@@ -84,6 +165,10 @@ export class WorldShadingEffect extends Effect {
     for (const texture of this._grading) {
       texture.dispose()
     }
+    for (const meter of this._meters) {
+      meter.dispose()
+    }
+    this._meterMaterial.dispose()
     this._raw.dispose()
     this._blurred.dispose()
     this._shadingMaterial.dispose()
@@ -132,6 +217,8 @@ export class WorldShadingEffect extends Effect {
       uScreenShading: this._active,
       uPlasticEdges: this._plasticEdges,
       uFilmic: this._filmic,
+      tExposure: this._exposure,
+      uExposed: this._exposed,
       toneMappingExposure: { value: 1 },
     }
   }

@@ -72,6 +72,8 @@ export type IsleParam = {
   }
 }
 const SECONDS_PER_DAY = 24 * 60
+const SKY_EXPOSURE = 0.14
+const ENVIRONMENT_INTENSITY = 0.96
 
 export type CarBuildVehicleType = 'dunecar' | 'helicopter' | 'jetski' | 'racecar'
 export const CAR_BUILD_VEHICLES: { readonly type: CarBuildVehicleType; readonly model: ModelAction; readonly spawn: SpawnLocation; readonly createActor: (model: Roi3D, islebase: IsleBase) => Promise<Actor> }[] = [
@@ -428,7 +430,9 @@ export abstract class IsleBase extends World {
       if (!sky.material.fragmentShader.includes(skyOutput)) {
         throw new Error('Unsupported sky shader')
       }
-      sky.material.fragmentShader = sky.material.fragmentShader.replace(skyOutput, 'gl_FragColor = vec4( min( texColor * 0.3, vec3( 24.0 ) ), 1.0 );')
+      sky.material.fragmentShader = `uniform float islandSkyLimit;\nuniform float islandSkyExposure;\n${sky.material.fragmentShader.replace(skyOutput, 'gl_FragColor = vec4( min( texColor * islandSkyExposure, vec3( islandSkyLimit ) ), 1.0 );')}`
+      sky.material.uniforms.islandSkyLimit = { value: 24 }
+      sky.material.uniforms.islandSkyExposure = { value: SKY_EXPOSURE }
       sky.material.uniforms.turbidity.value = 3
       sky.material.uniforms.rayleigh.value = 1.5
       sky.material.uniforms.mieCoefficient.value = 0.005
@@ -647,7 +651,7 @@ export abstract class IsleBase extends World {
         const cold = new THREE.Color(0xfffefa) // ≈ 6500 K
         const color = warm.clone().lerp(cold, Math.sin(Math.PI * dayTime)) // warm → cold → warm
 
-        this.scene.environmentIntensity = 0.45 * intensity
+        this.scene.environmentIntensity = ENVIRONMENT_INTENSITY * intensity
 
         if (this._ambientLight != null) {
           this._ambientLight.intensity = 0.4

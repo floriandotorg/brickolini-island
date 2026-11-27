@@ -3,6 +3,7 @@ import { type ColorName, isColorTableName } from '../color-table.ts'
 export { type ColorName, ColorNames, type ColorTableName, ColorTableNames, getDefaultColor, isColorName, isColorTableName } from '../color-table.ts'
 
 import * as THREE from 'three'
+import { applySurfaceDetail, surfaceKind } from '../effect/surface-detail.ts'
 import { engine } from '../engine'
 import { getSurfaceProperties } from '../graphics.ts'
 import { VehicleTextureSlots } from '../save-game'
@@ -130,7 +131,12 @@ const createGeometryAndMaterial = (modelMesh: WDB.Mesh, customColor: WDB.Color |
   const uvs: number[] = modelMesh.uvs.flat()
   const material = (() => {
     if (getSettings().graphics.pbrMaterials && modelMesh.shading !== WDB.Shading.WireFrame) {
-      return new THREE.MeshPhysicalMaterial({ flatShading: modelMesh.shading === WDB.Shading.Flat, ...getSurfaceProperties(modelMesh.materialName) })
+      const physical = new THREE.MeshPhysicalMaterial({ flatShading: modelMesh.shading === WDB.Shading.Flat, ...getSurfaceProperties(modelMesh.materialName) })
+      const kind = surfaceKind(modelMesh.materialName)
+      if (kind != null) {
+        applySurfaceDetail(physical, kind)
+      }
+      return physical
     }
 
     switch (modelMesh.shading) {

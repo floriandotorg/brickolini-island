@@ -49,7 +49,7 @@ const signature = (mesh: THREE.Mesh<THREE.BufferGeometry, BatchMaterial>): strin
     .filter(([key]) => !['uuid', 'name', 'color', 'version', 'userData', '_listeners'].includes(key))
     .map(([key, value]) => [key, value instanceof THREE.Texture ? value.uuid : value])
   const attributes = Object.entries(mesh.geometry.attributes).map(([key, attribute]) => [key, attribute.itemSize, attribute.normalized, attribute.array.constructor.name])
-  return JSON.stringify([material, attributes, mesh.geometry.index != null, mesh.castShadow, mesh.receiveShadow, mesh.renderOrder, mesh.layers.mask])
+  return JSON.stringify([material, mesh.material.customProgramCacheKey(), attributes, mesh.geometry.index != null, mesh.castShadow, mesh.receiveShadow, mesh.renderOrder, mesh.layers.mask])
 }
 
 export class RenderBatches {

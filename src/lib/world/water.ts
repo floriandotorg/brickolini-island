@@ -102,9 +102,10 @@ const fragmentShader = `
     vec3 eyeDirection = worldToEye / distance;
     vec2 position = worldPosition.xz;
 
-    vec3 swell = texture2D(islandWaterMap, position * 0.021 + vec2(time * 0.031, -time * 0.023)).rgb;
+    float openSea = smoothstep(50.0, 220.0, distance);
+    vec3 swell = mix(texture2D(islandWaterMap, position * 0.021 + vec2(time * 0.031, -time * 0.023)).rgb, texture2D(islandWaterMap, position.yx * 0.0037 + vec2(time * 0.006, -time * 0.004)).rgb, openSea);
     vec2 warp = (swell.rg - vec2(0.3, 0.6)) * 0.05;
-    vec3 paint = texture2D(islandWaterMap, position * 0.055 + vec2(-time * 0.017, time * 0.011) + warp).rgb;
+    vec3 paint = mix(texture2D(islandWaterMap, position * 0.055 + vec2(-time * 0.017, time * 0.011) + warp).rgb, texture2D(islandWaterMap, position.yx * 0.0093 + vec2(time * 0.004, -time * 0.003) + warp).rgb, openSea);
     float detail = dot(paint, vec3(0.3, 0.4, 0.3));
 
     float floorSample = texture2D(islandSceneDepth, gl_FragCoord.xy / islandViewport).r;

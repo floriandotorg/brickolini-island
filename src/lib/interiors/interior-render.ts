@@ -34,7 +34,7 @@ void main() {
 
 const interiorShading = (): WorldShadingOptions => {
   const graphics = getSettings().graphics
-  return { ambientOcclusion: false, toneMapping: graphics.toneMapping === 'filmic', plasticEdges: graphics.plasticEdges, contactShadows: graphics.shadows && graphics.screenSpaceShadows }
+  return { ambientOcclusion: false, toneMapping: graphics.toneMapping === 'filmic', plasticEdges: graphics.plasticEdges, contactShadows: graphics.shadows && graphics.screenSpaceShadows, autoExposure: false }
 }
 
 export class InteriorRender extends Render {
@@ -102,7 +102,7 @@ export class InteriorRender extends Render {
     if (shown && model != null) {
       this.camera.add(model)
       for (const material of this.interior.materials) {
-        this._world?.irradiance?.hook(material)
+        this._world?.irradiance?.hook(material, false)
       }
       configureInteriorCamera(this.camera, this._width, this._height, this.interior.frameWidth)
     }
@@ -166,6 +166,7 @@ export class InteriorRender extends Render {
       renderer.render(this.scene, this.camera)
       this._shading.updateSun(this.scene)
       this._shading.configure(interiorShading())
+      this._shading.exposureTexture = this._world?.exposureTexture ?? null
     } finally {
       renderer.setRenderTarget(target)
       renderer.setClearColor(this._clearColor, alpha)
