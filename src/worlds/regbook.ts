@@ -40,7 +40,9 @@ import type { Control } from '../lib/assets/control'
 import { createTexture } from '../lib/assets/texture'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type Sentinel } from '../lib/engine'
+import { type BookFlight, findBookFlight, poseBookFlight } from '../lib/interiors/rooms/books/flight.ts'
 import { regBookKeyPress, regBookNameDisplay } from '../lib/interiors/rooms/books.ts'
+import { REG_BOOK_BODY } from '../lib/interiors/rooms/rotunda/infomain.ts'
 import { getScoreHistory } from '../lib/score-history.ts'
 import { infocenterState } from '../lib/session-state.ts'
 import { switchWorld } from '../lib/switch-world'
@@ -48,6 +50,7 @@ import { Building } from '../lib/world/building'
 import type { Character } from '../lib/world/character'
 import { World } from '../lib/world/world'
 
+const BOOK_CLOSE_SECONDS = 1.2
 const CHAR_WIDTH = 23
 const ROW_HEIGHT = 27
 const X_OFFSET = 343
@@ -163,6 +166,7 @@ export class RegBook extends World {
   private _musicSentinel: Sentinel | null = null
   private _dialogueAbort: AbortController | null = null
   private _dialogueResolve: (() => void) | null = null
+  private _closing: { book: BookFlight; elapsed: number } | null = null
 
   constructor() {
     super('regbook')
@@ -244,7 +248,13 @@ export class RegBook extends World {
     this._idleTimer = null
     this.stopDialogue()
     infocenterState.state = state
-    void switchWorld({ ending: null })
+    const book = findBookFlight(this._building.interior.model)
+    if (book == null) {
+      void switchWorld({ ending: null })
+      return
+    }
+    engine.holdInput()
+    this._closing = { book, elapsed: 0 }
   }
 
   private resetIdleTimer = (): void => {
@@ -307,6 +317,11 @@ export class RegBook extends World {
     this._building.activate(composer)
     super.activate(composer)
     this._leaving = false
+    this._closing = null
+    const book = findBookFlight(this._building.interior.model)
+    if (book != null) {
+      poseBookFlight(book, null, 1)
+    }
     this._highLightSprite.visible = false
     this.resetIdleTimer()
     getScoreHistory().update(engine.currentSaveGame)
@@ -387,6 +402,16 @@ export class RegBook extends World {
 
   public override update(delta: number): void {
     super.update(delta)
+    const closing = this._closing
+    if (closing != null) {
+      closing.elapsed += delta
+      const progress = Math.max(0, 1 - closing.elapsed / BOOK_CLOSE_SECONDS)
+      poseBookFlight(closing.book, this._building.interior.model?.getObjectByName(REG_BOOK_BODY) ?? null, progress)
+      if (progress <= 0) {
+        this._closing = null
+        void switchWorld({ ending: null }, { transition: 'seamless' })
+      }
+    }
     if (this._idleTimer != null && !this._leaving && engine.elapsedTimeMilliseconds - this._idleTimer >= 30_000) {
       this._idleTimer = null
       void this.playDialogue(iic007in_PlayWav)

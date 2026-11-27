@@ -100,7 +100,7 @@ const shell = (room: THREE.Group): void => {
       jointX: 4.99,
       holes: [DOOR_FRAME],
       material: paint(WALL, 0.7),
-      mortar: paint('#b6a283', 0.9),
+      mortar: paint('#c9b089', 0.9),
     }),
   )
   room.add(mesh(box(0.4, CEILING - FLOOR, 40), paint(WALL, 0.7), { x: 18.2, y: (CEILING + FLOOR) / 2, z: -10 }))
@@ -180,7 +180,7 @@ const desk = (room: THREE.Group): void => {
 }
 
 const gantry = (room: THREE.Group): void => {
-  const red = plastic(RED)
+  const red = plastic('#9c0505', { roughness: 0.42, clearcoat: 0.08 })
   const white = plastic(WHITE, { roughness: 0.3 })
   const z = GANTRY_FRONT + GANTRY_DEPTH / 2
   for (const column of [LEFT_COLUMN, RIGHT_COLUMN]) {
@@ -229,11 +229,11 @@ const gantry = (room: THREE.Group): void => {
     const to = new THREE.Vector3(tx, ty, tz)
     const direction = to.clone().sub(from)
     const length = direction.length() * 0.9
-    const beam = lightBeam(0.17, 0.75, length, '#ffe7a6', 0.1)
+    const beam = lightBeam(0.17, 0.75, length, '#ffe7a6', 0.06)
     beam.position.copy(from)
     beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), direction.normalize())
     room.add(beam)
-    room.add(spot('#fff0cc', n === 1 ? 12 : 9, from, to, { angle: 26, penumbra: 0.7, shadow: n === 1, mapSize: 1024 }))
+    room.add(spot('#fff0cc', n === 1 ? 8 : 6, from, to, { angle: 26, penumbra: 0.7, shadow: n === 1, mapSize: 1024 }))
   }
 }
 
@@ -257,8 +257,8 @@ const mapBoard = (room: THREE.Group): void => {
   shadowFlag.userData.pickThrough = true
   board.add(shadowFlag)
   const surface = BACK - 0.06
-  board.add(mesh(new THREE.PlaneGeometry(width - frameWidth * 2 + 0.02, height - frameWidth * 2 + 0.02), printed(mapBoardTexture(), { roughness: 0.55, clearcoat: 0, emissive: 0.25 }), { x: centerX, y: centerY, z: surface, ry: Math.PI }))
-  board.add(mesh(new THREE.PlaneGeometry(2.98, 1.99), decal(islandMap(), { roughness: 0.55, clearcoat: 0, emissive: 0.25 }), { x: 1.438, y: 0.203, z: surface - 0.002, ry: Math.PI }, 'island map'))
+  board.add(mesh(new THREE.PlaneGeometry(width - frameWidth * 2 + 0.02, height - frameWidth * 2 + 0.02), printed(mapBoardTexture(), { roughness: 0.55, clearcoat: 0, emissive: 0.12 }), { x: centerX, y: centerY, z: surface, ry: Math.PI }))
+  board.add(mesh(new THREE.PlaneGeometry(2.98, 1.99), decal(islandMap(), { roughness: 0.55, clearcoat: 0, emissive: 0.12 }), { x: 1.438, y: 0.203, z: surface - 0.002, ry: Math.PI }, 'island map'))
   const led = group('track led', { x: 1.379, y: 0.523, z: surface - 0.01 })
   led.add(mesh(transform(cylinder(0.12, 0.02, 0.008, 32), { rx: -Math.PI / 2 }), emissive('#ff3a2a', 5)))
   led.add(mesh(transform(cylinder(0.04, 0.03, 0.008, 16), { rx: -Math.PI / 2 }), emissive('#ffe14a', 6), { z: -0.005 }))
@@ -296,10 +296,10 @@ const doorBay = (room: THREE.Group): THREE.Group => {
   control.add(mesh(roundedBox(DOOR_OPENING.right - DOOR_OPENING.left, DOOR_OPENING.bottom - FLOOR, depth, 0.02), frame, { x: (DOOR_OPENING.left + DOOR_OPENING.right) / 2, y: (DOOR_OPENING.bottom + FLOOR) / 2, z }))
   const openingWidth = DOOR_OPENING.right - DOOR_OPENING.left
   const openingHeight = DOOR_OPENING.top - DOOR_OPENING.bottom
-  control.add(mesh(new THREE.PlaneGeometry(openingWidth, openingHeight), glass('#3f5c9c', 0.42, 0.08), { x: (DOOR_OPENING.left + DOOR_OPENING.right) / 2, y: (DOOR_OPENING.top + DOOR_OPENING.bottom) / 2, z: BACK - 0.02 }, 'door glass'))
+  control.add(mesh(new THREE.PlaneGeometry(openingWidth, openingHeight), glass('#9aa8c2', 0.3, 0.08), { x: (DOOR_OPENING.left + DOOR_OPENING.right) / 2, y: (DOOR_OPENING.top + DOOR_OPENING.bottom) / 2, z: BACK - 0.02 }, 'door glass'))
   control.add(mesh(roundedBox(0.26, 0.42, 0.12, 0.03), frame, { x: -4.55, y: -0.87, z: BACK - 0.1 }, 'handle'))
   const bay = group('bay')
-  const bayWall = paint('#101624', 0.85)
+  const bayWall = paint('#3c4250', 0.85)
   const bayFront = BACK + 0.1
   const bayBack = BACK + 4.2
   const bayLeft = -1.6
@@ -447,9 +447,9 @@ export const buildGarage = (): THREE.Group => {
   emblem(room)
   widescreenProps(room)
   room.add(new THREE.HemisphereLight('#6a88cc', '#77706a', 0.9))
-  room.add(spot('#ffe9c8', 440, { x: 8, y: 0.3, z: -4 }, { x: 0.8, y: 2.9, z: BACK }, { angle: 50, penumbra: 0.2, shadow: true, mapSize: 2048, radius: 5, map: keyGobo() }))
+  room.add(spot('#ffe9c8', 300, { x: 8, y: 0.3, z: -4 }, { x: 0.8, y: 2.9, z: BACK }, { angle: 50, penumbra: 0.3, shadow: true, mapSize: 2048, radius: 5, map: keyGobo() }))
   room.add(spot('#f2ecdf', 170, { x: -5, y: 0.5, z: -3 }, { x: -3.5, y: -2.0, z: BACK }, { angle: 26, penumbra: 0.9 }))
-  room.add(spot('#f4f0ea', 150, { x: 1.0, y: 4.5, z: -7 }, { x: 1.2, y: FLOOR, z: -1.5 }, { angle: 44, penumbra: 1 }))
+  room.add(spot('#f4f0ea', 190, { x: 0.2, y: 7.5, z: -6 }, { x: -1.2, y: FLOOR, z: -0.5 }, { angle: 65, penumbra: 1 }))
   room.add(spot('#fff0d8', 160, { x: 14, y: 2.5, z: -5 }, { x: 11, y: -1.6, z: BACK }, { angle: 26, penumbra: 1 }))
   room.add(spot('#f2ecdf', 150, { x: -11, y: 2.5, z: -5 }, { x: -9, y: -1.6, z: BACK }, { angle: 26, penumbra: 1 }))
   room.add(spot('#fff4e2', 45, { x: 1.4, y: 4.2, z: 0.5 }, { x: 1.4, y: DESK_TOP, z: 4.9 }, { angle: 34, penumbra: 0.9 }))

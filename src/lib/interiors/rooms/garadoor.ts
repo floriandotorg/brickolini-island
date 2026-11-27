@@ -24,7 +24,7 @@ const CORNER = 10.1
 const LEFT_END = -14
 const BACK = 21
 const FRAME_BLUE = '#123c9c'
-const PLASTER = '#dccfb6'
+const PLASTER = '#d8cebd'
 const LEFT_WINDOW: Rect = { left: -13.2, right: -2.0, bottom: 1.16, top: 5.14 }
 const DOOR: Rect = { left: 0, right: 2.7, bottom: 0, top: 4.35 }
 const RIGHT_WINDOW: Rect = { left: 4.66, right: 6.9, bottom: 0.5, top: 4.98 }
@@ -492,8 +492,8 @@ export const buildGaraDoor = (): THREE.Group => {
   props(site)
   site.add(new THREE.HemisphereLight('#f4ecdf', '#8d7f6a', 0.4))
   site.add(spot('#fff3e0', 2.6, { x: 11.2, y: 7, z: -20 }, { x: -6.7, y: 0, z: 12 }, { angle: 22, penumbra: 0.25, decay: 0, shadow: true, mapSize: 2048, radius: 2, far: 60 }))
-  site.add(spot('#fff0dc', 28, { x: CORNER - 5, y: 5.0, z: 4.5 }, { x: CORNER, y: 5.4, z: 3.2 }, { angle: 40, penumbra: 1 }))
-  site.add(spot('#fff0dc', 50, { x: 1.2, y: 4.4, z: 4.2 }, { x: 0.6, y: 6.6, z: 0 }, { angle: 36, penumbra: 1 }))
+  site.add(spot('#fff0dc', 16, { x: CORNER - 5, y: 5.0, z: 4.5 }, { x: CORNER, y: 5.4, z: 3.2 }, { angle: 40, penumbra: 1 }))
+  site.add(spot('#fff0dc', 16, { x: 1.2, y: 4.4, z: 4.2 }, { x: 0.6, y: 6.6, z: 0 }, { angle: 40, penumbra: 1 }))
   site.add(spot('#fff8ec', 30, { x: -9, y: 6.5, z: 19 }, { x: 0, y: 1.5, z: 3 }, { angle: 45, penumbra: 1 }))
   site.applyMatrix4(worldMatrix())
   room.add(site)

@@ -4,9 +4,11 @@ import { plastic } from '../kit/materials.ts'
 import { spot } from '../kit/room.ts'
 import { tagControl, tagImage } from '../tags.ts'
 import { BASEPLATE_TOP, openBook, pageBaseplate } from './books/book.ts'
+import { assembleFlight } from './books/flight.ts'
 import { type CameraPose, lookAtPose, type PixelFrame, pixelFrame, roomCameraFrom, verticalFovFromHorizontal } from './books/frame.ts'
 import { GLYPH_BACK, GLYPH_CHECK, GLYPH_CHECK_GREEN, GLYPH_INFO, glyphOf, letterTile, STUD_HEIGHT, scoreBox, setGlyph, type TileKit, tileFace, tileKit } from './books/tiles.ts'
 import type { RoomContext } from './index.ts'
+import { REG_BOOK_BODY } from './rotunda/infomain.ts'
 import { buildRotundaView } from './rotunda.ts'
 
 const REGBOOK_CAMERA: CameraPose = { position: [1.5946, 0.8307, -11.5418], quaternion: [0.00001, 0.99908, 0.04298, -0.00016], verticalFov: verticalFovFromHorizontal(63) }
@@ -94,15 +96,38 @@ const keepRoomLightsBehindBook = (rotunda: THREE.Object3D, frame: PixelFrame): v
   })
 }
 
-const bookRoom = (name: string, pose: CameraPose, depth: number, view: 'infomain' | 'infoscor', act: number): { room: THREE.Group; frame: PixelFrame; kit: TileKit } => {
+const bookRoom = (name: string, pose: CameraPose, depth: number, view: 'infomain' | 'infoscor', act: number, book = true): { room: THREE.Group; frame: PixelFrame; kit: TileKit } => {
   const room = group(name)
   const rotunda = buildRotundaView(view, act)
   room.add(rotunda)
   const frame = pixelFrame(pose, depth)
   keepRoomLightsBehindBook(rotunda, frame)
-  frame.group.add(openBook(frame))
+  if (book) {
+    frame.group.add(openBook(frame))
+  }
   room.add(frame.group)
   return { room, frame, kit: tileKit() }
+}
+
+const regBookContent = (frame: PixelFrame, kit: TileKit): void => {
+  assembleFlight(frame, [...openBook(frame).children, alphabet(frame, kit), pageBaseplate(frame, 342, 116, 532, 397, plastic(BASEPLATE_GREEN, { roughness: 0.78, clearcoat: 0 })), nameRows(frame, kit)])
+  frame.group.add(bookLights(frame, [[437, 256]]))
+}
+
+export const REGBOOK_FLIGHT = 'registration book flight'
+
+export const buildRegBookFlight = (): THREE.Group => {
+  const frame = pixelFrame(REGBOOK_CAMERA, REGBOOK_DEPTH)
+  const kit = tileKit()
+  regBookContent(frame, kit)
+  frame.group.traverse(object => {
+    delete object.userData.control
+    delete object.userData.image
+  })
+  const root = group(REGBOOK_FLIGHT, {}, [frame.group])
+  root.visible = false
+  runtimes.set(root, { frame, kit, entries: group('entries') })
+  return root
 }
 
 const alphabet = (frame: PixelFrame, kit: TileKit): THREE.Group => {
@@ -141,11 +166,12 @@ const nameRows = (frame: PixelFrame, kit: TileKit): THREE.Group => {
 }
 
 export const buildRegBook = (context: RoomContext): THREE.Group => {
-  const { room, frame, kit } = bookRoom('registration book', REGBOOK_CAMERA, REGBOOK_DEPTH, 'infomain', context.act)
-  frame.group.add(alphabet(frame, kit))
-  frame.group.add(pageBaseplate(frame, 342, 116, 532, 397, plastic(BASEPLATE_GREEN, { roughness: 0.78, clearcoat: 0 })))
-  frame.group.add(nameRows(frame, kit))
-  frame.group.add(bookLights(frame, [[437, 256]]))
+  const { room, frame, kit } = bookRoom('registration book', REGBOOK_CAMERA, REGBOOK_DEPTH, 'infomain', context.act, false)
+  regBookContent(frame, kit)
+  const desk = room.getObjectByName(REG_BOOK_BODY)
+  if (desk != null) {
+    desk.visible = false
+  }
   runtimes.set(room, { frame, kit, entries: group('entries') })
   return room
 }

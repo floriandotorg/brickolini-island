@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { group, mesh } from '../kit/bricks.ts'
 import { canvasTexture, circle } from '../kit/decals.ts'
-import { cylinder, extrude, merge, polygon, roundedBox, roundedRect, transform } from '../kit/geometry.ts'
+import { box, cylinder, extrude, merge, polygon, roundedBox, roundedRect, transform } from '../kit/geometry.ts'
 import { decal, emissive, paint, plastic } from '../kit/materials.ts'
 import { spot } from '../kit/room.ts'
 import { tagControl } from '../tags.ts'
@@ -43,13 +43,13 @@ const gaugeFace = (): THREE.Texture =>
     const cx = width / 2
     const cy = height
     const face = context.createRadialGradient(cx, cy, 0, cx, cy, width / 2)
-    face.addColorStop(0, '#f2cd1c')
-    face.addColorStop(1, '#c99f0a')
+    face.addColorStop(0, '#e9c21a')
+    face.addColorStop(1, '#d2a812')
     context.fillStyle = face
     context.beginPath()
     context.ellipse(cx, cy, width / 2, height, 0, Math.PI, 0)
     context.fill()
-    context.fillStyle = 'rgba(70,60,10,0.35)'
+    context.fillStyle = 'rgba(70,60,10,0.12)'
     for (let n = 0; n < 7; ++n) {
       const angle = Math.PI + ((n + 0.5) * Math.PI) / 7
       context.beginPath()
@@ -165,15 +165,25 @@ const wall = (): THREE.Group => {
   const result = group('cabin walls')
   const material = paint('#c4c5f2', 0.55)
   const inner = { left: at(428, 0).x, right: at(213, 0).x, top: at(320, 165).y, bottom: at(320, 349).y }
+  const seamLeft = at(95, 0).x
+  const seamRight = at(590, 0).x
   const shape = polygon([
-    [-6, -3],
-    [6, -3],
-    [6, 6],
-    [-6, 6],
+    [seamRight, -3],
+    [seamLeft, -3],
+    [seamLeft, 6],
+    [seamRight, 6],
   ])
   shape.holes.push(roundedRect(inner.right - inner.left, inner.top - inner.bottom, 0.015, (inner.left + inner.right) / 2, (inner.top + inner.bottom) / 2))
   const geometry = extrude(shape, 0.05, 0, 4)
   result.add(mesh(geometry, material, { z: WALL }, 'panel wall'))
+  const sideWidth = 4
+  const bend = 0.8
+  for (const [seam, side] of [
+    [seamLeft, 1],
+    [seamRight, -1],
+  ]) {
+    result.add(mesh(box(sideWidth, 9, 0.05), material, { x: seam + side * Math.cos(bend) * (sideWidth / 2), y: 1.5, z: WALL + 0.025 - Math.sin(bend) * (sideWidth / 2), ry: side * bend }, 'side wall'))
+  }
   const seams: THREE.BufferGeometry[] = []
   for (const px of [95, 590]) {
     seams.push(transform(roundedBox(0.03, 9, 0.02, 0.008), { x: at(px, 0).x, y: 1.5, z: WALL - 0.005 }))
@@ -191,8 +201,8 @@ export const buildElevRide = (): THREE.Group => {
   cabin.add(screen())
   cabin.add(buttons())
   cabin.add(new THREE.HemisphereLight('#f0eeff', '#4a4c80', 0.45))
-  cabin.add(spot('#fff6e8', 2.2, { x: -0.9, y: 3.2, z: 0.2 }, { x: -0.5, y: 2.0, z: WALL }, { angle: 38, penumbra: 0.9, shadow: true, mapSize: 1024 }))
-  cabin.add(spot('#e8eaff', 0.3, { x: 0.8, y: 1.4, z: -0.3 }, { x: 0, y: 1.0, z: WALL }, { angle: 50, penumbra: 1 }))
+  cabin.add(spot('#fff8ee', 0.75, { x: 1.1, y: 3.4, z: -0.4 }, { x: 0.1, y: 1.4, z: WALL }, { angle: 55, penumbra: 1, shadow: true, mapSize: 1024 }))
+  cabin.add(spot('#e8eaff', 0.12, { x: -0.6, y: 1.2, z: -0.3 }, { x: 0, y: 1.0, z: WALL }, { angle: 55, penumbra: 1 }))
   placeView(cabin, VIEW)
   const camera = new THREE.Vector3(...VIEW.position)
   cabin.matrix.premultiply(

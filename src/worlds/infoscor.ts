@@ -10,10 +10,12 @@ import { paintScoreCube } from '../lib/score-cube.ts'
 import { scoreState } from '../lib/session-state.ts'
 import { switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
+import { RotundaWalker } from '../lib/world/rotunda-walker'
 import { World } from '../lib/world/world'
 
 export class InfoScor extends World {
   private readonly _building = new Building()
+  private readonly _walker = new RotundaWalker(this, 'infoscor')
   private _tutorial: Audio | null = null
   private _visit = 0
   private _leaving = false
@@ -35,6 +37,10 @@ export class InfoScor extends World {
   public override async init(): Promise<void> {
     await super.init()
     await this._building.init({ world: this, startUpAction: _StartUp })
+    this._walker.enable(this._building.interior.model)
+    this._walker.onPress = (name, state) => this._building.pressControl(name, state)
+    this._walker.onRelease = () => this._building.pointerUp()
+    this.motionBlurAlways = this._walker.enabled
     this._building.onButtonClicked = (buttonName, event) => {
       if (this._leaving) {
         return true
@@ -50,12 +56,16 @@ export class InfoScor extends World {
         case 'LeftArrow_Ctl':
           this.stopTutorial()
           this._leaving = true
-          void switchWorld({ ending: null })
+          if (!this._walker.turnTo('infomain')) {
+            void switchWorld({ ending: null })
+          }
           return true
         case 'RightArrow_Ctl':
           this.stopTutorial()
           this._leaving = true
-          void switchWorld('infodoor')
+          if (!this._walker.turnTo('infodoor')) {
+            void switchWorld('infodoor')
+          }
           return true
         case 'Book_Ctl':
           void this.openBook()
@@ -103,6 +113,7 @@ export class InfoScor extends World {
     this._building.activate(composer)
     super.activate(composer)
     this._leaving = false
+    this._walker.activate()
     const visit = ++this._visit
     const texture = await paintScoreCube(this.worldGroup, engine.currentSaveGame)
     this._cubeTexture?.dispose()
@@ -137,6 +148,7 @@ export class InfoScor extends World {
   }
 
   public override deactivate(): void {
+    this._walker.deactivate()
     ++this._visit
     ++this._boxRequest
     this._tutorial?.stop()
@@ -154,13 +166,23 @@ export class InfoScor extends World {
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (!this._leaving) {
-      this._building.pointerDown(event)
+    if (!this._leaving && !this._walker.busy && !this._building.pointerDown(event)) {
+      this._walker.pointerDown(event)
     }
+  }
+
+  public override pointerMove(event: NormalizedMouseEvent): void {
+    this._walker.pointerMove(event)
   }
 
   public override pointerUp(_event: NormalizedMouseEvent): void {
     this._building.pointerUp()
+    this._walker.pointerUp()
+  }
+
+  protected override update(delta: number): void {
+    super.update(delta)
+    this._walker.update(delta)
   }
 
   public override keyPressed(key: string): void {

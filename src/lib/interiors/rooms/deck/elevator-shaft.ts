@@ -47,22 +47,53 @@ const ringTexture = (inner: number, outer: number): THREE.Texture =>
 const panelTexture = (): THREE.Texture =>
   canvasTexture(256, 512, (context, width, height) => {
     context.clearRect(0, 0, width, height)
+    const gaugeBase = height * 0.22
     context.fillStyle = '#1438c8'
     context.beginPath()
-    context.ellipse(width / 2, height * 0.2, width * 0.42, height * 0.14, 0, Math.PI, 0)
+    context.ellipse(width / 2, gaugeBase, width * 0.48, height * 0.22, 0, Math.PI, 0)
     context.fill()
-    context.fillStyle = '#c8b020'
+    context.fillStyle = '#b4c21e'
     context.beginPath()
-    context.ellipse(width / 2, height * 0.2, width * 0.34, height * 0.1, 0, Math.PI, 0)
+    context.ellipse(width / 2, gaugeBase - height * 0.01, width * 0.4, height * 0.17, 0, Math.PI, 0)
     context.fill()
+    context.fillStyle = '#121418'
+    context.beginPath()
+    context.ellipse(width / 2, gaugeBase - height * 0.01, width * 0.1, height * 0.035, 0, Math.PI, 0)
+    context.fill()
+    for (const [x, y, angle] of [
+      [0.27, 0.13, -0.9],
+      [0.5, 0.085, 0],
+      [0.73, 0.13, 0.9],
+    ]) {
+      context.save()
+      context.translate(width * x, height * y)
+      context.rotate(angle)
+      context.fillStyle = '#1d6a22'
+      context.fillRect(-width * 0.025, -height * 0.02, width * 0.05, height * 0.04)
+      context.restore()
+    }
+    context.strokeStyle = '#a8141a'
+    context.lineWidth = width * 0.035
+    context.beginPath()
+    context.moveTo(width / 2, gaugeBase - height * 0.02)
+    context.lineTo(width * 0.66, height * 0.13)
+    context.stroke()
     context.fillStyle = '#1438c8'
-    context.fillRect(width * 0.08, height * 0.22, width * 0.84, height * 0.5)
-    context.fillStyle = '#f6f8fb'
-    context.fillRect(width * 0.16, height * 0.26, width * 0.68, height * 0.4)
-    for (let n = 0; n < 3; ++n) {
+    context.fillRect(width * 0.02, height * 0.25, width * 0.96, height * 0.53)
+    context.fillStyle = '#f4f6fa'
+    context.fillRect(width * 0.1, height * 0.28, width * 0.8, height * 0.47)
+    context.fillStyle = '#c9ccd4'
+    context.fillRect(width * 0.1, height * 0.64, width * 0.8, height * 0.11)
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.font = `900 ${width * 0.16}px Arial, Helvetica, sans-serif`
+    for (const [n, glyph] of ['i', '2', '3'].entries()) {
+      const left = width * (0.02 + n * 0.33)
       context.fillStyle = '#b8141a'
-      context.fillRect(width * (0.08 + n * 0.29), height * 0.76, width * 0.26, height * 0.12)
-      circle(context, width * (0.21 + n * 0.29), height * 0.82, width * 0.08, '#f0f0f0')
+      context.fillRect(left, height * 0.81, width * 0.3, height * 0.19)
+      circle(context, left + width * 0.15, height * 0.905, width * 0.11, '#f2f2f2')
+      context.fillStyle = '#b8141a'
+      context.fillText(glyph, left + width * 0.15, height * 0.91)
     }
   })
 
@@ -85,7 +116,7 @@ export const elevatorShaft = (layout: ShaftLayout, control: string): THREE.Group
   const opening = layout.opening
   const start = Math.PI + opening / 2
   const sweepAngle = Math.PI * 2 - opening
-  const white = plastic('#eef0f4', { roughness: 0.45, side: THREE.DoubleSide })
+  const white = plastic('#d6d9e0', { roughness: 0.55, clearcoat: 0.1, side: THREE.DoubleSide })
   result.add(
     mesh(
       lathe(
@@ -141,7 +172,7 @@ export const elevatorShaft = (layout: ShaftLayout, control: string): THREE.Group
   )
   result.add(mesh(lintelFace, plastic('#1239c4', { roughness: 0.3, side: THREE.DoubleSide }), {}, 'lintel face'))
 
-  result.add(mesh(new THREE.PlaneGeometry(0.87, 1.6), decal(panelTexture(), { roughness: 0.4 }), { x: 0.18, y: 2.3, z: Math.sqrt((layout.radius - 0.06) ** 2 - 0.62 ** 2) - 0.01, ry: Math.PI }, 'ride panel'))
+  result.add(mesh(new THREE.PlaneGeometry(0.96, 1.79), decal(panelTexture(), { roughness: 0.55, clearcoat: 0.05 }), { x: 0.18, y: 2.11, z: Math.sqrt((layout.radius - 0.06) ** 2 - 0.68 ** 2) - 0.01, ry: Math.PI }, 'ride panel'))
 
   const button = group('down button', { y: layout.height + layout.band * 0.52, z: -layout.bandRadius - 0.01 })
   button.add(mesh(transform(cylinder(layout.band * 0.4, 0.06, 0.02, 48), { rx: -Math.PI / 2 }), plastic('#5d7392', { roughness: 0.45 })))
@@ -210,6 +241,6 @@ export const elevatorShaft = (layout: ShaftLayout, control: string): THREE.Group
   const ring = new THREE.RingGeometry(layout.radius * 0.98, layout.ring, 128, 1)
   ring.rotateX(-Math.PI / 2)
   result.add(mesh(ring, decal(ringTexture(layout.radius, layout.ring), { roughness: 0.4 }), { y: 0.012 }, 'floor ring'))
-  result.add(point('#fff2c8', 6, { x: 0.3, y: layout.height * 0.7, z: 0.2 }, { distance: 6, shadow: false }))
+  result.add(point('#fff2c8', 1.2, { x: 0.3, y: layout.height * 0.7, z: 0.2 }, { distance: 6, shadow: false }))
   return tagControl(result, control, undefined, {})
 }

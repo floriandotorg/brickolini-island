@@ -202,7 +202,7 @@ const FRAMES: Record<DeckWorld, readonly FrameSegment[]> = {
 
 const DECK_WORLDS: readonly DeckWorld[] = ['observe', 'seaview', 'elevopen', 'elevdown']
 
-const SHAFT: ShaftLayout = { x: -0.33, z: 2.95, radius: 1.0, height: 2.55, band: 0.5, bandRadius: 1.07, ring: 1.35, canopy: 3.3, canopyRadius: 3.7, opening: 1.0, shaftRadius: 1.65, shaftOpening: [1.2, 1.6] }
+const SHAFT: ShaftLayout = { x: -0.33, z: 2.95, radius: 1.0, height: 2.55, band: 0.5, bandRadius: 1.07, ring: 1.35, canopy: 3.3, canopyRadius: 3.7, opening: 1.3, shaftRadius: 1.65, shaftOpening: [1.2, 1.6] }
 
 interface SignSpec {
   base: readonly [number, number]
@@ -486,12 +486,12 @@ const buildDeck = (world: DeckWorld): THREE.Group => {
     if (object instanceof THREE.Mesh) {
       const transparent = !Array.isArray(object.material) && object.material.transparent
       object.castShadow = !transparent
-      object.receiveShadow = true
+      object.receiveShadow = object.name !== 'arrow'
     }
   })
   root.add(new THREE.HemisphereLight('#e4f0ff', '#2a3448', 0.35))
-  root.add(spot('#eef4ff', 12, deckPoint(0, 4, 0), deckPoint(0, 0, 0), { angle: 60, penumbra: 1 }))
-  root.add(sunThroughWindows({ center: deckPoint(PLAN.x, 0, PLAN.z), floor: FLOOR_Y, intensity: 2400, window: 4.2, sill: 2.2, top: 4.5 }))
+  root.add(spot('#eef4ff', 4, deckPoint(0, 4, 0), deckPoint(0, 0, 0), { angle: 60, penumbra: 1 }))
+  root.add(sunThroughWindows({ center: deckPoint(PLAN.x, 0, PLAN.z), floor: FLOOR_Y, intensity: 600, window: 4.2, sill: 2.2, top: 4.5 }))
   root.userData.island = true
   root.userData.isolateMaterials = true
   root.userData.camera = viewCamera(VIEWS[world])

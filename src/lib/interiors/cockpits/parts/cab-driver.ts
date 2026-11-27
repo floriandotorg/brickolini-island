@@ -41,11 +41,16 @@ export const driverWheel = (view: CabView, options: DriverOptions): THREE.Group 
   horn.position.z += hub * 0.5
   const root = group('driver', {}, [wheel, hornMount])
   root.updateMatrixWorld(true)
+  const hands = group('hands')
+  hands.userData.action = 'exit'
+  hands.userData.frame = true
+  hands.userData.press = { offset: [0, 0, 0] }
+  wheel.add(hands)
   const arms = group('arms')
   arms.userData.action = 'exit'
   arms.userData.frame = true
   arms.userData.press = { offset: [0, 0, 0] }
-  wheel.add(arms)
+  root.add(arms)
   const local = new THREE.Vector3()
   const tangent = new THREE.Vector3()
   const outward = new THREE.Vector3()
@@ -54,10 +59,20 @@ export const driverWheel = (view: CabView, options: DriverOptions): THREE.Group 
     local.set(Math.sin(angle), Math.cos(angle), 0).multiplyScalar(radius - rim)
     tangent.set(Math.cos(angle) * 0.25, -1, 0)
     outward.set(Math.sin(angle) * 0.4, 0, -1)
-    const hand = grip(minifigHand(options.hand), local.clone(), tangent, outward)
-    arms.add(hand)
-    const path = options.arms[n].map(point => wheel.worldToLocal(view.at(...point)))
-    arms.add(wrist(local, path[0], options.hand.outer * 0.42), sleeveArm(path, options.arm))
+    hands.add(grip(minifigHand(options.hand), local.clone(), tangent, outward))
+    const [cuff, elbow, shoulder] = options.arms[n].map(point => view.at(...point))
+    const cuffOnWheel = wheel.worldToLocal(cuff.clone())
+    const anchor = group('cuff')
+    anchor.position.copy(cuffOnWheel)
+    hands.add(wrist(local, cuffOnWheel, options.hand.outer * 0.42), anchor)
+    arms.add(sleeveArm([elbow, elbow.clone().lerp(shoulder, 0.5), shoulder], options.arm), forearm(options.arm, anchor, elbow))
   }
   return root
+}
+
+const forearm = (radius: number, anchor: THREE.Object3D, elbow: THREE.Vector3): THREE.Mesh => {
+  const sleeve = sleeveArm([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.5, 0), new THREE.Vector3(0, 1, 0)], radius)
+  sleeve.name = 'forearm'
+  sleeve.userData.stretch = { anchor, target: elbow.clone() }
+  return sleeve
 }

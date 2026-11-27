@@ -31,7 +31,7 @@ const plan = (points: [number, number][]): THREE.Shape => polygon(points)
 const shell = (room: THREE.Group): void => {
   const height = CEILING - FLOOR
   const wall = paint(WALL, 0.55)
-  room.add(mesh(box(24, 0.2, 24), paint('#716d62', 0.8), { x: -1, y: FLOOR - 0.1, z: -6 }, 'floor'))
+  room.add(mesh(box(24, 0.2, 24), paint('#7c7a73', 0.8), { x: -1, y: FLOOR - 0.1, z: -6 }, 'floor'))
   room.add(mesh(box(16.6, 0.2, 24), paint('#bdbab4', 0.9), { x: SIDE + 0.3 - 8.3, y: CEILING + 0.1, z: -6 }, 'ceiling'))
   room.add(mesh(box(4.4, height, 0.3), wall, { x: 1.25, y: FLOOR + height / 2, z: LEFT_WALL + 0.15 }, 'left wall'))
   room.add(sideWall())
@@ -173,7 +173,7 @@ const mapWall = (room: THREE.Group): void => {
   const centerX = (left + right) / 2
   const depth = 0.18
   const niche = group('map niche')
-  niche.add(mesh(box(width, top - bottom, 0.1), paint('#d8d6cf', 0.6), { x: centerX, y: (top + bottom) / 2, z: MAP_WALL + depth + 0.05 }))
+  niche.add(mesh(box(width, top - bottom, 0.1), paint('#efeeea', 0.6), { x: centerX, y: (top + bottom) / 2, z: MAP_WALL + depth + 0.05 }))
   const frame = paint('#2c2824', 0.6)
   niche.add(mesh(box(0.05, top - bottom, depth), frame, { x: left - 0.025, y: (top + bottom) / 2, z: MAP_WALL + depth / 2 }))
   niche.add(mesh(box(0.05, top - bottom, depth), frame, { x: right + 0.025, y: (top + bottom) / 2, z: MAP_WALL + depth / 2 }))
@@ -236,7 +236,7 @@ const desk = (room: THREE.Group): void => {
     [-0.1, LEFT_WALL],
   ]
   result.add(mesh(slab(plan(outline), FLOOR, 0.38, 0.04), plastic(BLUE), {}, 'desk base'))
-  const cream = paint('#ecd6a3', 0.48)
+  const cream = paint('#e2cb9c', 0.5)
   const bodyBottom = FLOOR + 0.38
   const bodyHeight = top - 0.14 - bodyBottom
   const inset: [number, number][] = [
@@ -337,12 +337,16 @@ export const buildHospital = (): THREE.Group => {
   for (const lamp of [lampLeft, lampRight]) {
     lamp.add(mesh(sphere(0.12, 32, 16), emissive('#fff8ec', 5), { y: 0.04, sy: 0.45 }, 'bulb'))
   }
-  room.add(spot('#f4f1ea', 12, { x: -1.2, y: -0.4, z: -3.2 }, { x: -1.2, y: CEILING, z: -3.0 }, { angle: 75, penumbra: 1 }))
+  for (const lamp of [lampLeft, lampRight]) {
+    room.add(spot('#fff3df', 4, { x: lamp.position.x, y: CEILING - 0.3, z: lamp.position.z }, { x: lamp.position.x, y: CEILING, z: lamp.position.z + 0.01 }, { angle: 85, penumbra: 1, decay: 1.2 }))
+  }
 
-  room.add(new THREE.HemisphereLight('#f4f2ee', '#c9c5bd', 0.55))
-  room.add(spot('#fff6e6', 700, { x: 9.5, y: 2.2, z: -7.2 }, { x: 0.7, y: 0.0, z: 0.2 }, { angle: 15, penumbra: 0.08, shadow: true, mapSize: 2048, radius: 1.5, far: 25 }))
-  room.add(spot('#fff1dd', 28, { x: 0.64, y: CEILING - 0.52, z: -3.0 }, { x: 0.0, y: FLOOR, z: -1.6 }, { angle: 60, penumbra: 0.8, shadow: true }))
-  room.add(spot('#fff1dd', 28, { x: -3.21, y: CEILING - 0.52, z: -2.9 }, { x: -4.2, y: FLOOR, z: -1.2 }, { angle: 60, penumbra: 0.8, shadow: true }))
-  room.add(spot('#f8f6f2', 55, { x: 1.4, y: 1.3, z: -7.8 }, { x: -2.6, y: -0.6, z: 0 }, { angle: 40, penumbra: 1, shadow: true, mapSize: 2048 }))
+  room.add(spot('#f1eee8', 1.4, { x: -1.2, y: -0.2, z: -4.2 }, { x: -1.2, y: CEILING, z: -3.8 }, { angle: 80, penumbra: 1, decay: 1.2 }))
+  room.add(new THREE.HemisphereLight('#efebe4', '#a19d95', 0.42))
+  room.add(spot('#ffe6c2', 210, { x: 9.5, y: 2.2, z: -7.2 }, { x: 0.7, y: 0.0, z: 0.2 }, { angle: 15, penumbra: 0.3, shadow: true, mapSize: 2048, radius: 3, far: 25 }))
+  room.add(spot('#fff1dd', 18, { x: 0.64, y: CEILING - 0.52, z: -3.0 }, { x: 0.0, y: FLOOR, z: -1.6 }, { angle: 60, penumbra: 1, shadow: true }))
+  room.add(spot('#fff1dd', 18, { x: -3.21, y: CEILING - 0.52, z: -2.9 }, { x: -4.2, y: FLOOR, z: -1.2 }, { angle: 60, penumbra: 1, shadow: true }))
+  room.add(spot('#f8f3ea', 32, { x: 1.4, y: 1.3, z: -7.8 }, { x: -2.6, y: -0.6, z: 0 }, { angle: 45, penumbra: 1, shadow: true, mapSize: 2048 }))
+  room.add(spot('#f2ede4', 30, { x: 1.0, y: 1.4, z: -8.8 }, { x: -3.4, y: FLOOR, z: -5.6 }, { angle: 55, penumbra: 1 }))
   return room
 }

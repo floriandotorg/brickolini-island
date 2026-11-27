@@ -27,14 +27,14 @@ const rightInner = (y: number): number => -1.34 - (y - 1.34) * 0.161
 const waterTexture = (): THREE.Texture =>
   canvasTexture(1024, 768, (context, width, height) => {
     const gradient = context.createLinearGradient(0, 0, 0, height)
-    gradient.addColorStop(0, '#4ad49c')
-    gradient.addColorStop(0.35, '#16b08e')
-    gradient.addColorStop(0.7, '#0e7a6e')
-    gradient.addColorStop(1, '#0a4e50')
+    gradient.addColorStop(0, '#2fbf94')
+    gradient.addColorStop(0.35, '#149e84')
+    gradient.addColorStop(0.7, '#0d6f66')
+    gradient.addColorStop(1, '#0a4648')
     context.fillStyle = gradient
     context.fillRect(0, 0, width, height)
     const glow = context.createRadialGradient(width * 0.5, -height * 0.05, 0, width * 0.5, -height * 0.05, height * 0.75)
-    glow.addColorStop(0, 'rgba(120,240,180,0.45)')
+    glow.addColorStop(0, 'rgba(120,240,180,0.25)')
     glow.addColorStop(1, 'rgba(160,255,200,0)')
     context.fillStyle = glow
     context.fillRect(0, 0, width, height)
@@ -42,7 +42,7 @@ const waterTexture = (): THREE.Texture =>
     for (let n = 0; n < 9; ++n) {
       const x = width * (0.18 + n * 0.08)
       const ray = context.createLinearGradient(x, 0, x + width * 0.08, height * 0.7)
-      ray.addColorStop(0, 'rgba(120,255,200,0.07)')
+      ray.addColorStop(0, 'rgba(120,255,200,0.035)')
       ray.addColorStop(1, 'rgba(120,255,200,0)')
       context.fillStyle = ray
       context.beginPath()
@@ -63,7 +63,7 @@ const waterTexture = (): THREE.Texture =>
       for (let n = 0; n < count; ++n) {
         const x = baseX + (random() - 0.5) * spread
         const top = height * (0.6 + random() * 0.22)
-        context.strokeStyle = `rgba(4,${40 + Math.floor(random() * 25)},38,0.9)`
+        context.strokeStyle = `rgba(4,${40 + Math.floor(random() * 25)},38,0.6)`
         context.lineWidth = 2 + random() * 3
         context.beginPath()
         context.moveTo(x, height)
@@ -79,10 +79,10 @@ const waterTexture = (): THREE.Texture =>
         }
       }
     }
-    context.fillStyle = 'rgba(5,48,40,0.85)'
+    context.fillStyle = 'rgba(5,48,40,0.55)'
     kelp(width * 0.36, width * 0.12, 22)
     kelp(width * 0.66, width * 0.12, 18)
-    context.fillStyle = 'rgba(200,255,240,0.5)'
+    context.fillStyle = 'rgba(200,255,240,0.3)'
     for (let n = 0; n < 40; ++n) {
       const x = width * (0.25 + random() * 0.5)
       const y = height * random() * 0.8
@@ -159,7 +159,7 @@ const windowWall = (room: THREE.Group): void => {
 }
 
 const floor = (room: THREE.Group): void => {
-  room.add(mesh(box(RUNWAY_LEFT - RUNWAY_RIGHT + 0.4, 0.3, SILL_FRONT + 14), paint('#3e3e3f', 0.8), { x: (RUNWAY_LEFT + RUNWAY_RIGHT) / 2, y: FLOOR - 0.15, z: SILL_FRONT - (SILL_FRONT + 14) / 2 }, 'runway'))
+  room.add(mesh(box(RUNWAY_LEFT - RUNWAY_RIGHT + 0.4, 0.3, SILL_FRONT + 14), paint('#79797b', 0.72), { x: (RUNWAY_LEFT + RUNWAY_RIGHT) / 2, y: FLOOR - 0.15, z: SILL_FRONT - (SILL_FRONT + 14) / 2 }, 'runway'))
   const blue = plastic('#0c3cb0', { roughness: 0.35 })
   const pitch = 0.245
   for (const [x0, x1] of [
@@ -479,10 +479,10 @@ export const buildJetskiBay = (): THREE.Group => {
   exit.position.set(-3.02, -1.06, WALL - 0.05)
   room.add(tagControl(exit, 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
 
-  room.add(new THREE.HemisphereLight('#d6f0ff', '#2a3a30', 0.12))
-  room.add(spot('#fff6e8', 700, { x: 8, y: 6, z: -6 }, { x: 1.5, y: -1.8, z: 1.5 }, { angle: 58, penumbra: 0.8, shadow: true, mapSize: 2048, radius: 4 }))
+  room.add(new THREE.HemisphereLight('#d6f0ff', '#3a4640', 0.3))
+  room.add(spot('#fff6e8', 520, { x: 8, y: 6, z: -6 }, { x: 1.5, y: -1.8, z: 1.5 }, { angle: 60, penumbra: 0.9, shadow: true, mapSize: 2048, radius: 5 }))
   room.add(spot('#e8f0ff', 90, { x: -6, y: 5, z: -7 }, { x: -1, y: -1.5, z: 3 }, { angle: 40, penumbra: 1 }))
-  room.add(spot('#7dffd2', 120, { x: 1.4, y: 3, z: 8.5 }, { x: 1.4, y: -1, z: 3 }, { angle: 50, penumbra: 1 }))
+  room.add(spot('#7dffd2', 60, { x: 1.4, y: 3, z: 8.5 }, { x: 1.4, y: -1, z: 3 }, { angle: 50, penumbra: 1 }))
   tuneEnvironment(room, 0.2)
   return room
 }

@@ -52,22 +52,17 @@ const octanLogo = (context: CanvasRenderingContext2D, cx: number, cy: number, ra
   context.beginPath()
   wave(radius * 0.02)
   context.stroke()
-  context.strokeStyle = '#f4f4f0'
-  context.lineWidth = radius * 0.26
-  context.beginPath()
-  wave(radius * 0.02)
-  context.stroke()
   context.restore()
 }
 
 const signTexture = (): THREE.Texture =>
   canvasTexture(2048, 288, (context, width, height) => {
     const gradient = context.createLinearGradient(0, 0, 0, height)
-    gradient.addColorStop(0, '#d0d0cc')
-    gradient.addColorStop(1, '#b2b2ae')
+    gradient.addColorStop(0, '#26272a')
+    gradient.addColorStop(1, '#121214')
     context.fillStyle = gradient
     context.fillRect(0, 0, width, height)
-    context.fillStyle = 'rgba(255,255,255,0.7)'
+    context.fillStyle = 'rgba(255,255,255,0.12)'
     for (let n = 0; n < 34; ++n) {
       context.beginPath()
       context.arc(width * (0.03 + n * 0.0285), height * 0.07, height * 0.018, 0, Math.PI * 2)
@@ -94,7 +89,7 @@ const signTexture = (): THREE.Texture =>
     context.translate(width * 0.955, height * 0.55)
     context.rotate(-Math.PI / 2)
     context.font = `${height * 0.07}px Arial, sans-serif`
-    context.fillStyle = '#444444'
+    context.fillStyle = '#5a5a5e'
     context.textAlign = 'center'
     context.fillText('RACING', 0, 0)
     context.restore()
@@ -135,8 +130,8 @@ const gate = (room: THREE.Group): void => {
   const sign = group('octan sign')
   const signWidth = POST_LEFT[1] - POST_RIGHT[0] + 0.05
   const signCenter = (POST_LEFT[1] + POST_RIGHT[0]) / 2
-  sign.add(mesh(roundedBox(signWidth, SIGN_TOP - SIGN_BOTTOM, WALL - GATE_FRONT + 0.3, 0.04), plastic('#d4d4d0', { roughness: 0.4 }), { x: signCenter, y: (SIGN_TOP + SIGN_BOTTOM) / 2, z: (GATE_FRONT + WALL + 0.3) / 2 }))
-  sign.add(mesh(new THREE.PlaneGeometry(signWidth - 0.08, SIGN_TOP - SIGN_BOTTOM - 0.06), printed(signTexture(), { roughness: 0.35 }), { x: signCenter, y: (SIGN_TOP + SIGN_BOTTOM) / 2, z: GATE_FRONT - 0.002, ry: facingCamera }))
+  sign.add(mesh(roundedBox(signWidth, SIGN_TOP - SIGN_BOTTOM, WALL - GATE_FRONT + 0.3, 0.04), plastic('#1c1c1f', { roughness: 0.4 }), { x: signCenter, y: (SIGN_TOP + SIGN_BOTTOM) / 2, z: (GATE_FRONT + WALL + 0.3) / 2 }))
+  sign.add(mesh(new THREE.PlaneGeometry(signWidth - 0.08, SIGN_TOP - SIGN_BOTTOM - 0.06), printed(signTexture(), { roughness: 0.42, clearcoat: 0.1 }), { x: signCenter, y: (SIGN_TOP + SIGN_BOTTOM) / 2, z: GATE_FRONT - 0.002, ry: facingCamera }))
   room.add(sign)
   const frame = plastic('#a9ada3', { roughness: 0.35 })
   for (const [x0, x1] of [POST_LEFT, POST_RIGHT]) {
@@ -162,11 +157,11 @@ const gate = (room: THREE.Group): void => {
     room.add(mesh(transform(roundedBox(0.12, 2.95, 0.14, 0.03), { rz: outward * 0.08 }), frame, { x: (outward > 0 ? x1 : x0) + outward * 0.14, y: 1.55, z: GATE_FRONT + 0.3 }, 'strut'))
   }
   const back = canvasTexture(64, 512, (context, width, height) => {
-    context.fillStyle = '#1f1f22'
+    context.fillStyle = '#2e2e33'
     context.fillRect(0, 0, width, height)
     const gradient = context.createLinearGradient(0, height * 0.52, 0, height)
-    gradient.addColorStop(0, '#2c3c5c')
-    gradient.addColorStop(1, '#3a4e78')
+    gradient.addColorStop(0, '#3c4c78')
+    gradient.addColorStop(1, '#52659a')
     context.fillStyle = gradient
     context.fillRect(0, height * 0.52, width, height * 0.48)
   })
@@ -181,7 +176,7 @@ const gate = (room: THREE.Group): void => {
 
 const runway = (room: THREE.Group): void => {
   const near = -14
-  room.add(mesh(box(CURB_LEFT[0] - CURB_RIGHT[1], 0.3, THRESHOLD_FRONT - near), paint('#58585a', 0.72), { x: (CURB_LEFT[0] + CURB_RIGHT[1]) / 2, y: FLOOR - 0.15, z: (THRESHOLD_FRONT + near) / 2 }, 'runway'))
+  room.add(mesh(box(CURB_LEFT[0] - CURB_RIGHT[1], 0.3, THRESHOLD_FRONT - near), paint('#333336', 0.78), { x: (CURB_LEFT[0] + CURB_RIGHT[1]) / 2, y: FLOOR - 0.15, z: (THRESHOLD_FRONT + near) / 2 }, 'runway'))
   const yellow = plastic('#f4c400', { roughness: 0.32 })
   const red = plastic('#a8101a', { roughness: 0.35 })
   for (const [x0, x1] of [CURB_LEFT, CURB_RIGHT]) {
@@ -545,10 +540,10 @@ export const buildRaceCarBay = (): THREE.Group => {
   exit.position.set(-4.86, 1.38, WALL - 0.05)
   room.add(tagControl(exit, 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
 
-  room.add(new THREE.HemisphereLight('#eef2ff', '#5a5a50', 0.18))
-  room.add(spot('#fff6e6', 1150, { x: 9, y: 9, z: -5 }, { x: 0, y: 0.5, z: 4 }, { angle: 45, penumbra: 0.7, shadow: true, mapSize: 2048, radius: 4 }))
-  room.add(spot('#e4ecff', 160, { x: -7, y: 6, z: -7 }, { x: -1, y: 0.5, z: 4 }, { angle: 45, penumbra: 1 }))
-  room.add(spot('#ffffff', 18, { x: -0.3, y: 2.8, z: 4.4 }, { x: -0.3, y: 0.3, z: 7.8 }, { angle: 60, penumbra: 1 }))
+  room.add(new THREE.HemisphereLight('#eef2ff', '#5a5a50', 0.45))
+  room.add(spot('#fff6e6', 640, { x: 9, y: 9, z: -5 }, { x: 0, y: 0.5, z: 4 }, { angle: 50, penumbra: 0.9, shadow: true, mapSize: 2048, radius: 5 }))
+  room.add(spot('#e4ecff', 100, { x: -7, y: 6, z: -7 }, { x: -1, y: 0.5, z: 4 }, { angle: 45, penumbra: 1 }))
+  room.add(spot('#ffffff', 7, { x: -0.3, y: 2.8, z: 4.4 }, { x: -0.3, y: 0.3, z: 7.8 }, { angle: 70, penumbra: 1 }))
   tuneEnvironment(room, 0.22)
   return room
 }

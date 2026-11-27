@@ -2,9 +2,9 @@ import * as THREE from 'three'
 import { group, mesh } from '../../kit/bricks.ts'
 import { canvasTexture, circle, drawInfoGlyph, roundedRectPath } from '../../kit/decals.ts'
 import { cylinder, lathe, merge, ring, roundedBox, transform } from '../../kit/geometry.ts'
-import { decal, glass, paint, plastic, printed } from '../../kit/materials.ts'
-import { point, spot, windowGobo } from '../../kit/room.ts'
-import { BLUE, floorEmblem, RED, railing, shadeLamp, signPost, smoothPath } from './parts.ts'
+import { decal, glass, plastic, printed } from '../../kit/materials.ts'
+import { point } from '../../kit/room.ts'
+import { BLUE, shadeLamp } from './parts.ts'
 
 export type RingView = 'infodoor' | 'elevbott'
 
@@ -18,45 +18,7 @@ const VIEWS: Record<RingView, { x: number; z: number; angle: number }> = {
   infodoor: { x: 0.07, z: -14.16, angle: SECTOR_ANGLE.door },
 }
 
-const WALL_COLOR = '#8fc3f2'
-
-const DOME = 0.24
-
-const ceilingHeight = (radius: number): number => HEIGHT + DOME * Math.max(0, RADIUS - radius)
-
-const WALL_GAPS: [number, number][] = [
-  [SECTOR_ANGLE.elevator - 0.27, SECTOR_ANGLE.elevator + 0.27],
-  [SECTOR_ANGLE.door - 0.36, SECTOR_ANGLE.door + 0.36],
-]
-
-const shell = (room: THREE.Group): void => {
-  room.add(mesh(transform(new THREE.CircleGeometry(RADIUS + 0.4, 96), { rx: -Math.PI / 2 }), paint('#262729', 0.45), {}, 'floor'))
-  const wallMaterial = paint(WALL_COLOR, 0.8)
-  wallMaterial.side = THREE.BackSide
-  for (let n = 0; n < WALL_GAPS.length; ++n) {
-    const start = WALL_GAPS[n][1]
-    const end = WALL_GAPS[(n + 1) % WALL_GAPS.length][0] + (n + 1 === WALL_GAPS.length ? Math.PI * 2 : 0)
-    const wall = mesh(new THREE.CylinderGeometry(RADIUS, RADIUS, HEIGHT, 96, 1, true, start, end - start), wallMaterial, { y: HEIGHT / 2 }, 'wall')
-    wall.castShadow = false
-    room.add(wall)
-  }
-  const ceiling = mesh(
-    lathe(
-      [
-        [0, ceilingHeight(0)],
-        [RADIUS, HEIGHT],
-        [RADIUS + 1.8, HEIGHT],
-      ],
-      96,
-    ),
-    new THREE.MeshStandardMaterial({ color: '#6f8fc4', roughness: 0.85, side: THREE.DoubleSide }),
-    {},
-    'ceiling',
-  )
-  ceiling.castShadow = false
-  room.add(ceiling)
-  room.add(mesh(ring(RADIUS + 0.01, RADIUS - 0.08, 0.14, 0, Math.PI * 2, 128), plastic(BLUE, { roughness: 0.35 }), {}, 'skirting'))
-}
+export type CeilingAt = (x: number, z: number) => number
 
 const sectorFrame = (name: string, angle: number): THREE.Group => group(name, { ry: angle })
 
@@ -86,11 +48,12 @@ const windowPanel = (fromDegrees: number, toDegrees: number, bottom: number, top
   return result
 }
 
-const ceilingLamp = (angleDegrees: number, distance: number, size: { top: number; bottom: number; height: number; topY: number }): THREE.Group => {
+const ceilingLamp = (sectorAngle: number, angleDegrees: number, distance: number, size: { top: number; bottom: number; height: number; topY: number }, ceiling: CeilingAt): THREE.Group => {
   const angle = THREE.MathUtils.degToRad(angleDegrees)
   const lamp = shadeLamp('#4f78d8', size.top, size.bottom, size.height)
   lamp.position.set(Math.sin(angle) * distance, size.topY - size.height, Math.cos(angle) * distance)
-  const stem = ceilingHeight(distance) - size.topY + 0.05
+  const world = lamp.position.clone().applyAxisAngle(UP, sectorAngle)
+  const stem = ceiling(world.x, world.z) - size.topY + 0.05
   lamp.add(mesh(cylinder(0.03, stem, 0.005, 12), plastic('#d7dde6', { roughness: 0.3 }), { y: size.height - 0.02 }))
   lamp.add(point('#e6f0ff', 0.9, { x: 0, y: size.height * 0.5, z: 0 }, { distance: 4 }))
   return lamp
@@ -156,7 +119,7 @@ const studColumn = (height: number, pitch: number, radius: number): THREE.Buffer
   return merge(parts)
 }
 
-const elevatorSector = (controls: Map<string, THREE.Object3D>): THREE.Group => {
+export const elevatorSector = (controls: Map<string, THREE.Object3D>, ceiling: CeilingAt): THREE.Group => {
   const sector = sectorFrame('elevator sector', SECTOR_ANGLE.elevator)
   const center = 3.32
   const disk = group('elevator base', { z: center })
@@ -211,7 +174,7 @@ const elevatorSector = (controls: Map<string, THREE.Object3D>): THREE.Group => {
   ]) {
     sector.add(windowPanel(from, to, 0.48, 1.86))
   }
-  sector.add(ceilingLamp(33, 3.75, ELEVATOR_LAMP), ceilingLamp(-33, 3.75, ELEVATOR_LAMP))
+  sector.add(ceilingLamp(SECTOR_ANGLE.elevator, 33, 3.75, ELEVATOR_LAMP, ceiling), ceilingLamp(SECTOR_ANGLE.elevator, -33, 3.75, ELEVATOR_LAMP, ceiling))
   return sector
 }
 
@@ -253,7 +216,7 @@ const infoBadgeTexture = (): THREE.Texture =>
     drawInfoGlyph(context, size / 2, size / 2 + size * 0.02, size * 0.82, '#6a1010')
   })
 
-const doorSector = (controls: Map<string, THREE.Object3D>): THREE.Group => {
+export const doorSector = (controls: Map<string, THREE.Object3D>, ceiling: CeilingAt): THREE.Group => {
   const sector = sectorFrame('door sector', SECTOR_ANGLE.door)
   const center = 4.06
   const radius = 1.56
@@ -307,264 +270,15 @@ const doorSector = (controls: Map<string, THREE.Object3D>): THREE.Group => {
   ]) {
     sector.add(windowPanel(from, to, 0.62, 1.82))
   }
-  sector.add(ceilingLamp(33, 3.2, DOOR_LAMP), ceilingLamp(-33, 3.2, DOOR_LAMP))
+  sector.add(ceilingLamp(SECTOR_ANGLE.door, 33, 3.2, DOOR_LAMP, ceiling), ceilingLamp(SECTOR_ANGLE.door, -33, 3.2, DOOR_LAMP, ceiling))
   return sector
 }
 
-const RAILING_SEGMENTS: [number, number][][] = [
-  [
-    [114, 2.69],
-    [118, 2.76],
-    [125, 2.86],
-    [131, 2.85],
-    [138, 2.83],
-    [146, 2.88],
-    [152, 2.93],
-  ],
-  [
-    [207, 3.03],
-    [216, 3.05],
-    [222, 3.08],
-    [230, 3.03],
-    [250, 2.95],
-    [290, 2.82],
-    [330, 2.74],
-    [360, 2.72],
-    [385, 2.78],
-    [400, 2.8],
-    [406, 2.76],
-    [412, 2.71],
-    [420, 2.68],
-    [426, 2.68],
-  ],
-]
+export const SHARED_SIGN = new THREE.Vector3(2.038, 0, -1.898)
+export const ELEVATOR_SIGN = new THREE.Vector3(1.977, 0, 1.868)
+export const DOOR_SIGN = new THREE.Vector3(-2.124, 0, -2.147)
+export const RING_RADIUS = RADIUS
 
-const SHARED_SIGN = new THREE.Vector3(2.038, 0, -1.898)
-const ELEVATOR_SIGN = new THREE.Vector3(1.977, 0, 1.868)
-const DOOR_SIGN = new THREE.Vector3(-2.124, 0, -2.147)
-const CAMERAS: Record<RingView, THREE.Vector3> = { elevbott: new THREE.Vector3(-1.61, 0, -0.016), infodoor: new THREE.Vector3(0.016, 0, 1.91) }
-const RAIL_HEIGHT = 0.57
-const PLATE_HEIGHT = 0.07
-const PLATE_OUTSET = 0.1
-export const PLATE_NAME = 'railing base plate'
-const PLATE_TARGETS: RingView[] = ['infodoor', 'elevbott']
+const UP = new THREE.Vector3(0, 1, 0)
 
-const interpolate = (points: readonly [number, number][], degrees: number): number => {
-  if (degrees <= points[0][0]) {
-    return points[0][1]
-  }
-  for (let n = 1; n < points.length; ++n) {
-    if (degrees <= points[n][0]) {
-      const t = (degrees - points[n - 1][0]) / (points[n][0] - points[n - 1][0])
-      return points[n - 1][1] + (points[n][1] - points[n - 1][1]) * t
-    }
-  }
-  return points[points.length - 1][1]
-}
-
-const INFODOOR_PLATE: [number, number][] = [
-  [124, 2.46],
-  [131, 2.52],
-  [138, 2.5],
-  [145, 2.43],
-  [148, 2.38],
-  [152, 2.45],
-]
-
-const ELEVBOTT_PLATE: [number, number][] = [
-  [116, 2.14],
-  [125, 2.19],
-  [133, 2.22],
-  [140, 2.19],
-  [146, 2.12],
-  [152, 2.07],
-]
-
-const plateInnerRadius = (view: RingView, segment: number, degrees: number): number => {
-  if (segment === 0) {
-    return interpolate(view === 'infodoor' ? INFODOOR_PLATE : ELEVBOTT_PLATE, degrees)
-  }
-  return interpolate(
-    [
-      [205, 2.78],
-      [240, 2.78],
-      [300, 2.5],
-      [340, 2.22],
-      [390, 2.18],
-      [400, 2.1],
-      [412, 2.15],
-      [426, 2.15],
-    ],
-    degrees,
-  )
-}
-
-const plateRing = (segment: readonly [number, number][], inner: (degrees: number) => number): number[] => {
-  const positions: number[] = []
-  const from = segment[0][0]
-  const to = segment[segment.length - 1][0]
-  const samples = Math.max(16, Math.round((to - from) / 1.5))
-  for (let n = 0; n <= samples; ++n) {
-    const degrees = from + ((to - from) * n) / samples
-    const angle = THREE.MathUtils.degToRad(degrees)
-    const outer = interpolate(segment, degrees) + PLATE_OUTSET
-    const innerRadius = inner(degrees)
-    for (const [radius, y] of [
-      [innerRadius, 0.002],
-      [innerRadius, PLATE_HEIGHT],
-      [outer, PLATE_HEIGHT],
-      [outer, 0.002],
-    ]) {
-      positions.push(Math.sin(angle) * radius, y, Math.cos(angle) * radius)
-    }
-  }
-  return positions
-}
-
-const plateIndices = (rings: number): number[] => {
-  const indices: number[] = []
-  for (let n = 0; n < rings - 1; ++n) {
-    const a = n * 4
-    const b = a + 4
-    for (const [p, q] of [
-      [0, 1],
-      [1, 2],
-      [2, 3],
-    ]) {
-      indices.push(a + p, b + p, a + q, a + q, b + p, b + q)
-    }
-  }
-  const last = (rings - 1) * 4
-  indices.push(0, 1, 2, 0, 2, 3, last, last + 2, last + 1, last, last + 3, last + 2)
-  return indices
-}
-
-const railingPlate = (): THREE.Mesh => {
-  const base: number[] = []
-  const targets: number[][] = PLATE_TARGETS.map(() => [])
-  const indices: number[] = []
-  for (const [index, segment] of RAILING_SEGMENTS.entries()) {
-    const offset = base.length / 3
-    const variants = PLATE_TARGETS.map(view => plateRing(segment, degrees => plateInnerRadius(view, index, degrees)))
-    const neutral = variants[0].map((value, n) => (value + variants[1][n]) / 2)
-    base.push(...neutral)
-    for (const [n, variant] of variants.entries()) {
-      targets[n].push(...variant)
-    }
-    indices.push(...plateIndices(neutral.length / 12).map(value => value + offset))
-  }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(base, 3))
-  geometry.setIndex(indices)
-  geometry.morphAttributes.position = targets.map(target => new THREE.Float32BufferAttribute(target, 3))
-  geometry.morphTargetsRelative = false
-  geometry.computeVertexNormals()
-  return mesh(geometry, plastic(RED, { roughness: 0.35, side: THREE.DoubleSide }), {}, PLATE_NAME)
-}
-
-export const setPlateView = (root: THREE.Object3D, view: RingView): void => {
-  const plate = root.getObjectByName(PLATE_NAME)
-  if (plate instanceof THREE.Mesh && plate.morphTargetInfluences != null) {
-    plate.morphTargetInfluences.fill(0)
-    plate.morphTargetInfluences[PLATE_TARGETS.indexOf(view)] = 1
-  }
-}
-
-const polarPath = (points: readonly [number, number][]): THREE.Vector2[] =>
-  smoothPath(
-    points.map(([degrees, radius]): [number, number] => {
-      const angle = THREE.MathUtils.degToRad(degrees)
-      return [Math.sin(angle) * radius, Math.cos(angle) * radius]
-    }),
-    Math.max(24, points.length * 14),
-  )
-
-const facing = (position: THREE.Vector3, towards: THREE.Vector3[]): number => {
-  const direction = new THREE.Vector3()
-  for (const target of towards) {
-    direction.add(target.clone().sub(position).setY(0).normalize())
-  }
-  return Math.atan2(-direction.x, -direction.z)
-}
-
-const railings = (arrowView: RingView, controls: Map<string, Map<string, THREE.Object3D>>): THREE.Group => {
-  const result = group('vestibule railing')
-  for (const segment of RAILING_SEGMENTS) {
-    result.add(railing(polarPath(segment), 0, { height: RAIL_HEIGHT, spacing: 0.34, postEvery: 2, topWidth: 0.2 }))
-  }
-  result.add(railingPlate())
-  const place = (direction: 'left' | 'right', position: THREE.Vector3, viewers: RingView[]): THREE.Object3D => {
-    const post = signPost(direction, { radius: 0.2, pole: 0.54 })
-    post.root.position.set(position.x, RAIL_HEIGHT, position.z)
-    post.root.rotation.y = facing(
-      position,
-      viewers.map(view => CAMERAS[view]),
-    )
-    result.add(post.root)
-    return post.sign
-  }
-  const shared = place(arrowView === 'elevbott' ? 'left' : 'right', SHARED_SIGN, ['elevbott', 'infodoor'])
-  const elevatorSign = place('right', ELEVATOR_SIGN, ['elevbott'])
-  const doorSign = place('left', DOOR_SIGN, ['infodoor'])
-  controls.set(
-    'elevbott',
-    new Map([
-      ['LeftArrow_Ctl', shared],
-      ['RightArrow_Ctl', elevatorSign],
-    ]),
-  )
-  controls.set(
-    'infodoor',
-    new Map([
-      ['LeftArrow_Ctl', doorSign],
-      ['RightArrow_Ctl', shared],
-    ]),
-  )
-  return result
-}
-
-const lights = (view: RingView): THREE.Group => {
-  const result = group('ring lights')
-  result.add(new THREE.HemisphereLight('#dbe9ff', '#3a3f4a', 0.6))
-  const local = (angleDegrees: number, distance: number, y: number): THREE.Vector3 => {
-    const angle = THREE.MathUtils.degToRad(angleDegrees) + VIEWS[view].angle
-    return new THREE.Vector3(Math.sin(angle) * distance, y, Math.cos(angle) * distance)
-  }
-  for (const side of [1, -1]) {
-    result.add(spot('#eaf2ff', 14, local(side * 37, 3.0, HEIGHT - 0.3), local(side * 30, 2.2, 0), { angle: 60, penumbra: 1, shadow: false }))
-  }
-  result.add(spot('#fff0cc', 900, local(-140, 6.2, 2.05), local(32, 2.6, 0.5), { angle: 20, penumbra: 0.3, shadow: true, map: windowGobo(2, 2, 0.12), mapSize: 2048 }))
-  result.add(spot('#f4f8ff', 40, local(180, 2.5, HEIGHT - 0.2), local(0, 3.4, 0.6), { angle: 38, penumbra: 1, shadow: false }))
-  return result
-}
-
-export const RING_FLOOR = FLOOR
-
-export const ringViewPlacement = (view: RingView): { x: number; z: number; angle: number } => VIEWS[view]
-
-export interface RingVestibule {
-  vestibule: THREE.Group
-  elevatorControls: Map<string, THREE.Object3D>
-  doorControls: Map<string, THREE.Object3D>
-}
-
-export const buildRingVestibule = (arrowView: RingView): RingVestibule => {
-  const vestibule = group('round vestibule')
-  shell(vestibule)
-  vestibule.add(floorEmblem(1.38, Math.PI))
-  const elevatorControls = new Map<string, THREE.Object3D>()
-  const doorControls = new Map<string, THREE.Object3D>()
-  vestibule.add(elevatorSector(elevatorControls))
-  vestibule.add(doorSector(doorControls))
-  const arrows = new Map<string, Map<string, THREE.Object3D>>()
-  vestibule.add(railings(arrowView, arrows))
-  for (const [name, object] of arrows.get('elevbott') ?? []) {
-    elevatorControls.set(name, object)
-  }
-  for (const [name, object] of arrows.get('infodoor') ?? []) {
-    doorControls.set(name, object)
-  }
-  return { vestibule, elevatorControls, doorControls }
-}
-
-export const buildRingLights = (view: RingView): THREE.Group => lights(view)
+export const ringToView = (view: RingView): THREE.Matrix4 => new THREE.Matrix4().makeTranslation(VIEWS[view].x, FLOOR, VIEWS[view].z).multiply(new THREE.Matrix4().makeRotationY(-VIEWS[view].angle))

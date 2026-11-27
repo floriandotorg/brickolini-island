@@ -24,6 +24,15 @@ const LEAN_RESPONSE = 5
 const STEER_RESPONSE = 8
 const LEAN_PIVOT = new THREE.Vector3(0, -1.4, -0.6)
 const FORWARD_AXIS = new THREE.Vector3(0, 0, 1)
+const UP_AXIS = new THREE.Vector3(0, 1, 0)
+
+interface Stretch {
+  object: THREE.Object3D
+  anchor: THREE.Object3D
+  target: THREE.Vector3
+}
+
+const isStretchTag = (value: unknown): value is { anchor: THREE.Object3D; target: THREE.Vector3 } => value != null && typeof value === 'object' && 'anchor' in value && value.anchor instanceof THREE.Object3D && 'target' in value && value.target instanceof THREE.Vector3
 
 export const configureInteriorCamera = (camera: THREE.PerspectiveCamera, width: number, height: number, frameWidth = 640): void => {
   const aspect = Math.max(1, width) / Math.max(1, height)
@@ -168,6 +177,7 @@ export class VehicleInterior {
   private readonly _pointer = new THREE.Vector2()
   private readonly _meters: Meter[] = []
   private readonly _steers: Steer[] = []
+  private readonly _stretches: Stretch[] = []
   private readonly _pressables: Pressable[] = []
   private readonly _pressed = new Set<Pressable>()
   private readonly _indicators: { object: THREE.Object3D; index: number }[] = []
@@ -175,6 +185,8 @@ export class VehicleInterior {
   private readonly _localPlane = new THREE.Plane()
   private readonly _leanOffset = new THREE.Vector3()
   private readonly _steerRotation = new THREE.Quaternion()
+  private readonly _stretchFrom = new THREE.Vector3()
+  private readonly _stretchDirection = new THREE.Vector3()
   private _disabled: readonly InteriorAction[] = []
   public readonly lighting: InteriorLighting = {
     worldShadowMap0: { value: null },
@@ -254,6 +266,10 @@ export class VehicleInterior {
         const axis: unknown = object.userData.steerAxis
         this._steers.push({ object, rest: object.quaternion.clone(), axis: Array.isArray(axis) ? new THREE.Vector3(...axis.map(Number)) : new THREE.Vector3(0, 1, 0), angle: steer })
       }
+      const stretch: unknown = object.userData.stretch
+      if (isStretchTag(stretch)) {
+        this._stretches.push({ object, anchor: stretch.anchor, target: stretch.target })
+      }
       const indicator: unknown = object.userData.indicator
       if (typeof indicator === 'number') {
         this._indicators.push({ object, index: indicator })
@@ -279,6 +295,7 @@ export class VehicleInterior {
       }
     }
     this._model = model
+    this.updateStretches()
     this._frameWidth = measureFrameWidth(model)
     for (const material of this.materials) {
       hookLighting(material, this.lighting)
@@ -307,12 +324,30 @@ export class VehicleInterior {
     this._lean = THREE.MathUtils.damp(this._lean, target * MAX_LEAN, LEAN_RESPONSE, delta)
     this._steer = THREE.MathUtils.damp(this._steer, target, STEER_RESPONSE, delta)
     for (const steer of this._steers) {
-      steer.object.quaternion.copy(steer.rest).multiply(this._steerRotation.setFromAxisAngle(steer.axis, -this._steer * steer.angle))
+      steer.object.quaternion.copy(steer.rest).multiply(this._steerRotation.setFromAxisAngle(steer.axis, this._steer * steer.angle))
     }
+    this.updateStretches()
     this._model.quaternion.setFromAxisAngle(FORWARD_AXIS, this._lean)
     const hidden = 1 - this._reveal
     this._model.position.copy(LEAN_PIVOT).sub(this._leanOffset.copy(LEAN_PIVOT).applyQuaternion(this._model.quaternion))
     this._model.position.y -= hidden * hidden * 0.9
+  }
+
+  private updateStretches(): void {
+    for (const stretch of this._stretches) {
+      const parent = stretch.object.parent
+      if (parent == null) {
+        continue
+      }
+      stretch.anchor.updateWorldMatrix(true, false)
+      parent.updateWorldMatrix(true, false)
+      const from = parent.worldToLocal(stretch.anchor.getWorldPosition(this._stretchFrom))
+      this._stretchDirection.subVectors(stretch.target, from)
+      stretch.object.position.copy(from)
+      const length = this._stretchDirection.length()
+      stretch.object.quaternion.setFromUnitVectors(UP_AXIS, this._stretchDirection.normalize())
+      stretch.object.scale.set(1, length, 1)
+    }
   }
 
   public setMeters(speed: number, fuel: number): void {
@@ -384,6 +419,7 @@ export class VehicleInterior {
     this.release()
     this._meters.length = 0
     this._steers.length = 0
+    this._stretches.length = 0
     this._pressables.length = 0
     this._indicators.length = 0
     if (this._model != null) {

@@ -56,6 +56,9 @@ import type { PlayerMovement } from '../lib/world/player-movement'
 import { bakeShoreline, type Shoreline } from '../lib/world/shoreline.ts'
 import { World, type WorldName } from '../lib/world/world'
 
+const APPROACH_SECONDS = 0.55
+const APPROACH_DISTANCE = 7
+
 export type IsleParam = {
   music?: import('../lib/action-types').AudioAction
   camLocation?: number
@@ -1145,8 +1148,45 @@ export abstract class IsleBase extends World {
     return null
   }
 
+  private _approach: { target: THREE.Vector3; position: THREE.Vector3; quaternion: THREE.Quaternion; facing: THREE.Quaternion; elapsed: number; resolve: () => void } | null = null
+
+  public approach(target: THREE.Vector3): Promise<void> {
+    if (!getSettings().interiors3d || this.currentVehicle != null) {
+      return Promise.resolve()
+    }
+    engine.holdInput()
+    this._approach?.resolve()
+    const camera = this.camera
+    camera.updateMatrixWorld()
+    const local = camera.parent == null ? target.clone() : camera.parent.worldToLocal(target.clone())
+    const facing = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(camera.position, local, camera.up))
+    return new Promise(resolve => {
+      this._approach = { target: local, position: camera.position.clone(), quaternion: camera.quaternion.clone(), facing, elapsed: 0, resolve }
+    })
+  }
+
+  private updateApproach(delta: number): void {
+    const approach = this._approach
+    if (approach == null) {
+      return
+    }
+    approach.elapsed += delta
+    const progress = Math.min(1, approach.elapsed / APPROACH_SECONDS)
+    const eased = progress * progress * (3 - 2 * progress)
+    const distance = Math.min(APPROACH_DISTANCE, approach.position.distanceTo(approach.target) * 0.5)
+    this.camera.position.copy(approach.position).addScaledVector(approach.target.clone().sub(approach.position).normalize(), distance * eased)
+    this.camera.quaternion.slerpQuaternions(approach.quaternion, approach.facing, eased * 0.6)
+    this.motionBlurAlways = true
+    if (progress >= 1) {
+      this._approach = null
+      this.motionBlurAlways = false
+      approach.resolve()
+    }
+  }
+
   public override update(delta: number): void {
     super.update(delta)
+    this.updateApproach(delta)
 
     this._updateSun()
     this.ambient.tick(delta)
@@ -1169,6 +1209,8 @@ export abstract class IsleBase extends World {
   }
 
   public override dispose(): void {
+    this._approach?.resolve()
+    this._approach = null
     this._dashboard.dispose()
     this._contactShadows?.dispose()
     this._grass?.dispose()

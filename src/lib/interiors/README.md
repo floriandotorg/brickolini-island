@@ -19,9 +19,25 @@ Tags (`tags.ts`):
 | root `userData.island`                             | Room inside the island world: island lights and environment are kept.                                                                                          |
 | root `userData.hide`                               | Island ROIs hidden while the room is shown.                                                                                                                    |
 
+## Info center (`rooms/rotunda/`, `src/lib/world/rotunda-walker.ts`)
+
+The four info center views (`infomain`, `infoscor`, `infodoor`, `elevbott`) share one room built in the hall frame (the `infomain` frame). `layout.ts` places every view so that its original camera lands on the same standpoint with the same eye height, rotated in 90° steps and scaled about the camera (`viewToHall`). Each world shows the hall through `hallToView`, so its original 3D content still lines up, and spot/point lights are compensated for the scale.
+
+`RotundaWalker` drives the camera in those worlds:
+
+- Arrow signs turn the camera 90° (with motion blur) to the next view and then switch worlds with the `seamless` transition. Neighbouring views are preloaded, and their original objects (score cube, infoman, plants) are mirrored as static proxies so nothing pops in.
+- Arrow keys or WASD walk (Q/E strafe), dragging on empty space looks around. The walk area is the railing ring.
+- Clicking a control of another view turns to that view and presses it there.
+
+The registration book flies from the desk and opens (`rooms/books/flight.ts`); the registration world closes it and flies it back before returning.
+
+## Transitions
+
+`switchWorld(spawn, { transition })` takes `mosaic`, `fade` (snapshot crossfade) or `seamless` (no transition). With 3D interiors on, every switch from or to a world with a 3D room defaults to `fade`, and clicking a building on the island first pushes the camera towards it. With 3D interiors off everything uses the original mosaic.
+
 ## Cockpits (`cockpits/`, `vehicle-interior.ts`, `interior-render.ts`)
 
-`cockpits/index.ts` maps each vehicle to a builder. The cockpit hangs under a camera with a 50° vertical FOV at 4:3, anchored to the bottom of a 640x480 frame, rendered in its own pass over the island and lit by the island sun and its shadow cascades. Tags in `userData`: `action` (`exit`, `horn`, `info`, `takeoff`, `land`, `pizza`, `donut`), `press`, `meter` + `meterAxis`, `steer` + `steerAxis`, `variant` (`act1`, `act3`, `pizza`, `empty`), `paint` (save-game color key or `sleeve`), `indicator` (act 3 target dots), `frame` (always on screen).
+`cockpits/index.ts` maps each vehicle to a builder. The cockpit hangs under a camera with a 50° vertical FOV at 4:3, anchored to the bottom of a 640x480 frame, rendered in its own pass over the island and lit by the island sun and its shadow cascades. Tags in `userData`: `action` (`exit`, `horn`, `info`, `takeoff`, `land`, `pizza`, `donut`), `press`, `meter` + `meterAxis`, `steer` + `steerAxis` (positive turn is left), `stretch` (`{ anchor, target }`: a unit-length mesh stretched from an anchor that moves with the steering to a fixed point, used for forearms), `variant` (`act1`, `act3`, `pizza`, `empty`), `paint` (save-game color key or `sleeve`), `indicator` (act 3 target dots), `frame` (always on screen).
 
 ## Kit (`kit/`)
 

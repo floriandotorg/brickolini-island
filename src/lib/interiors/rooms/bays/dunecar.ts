@@ -59,7 +59,7 @@ const shell = (room: THREE.Group): void => {
 }
 
 const runway = (room: THREE.Group): void => {
-  const asphalt = paint('#4a4038', 0.82)
+  const asphalt = paint('#7a7a7c', 0.7)
   room.add(mesh(box(CURB_INNER_LEFT - CURB_INNER_RIGHT, 0.3, SILL_FRONT + 14), asphalt, { x: (CURB_INNER_LEFT + CURB_INNER_RIGHT) / 2, y: FLOOR - 0.15, z: SILL_FRONT - (SILL_FRONT + 14) / 2 }, 'runway'))
   const yellow = plastic('#f2b600', { roughness: 0.38 })
   const curbHeight = CURB_TOP - FLOOR
@@ -470,8 +470,8 @@ export const buildDuneCarBay = (): THREE.Group => {
     room.add(drum)
   }
 
-  room.add(new THREE.HemisphereLight('#c9d4ff', '#3a3430', 0.1))
-  room.add(spot('#fff0d6', 2200, { x: 14, y: 6, z: -3 }, { x: 1.5, y: -1, z: 4.2 }, { angle: 48, penumbra: 0.7, shadow: true, mapSize: 2048, radius: 4 }))
+  room.add(new THREE.HemisphereLight('#d6dcf0', '#4a4440', 0.3))
+  room.add(spot('#fff0d6', 1500, { x: 14, y: 6, z: -3 }, { x: 1.5, y: -1, z: 4.2 }, { angle: 50, penumbra: 0.85, shadow: true, mapSize: 2048, radius: 4 }))
   room.add(spot('#dfe6ff', 30, { x: -6, y: 3, z: -9 }, { x: 0, y: -1.5, z: 3 }, { angle: 40, penumbra: 1 }))
   room.add(spot('#ff9c8a', 12, { x: 1.0, y: -0.2, z: 3.6 }, { x: 1.0, y: -1.8, z: 8.5 }, { angle: 55, penumbra: 1 }))
   tuneEnvironment(room, 0.15)

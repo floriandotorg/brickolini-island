@@ -52,7 +52,7 @@ export const steeringWheel = (options: SteeringWheelOptions): SteeringWheel => {
   const horn = options.pressedFace == null ? group('horn', { z: buttonDepth / 2 }, side(options.faceColor, options.face)) : flipper('horn', options.action ?? 'horn', buttonDepth, side(options.faceColor, options.face), side(options.pressedColor ?? options.faceColor, options.pressedFace), buttonDepth * 0.45)
   horn.position.z += housingDepth * 0.35 - buttonDepth * 0.5
   const wheel = group('steering wheel', {}, [rim, spokes, housing, column, horn])
-  wheel.userData.steer = options.steer ?? 0.55
+  wheel.userData.steer = options.steer ?? 1.05
   wheel.userData.steerAxis = [0, 0, 1]
   return { wheel, horn }
 }

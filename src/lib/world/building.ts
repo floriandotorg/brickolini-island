@@ -362,6 +362,10 @@ export class Building {
     return this._controls.pointerDown(event.normalizedX, event.normalizedY, name => this._interior.hasControl(name))
   }
 
+  public pressControl(name: string, state: number): boolean {
+    return this._controls.getControl(name)?.visible === true && this._controls.press(name, state)
+  }
+
   public pointerUp(): void {
     this._controls.pointerUp()
   }

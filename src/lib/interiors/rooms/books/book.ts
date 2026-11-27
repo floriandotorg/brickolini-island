@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { group, mesh } from '../../kit/bricks.ts'
+import { canvasTexture, circle, drawInfoGlyph } from '../../kit/decals.ts'
 import { roundedBox } from '../../kit/geometry.ts'
-import { paint, plastic } from '../../kit/materials.ts'
+import { decal, paint, plastic } from '../../kit/materials.ts'
 import type { PixelFrame } from './frame.ts'
 import { baseplate } from './tiles.ts'
 
@@ -11,7 +12,7 @@ export const SPINE = 338
 const LEFT_EDGE = 121
 const RIGHT_EDGE = 553
 const COVER_LEFT = 102
-const COVER_RIGHT = 573
+export const COVER_RIGHT = 573
 const COVER_BOTTOM = 430
 const BLOCK_DEPTH = 13
 const COVER_DEPTH = 5
@@ -81,6 +82,20 @@ const board = (frame: PixelFrame, left: number, right: number, material: THREE.M
   return mesh(roundedBox(rect.width, rect.height, COVER_DEPTH, 1.6, 3), material, { x: rect.x, y: rect.y, z: front - COVER_DEPTH / 2 }, 'cover')
 }
 
+const coverTexture = (): THREE.Texture =>
+  canvasTexture(512, 512, (context, size) => {
+    const r = size / 2
+    circle(context, r, r, r * 0.96, '#f4f4f0', '#0e2f86', size * 0.05)
+    circle(context, r, r, r * 0.7, undefined, '#9aa3b5', size * 0.03)
+    drawInfoGlyph(context, r, r + size * 0.02, size * 0.82, '#c8141c')
+  })
+
+const coverEmblem = (frame: PixelFrame): THREE.Mesh => {
+  const rect = frame.rect(COVER_LEFT, PAGE_TOP + 3, SPINE, COVER_BOTTOM, -BLOCK_DEPTH - COVER_DEPTH)
+  const size = rect.width * 0.5
+  return mesh(new THREE.CircleGeometry(size / 2, 64), decal(coverTexture(), { roughness: 0.35, clearcoat: 0.4 }), { x: rect.x, y: rect.y + rect.height * 0.08, z: -BLOCK_DEPTH - COVER_DEPTH - 0.3, ry: Math.PI }, 'cover emblem')
+}
+
 export const openBook = (frame: PixelFrame): THREE.Group => {
   const book = group('open book')
   const paper = paint('#fffdf6', 0.78)
@@ -88,15 +103,17 @@ export const openBook = (frame: PixelFrame): THREE.Group => {
   const cover = plastic('#1747b4', { roughness: 0.38, clearcoat: 0.3 })
   book.add(mesh(pageSurface(frame, LEFT_EDGE), pageMaterial, {}, 'left page'))
   book.add(mesh(pageSurface(frame, RIGHT_EDGE), pageMaterial, {}, 'right page'))
-  const blockBack = frame.rect(LEFT_EDGE + 2, PAGE_TOP + 1, RIGHT_EDGE - 2, PAGE_BOTTOM - 1, -BLOCK_DEPTH + 1)
-  book.add(mesh(new THREE.BoxGeometry(blockBack.width, blockBack.height, BLOCK_DEPTH - 2), paper, { x: blockBack.x, y: blockBack.y, z: -BLOCK_DEPTH / 2 }, 'page block'))
-  book.add(board(frame, COVER_LEFT, SPINE + 2, cover))
+  for (const [left, right] of [
+    [LEFT_EDGE + 2, SPINE - 1],
+    [SPINE + 1, RIGHT_EDGE - 2],
+  ]) {
+    const block = frame.rect(left, PAGE_TOP + 1, right, PAGE_BOTTOM - 1, -BLOCK_DEPTH + 1)
+    book.add(mesh(new THREE.BoxGeometry(block.width, block.height, BLOCK_DEPTH - 2), paper, { x: block.x, y: block.y, z: -BLOCK_DEPTH / 2 }, 'page block'))
+  }
+  book.add(board(frame, COVER_LEFT, SPINE + 2, cover), coverEmblem(frame))
   book.add(board(frame, SPINE - 2, COVER_RIGHT, cover))
   const spine = frame.rect(SPINE - 10, PAGE_TOP + 4, SPINE + 10, COVER_BOTTOM - 1, -BLOCK_DEPTH - COVER_DEPTH)
   book.add(mesh(new THREE.CylinderGeometry(10, 10, spine.height, 24, 1, false, Math.PI / 2, Math.PI), cover, { x: spine.x, y: spine.y, z: -BLOCK_DEPTH - COVER_DEPTH + 1 }, 'spine'))
-  const standFront = 3
-  const stand = frame.rect(300, PAGE_BOTTOM - 6, 377, 452, standFront)
-  book.add(mesh(roundedBox(stand.width, stand.height, 36, 1.5, 3), plastic('#47463a', { roughness: 0.55, clearcoat: 0.05 }), { x: stand.x, y: stand.y, z: standFront - 18 }, 'stand'))
   return book
 }
 

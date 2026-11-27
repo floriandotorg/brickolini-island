@@ -3,8 +3,7 @@ import { group, mesh, studs } from '../../kit/bricks.ts'
 import { canvasTexture, circle } from '../../kit/decals.ts'
 import { box, cylinder, extrude, merge, roundedBox, roundedRect, transform } from '../../kit/geometry.ts'
 import { paint, plastic, printed } from '../../kit/materials.ts'
-import { spot } from '../../kit/room.ts'
-import { BLUE, holePath, RED, signPost } from './parts.ts'
+import { BLUE, holePath, RED } from './parts.ts'
 import { pixelOnPlane, pixelRectOnPlane } from './view-camera.ts'
 
 const FLOOR = -2.75
@@ -57,12 +56,8 @@ const wall = (room: THREE.Group): void => {
   const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.8, color: '#f2f2f6' })
   const height = CEILING - FLOOR
   const panels: [number, number][] = [
-    [16, -4.5],
-    [12.5, 2.4],
-    [10.0, wallZ(10.0)],
+    [11.5, wallZ(11.5)],
     [-7.0, wallZ(-7.0)],
-    [-10.5, 2.6],
-    [-13, -4.5],
   ]
   for (let n = 1; n < panels.length; ++n) {
     const [x0, z0] = panels[n - 1]
@@ -247,26 +242,6 @@ const baseplate = (room: THREE.Group): void => {
   room.add(plate)
 }
 
-const signPosts = (room: THREE.Group, controls: Map<string, THREE.Object3D>): void => {
-  for (const [direction, x, z] of [
-    ['left', 4.73, -2.39],
-    ['right', -1.15, -2.2],
-  ] as const) {
-    const post = signPost(direction, { radius: 0.19, pole: 0.44, stand: 0.64 })
-    post.root.position.set(x, FLOOR, z)
-    room.add(post.root)
-    controls.set(direction === 'left' ? 'LeftArrow_Ctl' : 'RightArrow_Ctl', post.sign)
-  }
-}
-
-export const scoreLights = (): THREE.Group => {
-  const result = group('score lights')
-  result.add(new THREE.HemisphereLight('#f4f4ff', '#55535a', 0.9))
-  result.add(spot('#ffffff', 900, { x: 9, y: 5.5, z: -6 }, { x: 3, y: -0.5, z: 4.2 }, { angle: 34, penumbra: 0.8, shadow: true, mapSize: 2048 }))
-  result.add(spot('#eef2ff', 500, { x: -4, y: 5.5, z: -6 }, { x: -1.5, y: 0, z: 4.4 }, { angle: 36, penumbra: 1, shadow: true, mapSize: 1024 }))
-  return result
-}
-
 export const scoreSurface = (): THREE.Mesh => {
   const surface = mesh(pixelRectOnPlane('infoscor', [0, 8, 224, 418], 'z', CABINET_FRONT - 0.08), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 }), {}, 'shelf surface')
   surface.castShadow = false
@@ -282,6 +257,5 @@ export const buildScoreWing = (): ScoreWingParts => {
   historyNiche(wing, controls)
   cabinet(wing, controls)
   baseplate(wing)
-  signPosts(wing, controls)
   return { wing, controls }
 }

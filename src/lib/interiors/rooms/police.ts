@@ -35,7 +35,7 @@ const slab = (width: number, height: number, depth: number, material: THREE.Mate
 
 const shell = (room: THREE.Group): void => {
   const height = CEILING - FLOOR
-  room.add(slab(LEFT_WALL - ROOM_RIGHT + 2, 0.2, ROOM_END - ROOM_FRONT, paint('#5c6069', 0.72), (LEFT_WALL + ROOM_RIGHT) / 2, FLOOR - 0.1, (ROOM_END + ROOM_FRONT) / 2, 'floor'))
+  room.add(slab(LEFT_WALL - ROOM_RIGHT + 2, 0.2, ROOM_END - ROOM_FRONT, paint('#4b4a53', 0.85), (LEFT_WALL + ROOM_RIGHT) / 2, FLOOR - 0.1, (ROOM_END + ROOM_FRONT) / 2, 'floor'))
   room.add(slab(LEFT_WALL - ROOM_RIGHT + 2, 0.2, ROOM_END - ROOM_FRONT, paint('#d4d6e2', 0.85), (LEFT_WALL + ROOM_RIGHT) / 2, CEILING + 0.1, (ROOM_END + ROOM_FRONT) / 2, 'ceiling'))
   room.add(slab(0.3, height, BACK_WALL - ROOM_FRONT, wall(), LEFT_WALL + 0.15, FLOOR + height / 2, (BACK_WALL + ROOM_FRONT) / 2, 'left wall'))
   room.add(slab(LEFT_WALL - BOOTH_LEFT + 0.3, height, 0.3, wall(), (LEFT_WALL + BOOTH_LEFT) / 2, FLOOR + height / 2, BACK_WALL + 0.15, 'back wall'))
@@ -63,7 +63,7 @@ const shell = (room: THREE.Group): void => {
   for (let z = SIDE_END + 1.6; z < ROOM_END; z += 1.6) {
     ribs.push(transform(roundedBox(0.24, CEILING - 1.33, 0.1, 0.02), { x: FAR_WALL - 0.12, y: (CEILING + 1.33) / 2, z }))
   }
-  room.add(mesh(merge(ribs), paint('#8697c8', 0.6), {}, 'far soffit'))
+  room.add(mesh(merge(ribs), paint('#97a1c6', 0.6), {}, 'far soffit'))
 }
 
 const booth = (room: THREE.Group): void => {
@@ -77,10 +77,10 @@ const booth = (room: THREE.Group): void => {
   room.add(slab(DOOR_RIGHT - BOOTH_RIGHT - 0.2, height, depth, face, (DOOR_RIGHT + BOOTH_RIGHT + 0.2) / 2, FLOOR + height / 2, centerZ, 'booth right'))
   room.add(mesh(roundedBox(0.4, height, depth, 0.16, 6), paint('#dfe5f8', 0.5), { x: BOOTH_RIGHT + 0.2, y: FLOOR + height / 2, z: centerZ }, 'booth corner'))
 
-  const fascia = paint('#8fa4dc', 0.55)
+  const fascia = paint('#a3abcb', 0.55)
   const fasciaHeight = CEILING - SOFFIT
-  room.add(mesh(roundedBox(width + 0.1, fasciaHeight, 0.3, 0.12, 6), fascia, { x: (BOOTH_LEFT + BOOTH_RIGHT) / 2 - 0.05, y: SOFFIT + fasciaHeight / 2, z: BOOTH_FRONT - 0.03 }, 'fascia'))
-  room.add(mesh(roundedBox(0.3, fasciaHeight, ROOM_END - BOOTH_FRONT, 0.12, 6), fascia, { x: BOOTH_RIGHT - 0.03, y: SOFFIT + fasciaHeight / 2, z: (ROOM_END + BOOTH_FRONT) / 2 }, 'beam'))
+  room.add(mesh(roundedBox(width + 0.1, fasciaHeight, 0.3, 0.05, 4), fascia, { x: (BOOTH_LEFT + BOOTH_RIGHT) / 2 - 0.05, y: SOFFIT + fasciaHeight / 2, z: BOOTH_FRONT - 0.03 }, 'fascia'))
+  room.add(mesh(roundedBox(0.3, fasciaHeight, ROOM_END - BOOTH_FRONT, 0.05, 4), fascia, { x: BOOTH_RIGHT - 0.03, y: SOFFIT + fasciaHeight / 2, z: (ROOM_END + BOOTH_FRONT) / 2 }, 'beam'))
 
   room.add(mesh(box(DOOR_RIGHT - BOOTH_RIGHT - 0.1, 0.05, 0.02), plastic(YELLOW, { roughness: 0.35 }), { x: (DOOR_RIGHT + BOOTH_RIGHT) / 2 - 0.05, y: STRIPE, z: BOOTH_FRONT - 0.01 }))
   const cornerStripe = new THREE.Shape()
@@ -451,17 +451,17 @@ const blindsGobo = (): THREE.Texture =>
   })
 
 const lights = (room: THREE.Group): void => {
-  room.add(new THREE.HemisphereLight('#d6deff', '#c4c8dc', 0.75))
+  room.add(new THREE.HemisphereLight('#d6deff', '#a9adc0', 0.45))
   room.add(spot('#fff4e2', 60, { x: -1.3, y: 1.95, z: -2.9 }, { x: -1.4, y: FLOOR, z: -2.3 }, { angle: 42, penumbra: 0.7, shadow: true, mapSize: 2048 }))
-  room.add(spot('#ffffff', 220, { x: 0.9, y: 0.2, z: -4.6 }, { x: 3.15, y: -0.4, z: -2.2 }, { angle: 30, penumbra: 0.75, shadow: true }))
-  room.add(spot('#ffffff', 170, { x: 0.0, y: 0.5, z: -2.6 }, { x: 1.2, y: -0.4, z: 0.5 }, { angle: 30, penumbra: 0.8, shadow: true }))
+  room.add(spot('#fbfbff', 70, { x: 0.9, y: 0.6, z: -4.6 }, { x: 3.15, y: 0.2, z: -1.6 }, { angle: 40, penumbra: 1, shadow: true }))
+  room.add(spot('#fbfbff', 40, { x: -0.2, y: 1.2, z: -3.4 }, { x: 1.2, y: -0.4, z: 0.5 }, { angle: 40, penumbra: 1, shadow: true }))
   room.add(spot('#f4f6ff', 22, { x: 1.2, y: 1.95, z: -3.6 }, { x: 3.1, y: 0.4, z: -1.2 }, { angle: 38, penumbra: 0.9 }))
   room.add(spot('#e4eaff', 45, { x: -1.6, y: -0.6, z: -4.2 }, { x: -0.8, y: 1.8, z: BOOTH_FRONT }, { angle: 40, penumbra: 1 }))
   room.add(spot('#e4eaff', 35, { x: 0.2, y: -0.6, z: -5.0 }, { x: 2.6, y: CEILING, z: -1.4 }, { angle: 45, penumbra: 1 }))
-  room.add(spot('#fff8ee', 220, { x: -9.4, y: 1.7, z: -5.5 }, { x: -2.7, y: FLOOR, z: -3.0 }, { angle: 18, penumbra: 0.2, shadow: true, map: blindsGobo(), mapSize: 2048 }))
+  room.add(spot('#fff8ee', 340, { x: -9.4, y: 1.7, z: -5.5 }, { x: -2.7, y: FLOOR, z: -3.0 }, { angle: 18, penumbra: 0.2, shadow: true, map: blindsGobo(), mapSize: 2048 }))
   room.add(spot('#e8eeff', 22, { x: -1.6, y: 1.9, z: -2.0 }, { x: -1.3, y: 0.0, z: BOOTH_FRONT }, { angle: 40, penumbra: 0.9 }))
   room.add(spot('#fff1dc', 14, { x: -1.5, y: 1.9, z: -0.8 }, { x: -2.0, y: COUNTER_TOP, z: 0 }, { angle: 30, penumbra: 0.9 }))
-  room.add(spot('#dfe6ff', 30, { x: -3.6, y: 1.9, z: 0.5 }, { x: -0.6, y: -0.6, z: 5.6 }, { angle: 40, penumbra: 0.9 }))
+  room.add(spot('#dfe6ff', 16, { x: -3.6, y: 1.9, z: 0.5 }, { x: -0.6, y: -0.6, z: 5.6 }, { angle: 40, penumbra: 0.9 }))
 }
 
 const locker = (z: number): THREE.Group => {

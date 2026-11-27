@@ -4,8 +4,7 @@ import { canvasTexture, circle, drawInfoGlyph, imageTexture, roundedRectPath } f
 import { box, cylinder, extrude, merge, polygon, roundedBox, roundedRect, transform } from '../../kit/geometry.ts'
 import { islandMap } from '../../kit/island-map.ts'
 import { decal, emissive, paint, plastic, printed } from '../../kit/materials.ts'
-import { spot, windowGobo } from '../../kit/room.ts'
-import { arcPoints, BLUE, domeLamp, floorEmblem, holePath, RED, railing, signPost, smoothPath, wallPaint, wallStrip, YELLOW } from './parts.ts'
+import { BLUE, domeLamp, floorEmblem, holePath, RED, wallPaint, YELLOW } from './parts.ts'
 import { pixelOnPlane, pixelRectOnPlane } from './view-camera.ts'
 
 const FLOOR = -2.9
@@ -21,7 +20,6 @@ const PILLAR_TOP = 4.85
 const STAGE_TOP = -1.6
 const STAGE_FRONT = 0.75
 const STAGE_HALF_WIDTH = 5.33
-const SIDE_CEILING_SLOPE = 0.273
 const MAP_FRONT = 3.6
 
 export const REG_BOOK_BODY = 'registration book body'
@@ -34,88 +32,15 @@ export interface InfoMainParts {
   images: Map<string, THREE.Object3D>
   surfaces: { map: THREE.Mesh; portraits: THREE.Mesh; name: THREE.Mesh }
   book: THREE.Object3D
-  normalLights: THREE.Group
-  redLights: THREE.Group
 }
 
 const mirror = (x: number): number => AXIS * 2 - x
 
 const stageFrontZ = (x: number): number => STAGE_FRONT + 0.064 * (x - AXIS) ** 2
 
-const WING_CEILING = 7.6
-export const WING_EDGE = -14
-
-const sideCeiling = (x: number): number => Math.min(WING_CEILING, PILLAR_TOP + SIDE_CEILING_SLOPE * (Math.abs(x - AXIS) - (7.12 - AXIS)))
-
-const sideCeilingGeometry = (sign: number): THREE.BufferGeometry => {
-  const knee = AXIS + sign * (7.12 - AXIS + (WING_CEILING - PILLAR_TOP) / SIDE_CEILING_SLOPE)
-  const xs = [AXIS + sign * (PILLAR_OUTER - AXIS), knee, AXIS + sign * 24]
-  const front = -26
-  const back = sign > 0 ? SIDE_WALL + 0.2 : 12
-  const positions: number[] = []
-  for (const x of xs) {
-    positions.push(x, sideCeiling(x), back, x, sideCeiling(x), front)
-  }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4])
-  geometry.computeVertexNormals()
-  return geometry
-}
-
-const shell = (room: THREE.Group): void => {
-  room.add(mesh(transform(new THREE.PlaneGeometry(64, 66), { rx: -Math.PI / 2 }), paint('#5a5a5b', 0.55), { x: AXIS, y: FLOOR, z: 6.5 }, 'floor'))
-  const centerWidth = (PILLAR_OUTER - AXIS) * 2
-  room.add(mesh(transform(new THREE.PlaneGeometry(centerWidth, 30), { rx: Math.PI / 2 }), paint('#242424', 0.9), { x: AXIS, y: CEILING, z: WALL - 15 }, 'ceiling'))
-  const sideCeilingMaterial = new THREE.MeshStandardMaterial({ color: '#3e3e3e', roughness: 0.9, side: THREE.DoubleSide })
-  for (const sign of [1, -1]) {
-    room.add(mesh(sideCeilingGeometry(sign), sideCeilingMaterial, {}, 'side ceiling'))
-    const step = CEILING - sideCeiling(PILLAR_OUTER)
-    room.add(mesh(box(0.06, step, 30), paint('#2c2c2c', 0.9), { x: AXIS + sign * (PILLAR_OUTER - AXIS), y: CEILING - step / 2, z: WALL - 15 }, 'ceiling step'))
-  }
+const mapWall = (room: THREE.Group): void => {
   const height = CEILING - FLOOR
   room.add(mesh(box(PILLAR_INNER - mirror(PILLAR_INNER), height, 0.2), wallPaint('#d9d8d2'), { x: AXIS, y: FLOOR + height / 2, z: WALL + 0.1 }, 'map wall'))
-  const sideWall = new THREE.MeshStandardMaterial({ color: '#b4b4b4', roughness: 0.85, side: THREE.DoubleSide })
-  const skirtingMaterial = plastic(BLUE, { side: THREE.DoubleSide })
-  const left: [number, number][] = [[PILLAR_OUTER - 0.05, SIDE_WALL + 0.1], [10.6, SIDE_WALL + 0.1], ...arcPoints(10.6, -3.6, 6.16, Math.PI / 2, 0, 40).slice(1), [16.76, -20]]
-  room.add(wallStrip(left, FLOOR, x => sideCeiling(x) + 0.05, sideWall))
-  room.add(
-    wallStrip(
-      left.map(([x, z]): [number, number] => [x - 0.12, z - 0.12]),
-      FLOOR,
-      FLOOR + 0.16,
-      skirtingMaterial,
-    ),
-  )
-  const right: [number, number][] = [
-    [mirror(PILLAR_OUTER - 0.05), SIDE_WALL + 0.1],
-    [WING_EDGE, SIDE_WALL + 0.1],
-    [WING_EDGE, 9.8],
-  ]
-  room.add(wallStrip(right, FLOOR, x => sideCeiling(x) + 0.05, sideWall))
-  room.add(
-    wallStrip(
-      [
-        [mirror(PILLAR_OUTER - 0.05), SIDE_WALL - 0.02],
-        [WING_EDGE + 0.12, SIDE_WALL - 0.02],
-      ],
-      FLOOR,
-      FLOOR + 0.16,
-      skirtingMaterial,
-    ),
-  )
-  room.add(
-    wallStrip(
-      [
-        [-12.44, -18.4],
-        [-12.44, -26],
-      ],
-      FLOOR,
-      WING_CEILING + 0.05,
-      sideWall,
-    ),
-  )
-  room.add(mesh(box(44, 12, 0.2), sideWall, { x: AXIS, y: FLOOR + 6, z: -26 }, 'back wall'))
 }
 
 const pillarStuds = (x: number, facing: number): THREE.BufferGeometry => {
@@ -528,33 +453,6 @@ const desk = (room: THREE.Group, controls: Map<string, THREE.Object3D>, pressed:
   return body
 }
 
-const RAILING_LEFT: [number, number][] = [
-  [4.16, -1.53],
-  [5.91, -1.55],
-  [6.5, -1.6],
-  [6.8, -1.75],
-  [7.0, -2.0],
-  [7.1, -2.4],
-  [7.15, -2.85],
-  [7.2, -3.6],
-  [7.1, -4.6],
-  [6.8, -5.6],
-  [6.2, -6.6],
-]
-
-const railings = (room: THREE.Group, controls: Map<string, THREE.Object3D>): void => {
-  for (const side of ['left', 'right'] as const) {
-    const points = RAILING_LEFT.map(([x, z]): [number, number] => [side === 'left' ? x : mirror(x), z])
-    const path = smoothPath(points, 80)
-    room.add(railing(path, FLOOR, { height: 0.72, spacing: 0.3, postEvery: 4, topWidth: 0.14 }))
-    const anchor = side === 'left' ? { x: 7.03, z: -2.05 } : { x: mirror(6.92), z: -1.85 }
-    const post = signPost(side, { radius: 0.19, pole: 0.55 })
-    post.root.position.set(anchor.x, FLOOR + 0.72, anchor.z)
-    room.add(post.root)
-    controls.set(side === 'left' ? 'LeftArrow_Ctl' : 'RightArrow_Ctl', post.sign)
-  }
-}
-
 const radioTexture = (on: boolean): THREE.Texture =>
   canvasTexture(256, 320, (context, width, height) => {
     const gradient = context.createLinearGradient(0, 0, width, 0)
@@ -663,36 +561,20 @@ const surfaces = (): InfoMainParts['surfaces'] => {
   return { map, portraits, name }
 }
 
-const lights = (red: boolean): THREE.Group => {
-  const result = group(red ? 'red lights' : 'normal lights')
-  const tint = (color: string): string => (red ? '#ff3434' : color)
-  result.add(new THREE.HemisphereLight('#f4f1ea', '#6a655c', red ? 0.45 : 0.62))
-  for (const sign of [1, -1]) {
-    const lamp = AXIS + sign * (6.51 - AXIS)
-    result.add(spot(tint('#dbe8ff'), 300, { x: lamp, y: CEILING - 0.25, z: 1.9 }, { x: AXIS + sign * (8.7 - AXIS), y: 0.9, z: SIDE_WALL }, { angle: 26, penumbra: 0.55, shadow: true, mapSize: 1024 }))
-    result.add(spot(red ? '#ffa3a0' : '#fff6e6', 190, { x: AXIS + sign * 3.6, y: 2.4, z: PILLAR_FRONT - 0.5 }, { x: AXIS - sign * 1.2, y: 0.8, z: WALL }, { angle: 42, penumbra: 0.9, shadow: sign < 0, mapSize: 1024 }))
-  }
-  result.add(spot(tint('#fbfbff'), red ? 680 : 520, { x: -0.6, y: 4.7, z: -4.5 }, { x: -6.4, y: -0.2, z: SIDE_WALL }, { angle: 30, penumbra: 0.7, shadow: false }))
-  result.add(spot(tint('#fff4e4'), red ? 600 : 460, { x: AXIS + 1.2, y: CEILING - 0.4, z: -9 }, { x: AXIS, y: FLOOR, z: 0.5 }, { angle: 38, penumbra: 0.8, shadow: true, mapSize: 2048 }))
-  result.add(spot('#e8f2ff', 320, { x: -9, y: 4.5, z: -10.5 }, { x: -2.6, y: FLOOR, z: -4.6 }, { angle: 20, penumbra: 0.2, shadow: true, map: windowGobo(5, 1, 0.14), mapSize: 1024 }))
-  return result
-}
-
 export type InfoMainLights = 'both' | 'act' | 'none'
 
-export const buildInfoMainParts = (act: number, lightMode: InfoMainLights): InfoMainParts => {
+export const buildInfoMainParts = (): InfoMainParts => {
   const room = group('infomain rotunda')
   const controls = new Map<string, THREE.Object3D>()
   const pressed = new Map<string, THREE.Object3D>()
   const images = new Map<string, THREE.Object3D>()
-  shell(room)
+  mapWall(room)
   pillars(room)
   room.add(tileRow())
   room.add(portraits(controls))
   room.add(mapPanel(controls, images))
   stage(room)
   const book = desk(room, controls, pressed)
-  railings(room, controls)
   radio(room, controls, pressed)
   door(room, controls)
   const emblem = floorEmblem(1.5, Math.PI)
@@ -705,12 +587,5 @@ export const buildInfoMainParts = (act: number, lightMode: InfoMainLights): Info
   }
   const surfaceMeshes = surfaces()
   room.add(surfaceMeshes.map, surfaceMeshes.portraits, surfaceMeshes.name)
-  const normalLights = lights(false)
-  const redLights = lights(true)
-  if (lightMode === 'both') {
-    room.add(normalLights, redLights)
-  } else if (lightMode === 'act') {
-    room.add(act === 1 ? normalLights : redLights)
-  }
-  return { room, controls, pressed, images, surfaces: surfaceMeshes, book, normalLights, redLights }
+  return { room, controls, pressed, images, surfaces: surfaceMeshes, book }
 }

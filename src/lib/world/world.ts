@@ -251,6 +251,7 @@ export abstract class World {
   private _referenceVerticalFov: number | null = null
   private _referenceAspect = 0
   public useReferenceFov = false
+  public motionBlurAlways = false
 
   protected setVerticalFOV(fov: number): void {
     if (this.useReferenceFov) {
@@ -1259,7 +1260,7 @@ export abstract class World {
 
   public updateWorld(delta: number): void {
     this.refreshReferenceFov()
-    this._render.motionBlur = engine.input.mouseWasd
+    this._render.motionBlur = engine.input.mouseWasd || this.motionBlurAlways
     this._render.probeDebug = engine.debugMode
     this._render.cinematic = this._runningAnimations.some(animation => animation.metadata?.hasCameraTrack && !animation.metadata.released)
     this.update(delta)

@@ -25,6 +25,7 @@ import type { World } from './world/world'
 
 export const RESOLUTION_RATIO = 4 / 3
 const BACKGROUND_MUSIC_FADE_TIME_SETTINGS = 0.5
+const FADE_MS = 450
 
 export const ORIGINAL_TOTAL_WIDTH: number = 640
 export const ORIGINAL_TOTAL_HEIGHT: number = 480
@@ -224,6 +225,9 @@ class Engine {
   private readonly _backgroundMusicChangedListeners = new Set<(actionId: number | null) => void>()
   private _transitionStart = 0
   private _transitionPromise: Promise<void> | null = null
+  private _fadeCapture: { promise: Promise<void>; resolve: () => void } | null = null
+  private _fadeOverlay: HTMLCanvasElement | null = null
+  private _fadeHeld = false
   private _transitionPromiseResolve: (() => void) | null = null
   private _currentSaveGame = SaveGame.UnloadedSave
   private readonly _gains: Record<AudioType, GainNode>
@@ -859,7 +863,71 @@ class Engine {
     return this._transitionPromise
   }
 
+  public holdInput(): void {
+    this._cancelPointer()
+    this._mobile.reset()
+    this.input.buttonDownActsAsSpace = false
+    this.input.disable()
+  }
+
+  public fade(): Promise<void> {
+    if (this._fadeCapture != null) {
+      return this._fadeCapture.promise
+    }
+    this.stopBackgroundMusic()
+    this.holdInput()
+    let resolve: () => void = () => {}
+    const promise = new Promise<void>(done => {
+      resolve = done
+    })
+    this._fadeCapture = { promise, resolve }
+    if (this.paused) {
+      this._fadeCapture = null
+      resolve()
+    }
+    return promise
+  }
+
+  private _captureFade(): void {
+    const capture = this._fadeCapture
+    if (capture == null) {
+      return
+    }
+    this._fadeCapture = null
+    const overlay = this._fadeOverlay ?? document.createElement('canvas')
+    if (this._fadeOverlay == null) {
+      overlay.style.cssText = 'position:fixed;pointer-events:none;opacity:0;'
+      this._canvas.after(overlay)
+      this._fadeOverlay = overlay
+    }
+    const rect = this._canvas.getBoundingClientRect()
+    overlay.width = this._canvas.width
+    overlay.height = this._canvas.height
+    overlay.style.left = `${rect.left}px`
+    overlay.style.top = `${rect.top}px`
+    overlay.style.width = `${rect.width}px`
+    overlay.style.height = `${rect.height}px`
+    overlay.style.transition = 'none'
+    overlay.style.opacity = '1'
+    overlay.getContext('2d')?.drawImage(this._canvas, 0, 0)
+    this._fadeHeld = true
+    capture.resolve()
+  }
+
+  private _releaseFade(): void {
+    const overlay = this._fadeOverlay
+    if (overlay == null || !this._fadeHeld) {
+      return
+    }
+    this._fadeHeld = false
+    requestAnimationFrame(() => {
+      overlay.style.transition = `opacity ${FADE_MS}ms ease-out`
+      overlay.style.opacity = '0'
+    })
+  }
+
   public finishTransition(): void {
+    this._releaseFade()
     this._transitionPromise = null
     this._transition = null
     this._mosaicEffect.ticks = 0
@@ -1101,8 +1169,10 @@ class Engine {
     }
     if (this._state === 'cutscene') {
       this._cutsceneComposer.render(this._elapsed)
+      this._captureFade()
     } else {
       this._composer.render(this._state === 'transition' ? this._transitionStart / 1000 : this._elapsed, this._state === 'transition')
+      this._captureFade()
     }
   }
 }

@@ -2,11 +2,12 @@ import * as THREE from 'three'
 import { group, mesh } from '../../kit/bricks.ts'
 import { arrowSign } from '../../kit/decals.ts'
 import { cylinder, extrude, sweep, transform } from '../../kit/geometry.ts'
-import { decal, plastic } from '../../kit/materials.ts'
+import { plastic, printed } from '../../kit/materials.ts'
 import { tagControl } from '../../tags.ts'
 
 export const RAIL = '#4cb2f2'
 export const POST = '#93a8cc'
+export const STEM = '#a6cdf0'
 export const FLOOR = '#2a3748'
 export const COLLAR = '#1f4a86'
 export const FRAME = '#0d3556'
@@ -80,12 +81,12 @@ export const signPost = (options: SignOptions): THREE.Group => {
   const start = options.base.clone().setY(options.base.y + 0.02)
   const end = options.disc.clone().setY(options.disc.y - options.radius * 0.7)
   const lean = end.clone().sub(start)
-  const lower = start.clone().add(new THREE.Vector3(lean.x * 0.05, lean.y * 0.3, lean.z * 0.05))
-  const upper = start.clone().add(new THREE.Vector3(lean.x * (0.75 + (options.bend ?? 0)), lean.y * 0.75, lean.z * 0.75))
-  result.add(mesh(sweep([start, lower, upper, end], options.radius * 0.3, 48, 24), plastic(RAIL, { roughness: 0.3 }), {}, 'stem'))
+  const lower = start.clone().add(new THREE.Vector3(lean.x * 0.3, lean.y * 0.3, lean.z * 0.3))
+  const upper = start.clone().add(new THREE.Vector3(lean.x * (0.7 + (options.bend ?? 0)), lean.y * 0.7, lean.z * 0.7))
+  result.add(mesh(sweep([start, lower, upper, end], options.radius * 0.26, 48, 24), plastic(STEM, { roughness: 0.4, clearcoat: 0.1 }), {}, 'stem'))
   const disc = group('disc', { x: options.disc.x, y: options.disc.y, z: options.disc.z, ry: options.yaw ?? 0 })
-  disc.add(mesh(transform(cylinder(options.radius, 0.06, 0.02, 64), { rx: Math.PI / 2 }), plastic('#a9bdd8', { roughness: 0.3 })))
-  disc.add(mesh(new THREE.CircleGeometry(options.radius * 0.97, 64), decal(arrowSign(options.direction, 512, { arrow: '#8c0d12', background: '#dbe6f3', ring: '#c2d2e6' }), { roughness: 0.35 }), { z: -0.002, ry: Math.PI }, 'arrow'))
+  disc.add(mesh(transform(cylinder(options.radius, 0.06, 0.02, 64), { rx: Math.PI / 2 }), plastic('#a9bdd8', { roughness: 0.45, clearcoat: 0.1 })))
+  disc.add(mesh(new THREE.CircleGeometry(options.radius * 0.97, 64), printed(arrowSign(options.direction, 512, { arrow: '#a50d14', background: '#e4ebf3', ring: '#c2d2e6' }), { roughness: 0.7, clearcoat: 0 }), { z: -0.003, ry: Math.PI }, 'arrow'))
   result.add(disc)
   tagControl(result, options.control, undefined, { offset: [0, -0.03, 0] })
   return result

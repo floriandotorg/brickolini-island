@@ -2,6 +2,7 @@ import type { IsleParam } from '../worlds/isle-base'
 import { getSpawnLocation } from './assets/spawn-location'
 import { setCursor } from './cursor.ts'
 import { engine } from './engine'
+import { hasRoom } from './interiors/rooms/index.ts'
 import { radio } from './radio.ts'
 import { onSessionReset } from './session-state.ts'
 import { getSettings } from './settings.ts'
@@ -73,43 +74,52 @@ onSessionReset(() => {
   savedPreviousWorld = previous
 })
 
-export const switchWorld = async (spawn: WorldSpawn | NormalWorld) => {
+export type WorldTransition = 'mosaic' | 'fade' | 'seamless'
+
+export interface SwitchOptions {
+  transition?: WorldTransition
+}
+
+const normalize = (spawn: WorldSpawn | NormalWorld): WorldSpawnInner => {
+  if (typeof spawn === 'string') {
+    return { name: spawn }
+  }
+  if ('world' in spawn) {
+    return { name: spawn.world }
+  }
+  if ('floor' in spawn) {
+    return { name: 'elevride', floor: spawn.floor }
+  }
+  if ('spawn' in spawn) {
+    return { name: 'act1', spawn: getSpawnLocation(spawn.spawn) }
+  }
+  if ('ending' in spawn) {
+    return { name: 'infomain', ending: spawn.ending }
+  }
+  const _exhaustiveCheck: never = spawn
+  throw new Error(`Unknown world spawn ${spawn}`)
+}
+
+export const switchWorld = async (spawn: WorldSpawn | NormalWorld, options: SwitchOptions = {}) => {
   radio.stop()
   if (engine.hasWorld) {
     engine.currentWorld.skipAllRunningAnimations(true)
   }
 
   lastWorld = currentWorld
-
-  if (typeof spawn === 'string') {
-    return await switchWorldInner({ name: spawn })
-  }
-  if ('world' in spawn) {
-    return await switchWorldInner({ name: spawn.world })
-  }
-  if ('floor' in spawn) {
-    return await switchWorldInner({ name: 'elevride', floor: spawn.floor })
-  }
-  if ('spawn' in spawn) {
-    return await switchWorldInner({ name: 'act1', spawn: getSpawnLocation(spawn.spawn) })
-  }
-  if ('ending' in spawn) {
-    return await switchWorldInner({ name: 'infomain', ending: spawn.ending })
-  }
-  const _exhaustiveCheck: never = spawn
-  throw new Error(`Unknown world spawn ${spawn}`)
+  return await switchWorldInner(normalize(spawn), options)
 }
 
 let switching = false
 
-const switchWorldInner = async (normalizedSpawn: WorldSpawnInner) => {
+const switchWorldInner = async (normalizedSpawn: WorldSpawnInner, options: SwitchOptions = {}) => {
   if (switching) {
     return
   }
   switching = true
   setCursor('busy')
   try {
-    await loadWorld(normalizedSpawn)
+    await loadWorld(normalizedSpawn, options)
   } catch (error) {
     engine.finishTransition()
     throw error
@@ -118,99 +128,144 @@ const switchWorldInner = async (normalizedSpawn: WorldSpawnInner) => {
   }
 }
 
-const loadWorld = async (normalizedSpawn: WorldSpawnInner) => {
-  const previousName = engine.hasWorld ? engine.currentWorld.name : null
-  const transition = engine.hasWorld ? engine.transition() : Promise.resolve()
+const defaultTransition = (from: WorldName | null, to: WorldName): WorldTransition => (getSettings().interiors3d && ((from != null && hasRoom(from)) || hasRoom(to)) ? 'fade' : 'mosaic')
 
+const startTransition = (mode: WorldTransition): Promise<void> => {
+  if (mode === 'seamless') {
+    engine.holdInput()
+    return Promise.resolve()
+  }
+  return mode === 'fade' ? engine.fade() : engine.transition()
+}
+
+const creating = new Map<WorldName, Promise<World>>()
+const initializing = new Map<WorldName, Promise<void>>()
+
+const ensureWorld = async (normalizedSpawn: WorldSpawnInner, previousName: WorldName | null): Promise<World> => {
   if (staleActiveWorld != null && worlds.get(normalizedSpawn.name) === staleActiveWorld) {
     worlds.delete(normalizedSpawn.name)
   }
   const cached = worlds.get(normalizedSpawn.name)
-  if (cached?.interiorPreference != null && cached.interiorPreference !== getSettings().interiors3d && previousName !== normalizedSpawn.name) {
+  if (cached?.interiorPreference != null && cached.interiorPreference !== getSettings().interiors3d && previousName !== normalizedSpawn.name && initializing.get(normalizedSpawn.name) == null) {
     discardWorld(normalizedSpawn.name)
   }
   if (!worlds.has(normalizedSpawn.name)) {
-    const newWorld = await (() => {
-      switch (normalizedSpawn.name) {
-        case 'act1':
-          return import('../worlds/act1').then(m => new m.Act1())
-        case 'hospital':
-          return import('../worlds/hospital').then(m => new m.Hospital())
-        case 'garage':
-          return import('../worlds/garage').then(m => new m.Garage())
-        case 'infomain':
-          return import('../worlds/infomain').then(m => new m.InfoMain())
-        case 'regbook':
-          return import('../worlds/regbook').then(m => new m.RegBook())
-        case 'police':
-          return import('../worlds/police').then(m => new m.Police())
-        case 'elevbott':
-          return import('../worlds/elevbott').then(m => new m.ElevBott())
-        case 'infodoor':
-          return import('../worlds/infodoor').then(m => new m.InfoDoor())
-        case 'credits':
-          return import('../worlds/credits').then(m => new m.Credits())
-        case 'histbook':
-          return import('../worlds/histbook').then(m => new m.HistBook())
-        case 'infoscor':
-          return import('../worlds/infoscor').then(m => new m.InfoScor())
-        case 'polidoor':
-          return import('../worlds/polidoor').then(m => new m.PoliDoor())
-        case 'garadoor':
-          return import('../worlds/garadoor').then(m => new m.GarDoor())
-        case 'copter':
-          return import('../worlds/build/copter').then(m => new m.Copter())
-        case 'dunecar':
-          return import('../worlds/build/dunecar').then(m => new m.Dunecar())
-        case 'jetski':
-          return import('../worlds/build/jetski').then(m => new m.Jetski())
-        case 'racecar':
-          return import('../worlds/build/racecar').then(m => new m.Racecar())
-        case 'elevride':
-          return import('../worlds/elevator/index').then(m => new m.Elevator())
-        case 'elevopen':
-          return import('../worlds/elevator/elevopen').then(m => new m.ElevOpen())
-        case 'seaview':
-          return import('../worlds/elevator/seaview').then(m => new m.SeaView())
-        case 'observe':
-          return import('../worlds/elevator/observe').then(m => new m.Observe())
-        case 'elevdown':
-          return import('../worlds/elevator/elevdown').then(m => new m.ElevDown())
-        case 'jetrace':
-          return import('../worlds/jetrace').then(m => new m.JetRace())
-        case 'carrace':
-          return import('../worlds/carrace').then(m => new m.CarRace())
-        case 'act3':
-          return import('../worlds/act3').then(m => new m.Act3())
-        case 'act2':
-          return import('../worlds/act2').then(m => new m.Act2())
-        case 'jukeboxw':
-          return import('../worlds/jukeboxw').then(m => new m.JukeBox())
-        default: {
-          const _exhaustiveCheck: never = normalizedSpawn
-          throw new Error(`Unhandled world: ${(normalizedSpawn as { name: string }).name}`)
-        }
+    const pending = creating.get(normalizedSpawn.name) ?? createWorld(normalizedSpawn)
+    creating.set(normalizedSpawn.name, pending)
+    try {
+      const created = await pending
+      if (!worlds.has(normalizedSpawn.name)) {
+        worlds.set(normalizedSpawn.name, created)
       }
-    })()
-    worlds.set(normalizedSpawn.name, newWorld)
+    } finally {
+      creating.delete(normalizedSpawn.name)
+    }
   }
-
   const world = worlds.get(normalizedSpawn.name)
   if (world == null) {
     throw new Error(`World ${normalizedSpawn.name} not found`)
   }
-
-  currentWorld = normalizedSpawn
-
-  if (!world.initialized) {
+  const running = initializing.get(normalizedSpawn.name)
+  if (running != null) {
+    await running
+  } else if (!world.initialized) {
+    const init = world.init()
+    initializing.set(normalizedSpawn.name, init)
     try {
-      await world.init()
+      await init
     } catch (error) {
       worlds.delete(normalizedSpawn.name)
       world.dispose()
       throw error
+    } finally {
+      initializing.delete(normalizedSpawn.name)
     }
   }
+  return world
+}
+
+export const cachedWorld = (name: WorldName): World | null => {
+  const world = worlds.get(name)
+  return world?.initialized === true && initializing.get(name) == null ? world : null
+}
+
+export const preloadWorld = (spawn: WorldSpawn | NormalWorld): void => {
+  const normalizedSpawn = normalize(spawn)
+  if (worlds.get(normalizedSpawn.name)?.initialized === true) {
+    return
+  }
+  void ensureWorld(normalizedSpawn, engine.hasWorld ? engine.currentWorld.name : null).catch(error => console.warn(`Preloading ${normalizedSpawn.name} failed`, error))
+}
+
+const createWorld = (normalizedSpawn: WorldSpawnInner): Promise<World> =>
+  (() => {
+    switch (normalizedSpawn.name) {
+      case 'act1':
+        return import('../worlds/act1').then(m => new m.Act1())
+      case 'hospital':
+        return import('../worlds/hospital').then(m => new m.Hospital())
+      case 'garage':
+        return import('../worlds/garage').then(m => new m.Garage())
+      case 'infomain':
+        return import('../worlds/infomain').then(m => new m.InfoMain())
+      case 'regbook':
+        return import('../worlds/regbook').then(m => new m.RegBook())
+      case 'police':
+        return import('../worlds/police').then(m => new m.Police())
+      case 'elevbott':
+        return import('../worlds/elevbott').then(m => new m.ElevBott())
+      case 'infodoor':
+        return import('../worlds/infodoor').then(m => new m.InfoDoor())
+      case 'credits':
+        return import('../worlds/credits').then(m => new m.Credits())
+      case 'histbook':
+        return import('../worlds/histbook').then(m => new m.HistBook())
+      case 'infoscor':
+        return import('../worlds/infoscor').then(m => new m.InfoScor())
+      case 'polidoor':
+        return import('../worlds/polidoor').then(m => new m.PoliDoor())
+      case 'garadoor':
+        return import('../worlds/garadoor').then(m => new m.GarDoor())
+      case 'copter':
+        return import('../worlds/build/copter').then(m => new m.Copter())
+      case 'dunecar':
+        return import('../worlds/build/dunecar').then(m => new m.Dunecar())
+      case 'jetski':
+        return import('../worlds/build/jetski').then(m => new m.Jetski())
+      case 'racecar':
+        return import('../worlds/build/racecar').then(m => new m.Racecar())
+      case 'elevride':
+        return import('../worlds/elevator/index').then(m => new m.Elevator())
+      case 'elevopen':
+        return import('../worlds/elevator/elevopen').then(m => new m.ElevOpen())
+      case 'seaview':
+        return import('../worlds/elevator/seaview').then(m => new m.SeaView())
+      case 'observe':
+        return import('../worlds/elevator/observe').then(m => new m.Observe())
+      case 'elevdown':
+        return import('../worlds/elevator/elevdown').then(m => new m.ElevDown())
+      case 'jetrace':
+        return import('../worlds/jetrace').then(m => new m.JetRace())
+      case 'carrace':
+        return import('../worlds/carrace').then(m => new m.CarRace())
+      case 'act3':
+        return import('../worlds/act3').then(m => new m.Act3())
+      case 'act2':
+        return import('../worlds/act2').then(m => new m.Act2())
+      case 'jukeboxw':
+        return import('../worlds/jukeboxw').then(m => new m.JukeBox())
+      default: {
+        const _exhaustiveCheck: never = normalizedSpawn
+        throw new Error(`Unhandled world: ${(normalizedSpawn as { name: string }).name}`)
+      }
+    }
+  })()
+
+const loadWorld = async (normalizedSpawn: WorldSpawnInner, options: SwitchOptions) => {
+  const previousName = engine.hasWorld ? engine.currentWorld.name : null
+  const transition = engine.hasWorld ? startTransition(options.transition ?? defaultTransition(previousName, normalizedSpawn.name)) : Promise.resolve()
+  const world = await ensureWorld(normalizedSpawn, previousName)
+  currentWorld = normalizedSpawn
 
   await Promise.all([transition, world.precompile()])
 

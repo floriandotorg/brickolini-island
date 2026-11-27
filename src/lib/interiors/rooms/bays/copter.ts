@@ -101,8 +101,8 @@ const shell = (room: THREE.Group, wall: THREE.Group): void => {
 }
 
 const floor = (room: THREE.Group): void => {
-  const white = plastic('#f6f6f8', { roughness: 0.5, clearcoat: 0.05 })
-  const border = plastic('#4f4f52', { roughness: 0.45 })
+  const white = plastic('#e4e4e8', { roughness: 0.5, clearcoat: 0.05 })
+  const border = plastic('#38383b', { roughness: 0.5 })
   const width = PLATFORM_LEFT - PLATFORM_RIGHT
   const center = (PLATFORM_LEFT + PLATFORM_RIGHT) / 2
   const near = -14
@@ -525,11 +525,11 @@ export const buildCopterBay = (): THREE.Group => {
   exit.position.set(8.05, 1.6, -0.05)
   wall.add(tagControl(exit, 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
 
-  room.add(new THREE.HemisphereLight('#eef0ff', '#9a9ab0', 0.2))
-  room.add(spot('#fffaf0', 1500, { x: 10, y: 10, z: -6 }, { x: 1.5, y: -2, z: 4 }, { angle: 45, penumbra: 0.8, shadow: true, mapSize: 2048, radius: 4 }))
-  room.add(spot('#e6e8ff', 160, { x: -6, y: 8, z: -8 }, { x: 0, y: -2, z: 3 }, { angle: 45, penumbra: 1 }))
-  room.add(spot('#ffffff', 50, { x: 1.0, y: 3.8, z: 1.5 }, { x: 0.95, y: 0.2, z: CHART }, { angle: 28, penumbra: 0.25 }))
-  room.add(spot('#7f8cff', 160, { x: -8, y: 1.5, z: -4 }, { x: 2, y: -2.5, z: 2 }, { angle: 50, penumbra: 1 }))
+  room.add(new THREE.HemisphereLight('#eef0ff', '#9a9ab0', 0.45))
+  room.add(spot('#fffaf0', 820, { x: 10, y: 10, z: -6 }, { x: 1.5, y: -2, z: 4 }, { angle: 50, penumbra: 0.9, shadow: true, mapSize: 2048, radius: 5 }))
+  room.add(spot('#e6e8ff', 100, { x: -6, y: 8, z: -8 }, { x: 0, y: -2, z: 3 }, { angle: 45, penumbra: 1 }))
+  room.add(spot('#ffffff', 25, { x: 1.0, y: 3.8, z: 1.5 }, { x: 0.95, y: 0.2, z: CHART }, { angle: 30, penumbra: 0.7 }))
+  room.add(spot('#7f8cff', 90, { x: -8, y: 1.5, z: -4 }, { x: 2, y: -2.5, z: 2 }, { angle: 50, penumbra: 1 }))
   tuneEnvironment(room, 0.25)
   return room
 }
