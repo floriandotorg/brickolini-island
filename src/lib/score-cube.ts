@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { getFileUrl } from './assets/load.ts'
+import { configureTextureFiltering } from './assets/mesh.ts'
 import type { SaveGame } from './save-game.ts'
 import { getCubeCells } from './score-layout.ts'
 
@@ -22,8 +23,7 @@ export const paintScoreCube = async (root: THREE.Object3D, save: SaveGame): Prom
   texture.colorSpace = THREE.SRGBColorSpace
   texture.wrapS = THREE.RepeatWrapping
   texture.wrapT = THREE.RepeatWrapping
-  texture.minFilter = THREE.NearestFilter
-  texture.magFilter = THREE.NearestFilter
+  configureTextureFiltering(texture)
   root.traverse(object => {
     if (object instanceof THREE.Mesh) {
       const materials: unknown[] = Array.isArray(object.material) ? object.material : [object.material]

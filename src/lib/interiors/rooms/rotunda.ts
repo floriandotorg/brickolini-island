@@ -1,9 +1,10 @@
 import type * as THREE from 'three'
 import { tagControl, tagImage, tagPressed, tagSurface } from '../tags.ts'
 import type { RoomContext } from './index.ts'
-import { buildRotundaRoom } from './rotunda/hall.ts'
+import { buildRotundaRoom, prepareInfoCenter } from './rotunda/hall.ts'
 import type { RotundaView } from './rotunda/view-camera.ts'
 
+export { prepareInfoCenter } from './rotunda/hall.ts'
 export type { RotundaView } from './rotunda/view-camera.ts'
 
 export const buildRotundaView = (view: RotundaView, act: number): THREE.Group => buildRotundaRoom(view, act, view === 'infomain' ? 'act' : 'none').room
@@ -20,6 +21,7 @@ const tagArrow = (name: string, object: THREE.Object3D): boolean => {
 }
 
 export const buildInfoMain = async (context: RoomContext): Promise<THREE.Group | null> => {
+  await prepareInfoCenter()
   const center = buildRotundaRoom('infomain', context.act, 'both')
   center.room.add((await import('./books.ts')).buildRegBookFlight())
   const parts = center.infomain
@@ -32,7 +34,7 @@ export const buildInfoMain = async (context: RoomContext): Promise<THREE.Group |
     } else if (name === 'Book_Ctl') {
       tagControl(object, name, undefined, { offset: [0, 0.06, 0] })
     } else if (name === 'BigInfo_Ctl') {
-      tagControl(object, name, undefined, { offset: [0, 0, 0.01] })
+      tagControl(object, name, undefined, { offset: [0, 0, 0.002] })
     } else {
       tagControl(object, name, undefined, { offset: MAP_PRESS })
     }
@@ -66,11 +68,18 @@ const buildRing = (view: 'infodoor' | 'elevbott', act: number): THREE.Group => {
   return center.room
 }
 
-export const buildInfoDoor = (context: RoomContext): THREE.Group | null => buildRing('infodoor', context.act)
+export const buildInfoDoor = async (context: RoomContext): Promise<THREE.Group | null> => {
+  await prepareInfoCenter()
+  return buildRing('infodoor', context.act)
+}
 
-export const buildElevBott = (context: RoomContext): THREE.Group | null => buildRing('elevbott', context.act)
+export const buildElevBott = async (context: RoomContext): Promise<THREE.Group | null> => {
+  await prepareInfoCenter()
+  return buildRing('elevbott', context.act)
+}
 
-export const buildInfoScor = (context: RoomContext): THREE.Group | null => {
+export const buildInfoScor = async (context: RoomContext): Promise<THREE.Group | null> => {
+  await prepareInfoCenter()
   const center = buildRotundaRoom('infoscor', context.act, 'act')
   for (const [key, object] of center.controls.infoscor) {
     const [name, state] = key.split('#')

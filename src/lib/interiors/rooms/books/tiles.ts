@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mesh } from '../../kit/bricks.ts'
 import { canvasTexture } from '../../kit/decals.ts'
-import { lathe, merge, roundedBox, transform } from '../../kit/geometry.ts'
+import { lathe, merge, reusedGeometry, roundedBox, transform } from '../../kit/geometry.ts'
 import { decal, plastic } from '../../kit/materials.ts'
 
 export const TILE_WIDTH = 22.8
@@ -197,15 +197,18 @@ const studGeometry = (radius: number, height: number, segments: number): THREE.B
 export const STUD_HEIGHT = 1.7
 
 export const baseplate = (columns: number, rows: number, pitch: number, material: THREE.Material, thickness = 2): THREE.Mesh => {
-  const width = columns * pitch
-  const height = rows * pitch
-  const stud = transform(studGeometry(pitch * 0.3, STUD_HEIGHT, 18), { rx: Math.PI / 2 })
-  const parts: THREE.BufferGeometry[] = [transform(roundedBox(width, height, thickness, 0.6, 2), { z: thickness / 2 })]
-  for (let column = 0; column < columns; ++column) {
-    for (let row = 0; row < rows; ++row) {
-      parts.push(transform(stud.clone(), { x: (column - (columns - 1) / 2) * pitch, y: (row - (rows - 1) / 2) * pitch, z: thickness }))
+  const geometry = reusedGeometry(`baseplate:${columns}:${rows}:${pitch}:${thickness}`, () => {
+    const width = columns * pitch
+    const height = rows * pitch
+    const stud = transform(studGeometry(pitch * 0.3, STUD_HEIGHT, 18), { rx: Math.PI / 2 })
+    const parts: THREE.BufferGeometry[] = [transform(roundedBox(width, height, thickness, 0.6, 2), { z: thickness / 2 })]
+    for (let column = 0; column < columns; ++column) {
+      for (let row = 0; row < rows; ++row) {
+        parts.push(transform(stud.clone(), { x: (column - (columns - 1) / 2) * pitch, y: (row - (rows - 1) / 2) * pitch, z: thickness }))
+      }
     }
-  }
-  stud.dispose()
-  return mesh(merge(parts), material, {}, 'baseplate')
+    stud.dispose()
+    return merge(parts)
+  })
+  return mesh(geometry, material, {}, 'baseplate')
 }

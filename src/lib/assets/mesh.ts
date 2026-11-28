@@ -67,6 +67,7 @@ export const colorMesh = (object: THREE.Object3D, color: THREE.Color): void =>
   })
 
 const textures = new Map<string, THREE.Texture>()
+const textureLoads = new WeakMap<THREE.Texture, Promise<void>>()
 const namedTextureMaterials = new Map<string, Set<THREE.MeshBasicMaterial | THREE.MeshLambertMaterial | THREE.MeshPhysicalMaterial>>()
 const textureKey = (name: string): string => name.toLowerCase().replace(/\.[^.]+$/, '')
 
@@ -77,7 +78,7 @@ export const replaceNamedTexture = (name: string, texture: THREE.Texture): void 
   }
 }
 
-const configureTextureFiltering = (texture: THREE.Texture): void => {
+export const configureTextureFiltering = (texture: THREE.Texture): void => {
   const smooth = getSettings().graphics.textureFiltering
   texture.magFilter = smooth ? THREE.LinearFilter : THREE.NearestFilter
   texture.minFilter = smooth ? THREE.LinearMipmapLinearFilter : THREE.NearestFilter
@@ -113,22 +114,74 @@ const createTexture = (name: string, source: 'model' | 'part' | 'image'): THREE.
   if (cached != null) {
     return cached
   }
-  const loaded = textureLoader.load(url, texture => {
-    texture.name = name.toLowerCase()
-    texture.colorSpace = THREE.SRGBColorSpace
-    texture.wrapS = THREE.RepeatWrapping
-    texture.wrapT = THREE.RepeatWrapping
-    configureTextureFiltering(texture)
+  let settle = (): void => {}
+  const loading = new Promise<void>(resolve => {
+    settle = resolve
   })
+  const loaded = textureLoader.load(
+    url,
+    texture => {
+      texture.name = name.toLowerCase()
+      texture.colorSpace = THREE.SRGBColorSpace
+      texture.wrapS = THREE.RepeatWrapping
+      texture.wrapT = THREE.RepeatWrapping
+      configureTextureFiltering(texture)
+      settle()
+    },
+    undefined,
+    settle,
+  )
   loaded.name = name.toLowerCase()
   textures.set(url, loaded)
+  textureLoads.set(loaded, loading)
   return loaded
 }
 
+export const texturesLoaded = async (root: THREE.Object3D): Promise<void> => {
+  const loads: Promise<void>[] = []
+  root.traverse(object => {
+    if (object instanceof THREE.Mesh && !Array.isArray(object.material) && 'map' in object.material && object.material.map instanceof THREE.Texture) {
+      const loading = textureLoads.get(object.material.map)
+      if (loading != null) {
+        loads.push(loading)
+      }
+    }
+  })
+  await Promise.all(loads)
+}
+
+const CLEAR_PLASTIC = { density: 0.55, roughness: 0.1, clearcoat: 0.6 }
+
+const flatten = (rows: readonly (readonly number[])[], width: number): Float32Array => {
+  const flat = new Float32Array(rows.length * width)
+  for (let n = 0; n < rows.length; ++n) {
+    const row = rows[n]
+    for (let column = 0; column < width; ++column) {
+      flat[n * width + column] = row[column]
+    }
+  }
+  return flat
+}
+
+const sharedGeometry = (modelMesh: WDB.Mesh): THREE.BufferGeometry => {
+  if (modelMesh.geometry != null) {
+    return modelMesh.geometry
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setIndex(modelMesh.indices)
+  geometry.setAttribute('position', new THREE.BufferAttribute(flatten(modelMesh.vertices, 3), 3))
+  geometry.setAttribute('normal', new THREE.BufferAttribute(flatten(modelMesh.normals, 3), 3))
+  if (modelMesh.textureName) {
+    const uv = new THREE.BufferAttribute(flatten(modelMesh.uvs, 2), 2)
+    geometry.setAttribute('uv', uv)
+    geometry.setAttribute('uv2', uv)
+  }
+  geometry.computeBoundingBox()
+  Object.defineProperty(modelMesh, 'geometry', { value: geometry, enumerable: false })
+  return geometry
+}
+
 const createGeometryAndMaterial = (modelMesh: WDB.Mesh, customColor: WDB.Color | null, texture: string | THREE.Texture | null, type: 'model' | 'part'): [THREE.BufferGeometry, THREE.Material] => {
-  const vertices: number[] = modelMesh.vertices.flat()
-  const indices: number[] = modelMesh.indices
-  const uvs: number[] = modelMesh.uvs.flat()
   const material = (() => {
     if (getSettings().graphics.pbrMaterials && modelMesh.shading !== WDB.Shading.WireFrame) {
       const physical = new THREE.MeshPhysicalMaterial({ flatShading: modelMesh.shading === WDB.Shading.Flat, ...getSurfaceProperties(modelMesh.materialName) })
@@ -151,10 +204,7 @@ const createGeometryAndMaterial = (modelMesh: WDB.Mesh, customColor: WDB.Color |
     }
   })()
   material.shadowSide = THREE.DoubleSide
-  const geometry = new THREE.BufferGeometry()
-  geometry.setIndex(indices)
-  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vertices), 3))
-  geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(modelMesh.normals.flat()), 3))
+  const geometry = sharedGeometry(modelMesh)
 
   if (modelMesh.textureName) {
     if (material.map == null) {
@@ -164,14 +214,17 @@ const createGeometryAndMaterial = (modelMesh: WDB.Mesh, customColor: WDB.Color |
         material.map = createTexture(texture ?? modelMesh.textureName, texture ? 'image' : type)
       }
     }
-    geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2))
-    geometry.setAttribute('uv2', new THREE.BufferAttribute(new Float32Array(uvs), 2))
   } else {
     const color = customColor ?? colorFromName(modelMesh.materialName) ?? modelMesh.color
     material.color = toThreeColor(color)
     if (color.alpha < 0.99) {
       material.transparent = true
       material.opacity = color.alpha
+      if (material instanceof THREE.MeshPhysicalMaterial) {
+        material.opacity = color.alpha * CLEAR_PLASTIC.density
+        material.roughness = CLEAR_PLASTIC.roughness
+        material.clearcoat = CLEAR_PLASTIC.clearcoat
+      }
     }
   }
   if (modelMesh.textureName) {
@@ -180,7 +233,6 @@ const createGeometryAndMaterial = (modelMesh: WDB.Mesh, customColor: WDB.Color |
     materials.add(material)
     namedTextureMaterials.set(key, materials)
   }
-  geometry.computeBoundingBox()
   return [geometry, material]
 }
 

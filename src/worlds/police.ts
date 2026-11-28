@@ -4,10 +4,12 @@ import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent } from '../lib/engine'
 import { switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
+import { ViewPivot } from '../lib/world/view-pivot.ts'
 import { World } from '../lib/world/world'
 
 export class Police extends World {
   private readonly _building = new Building()
+  private readonly _pivot = new ViewPivot(this, 'police', 'main')
   private _playing = false
   private _generation = 0
 
@@ -30,6 +32,9 @@ export class Police extends World {
       startUpAction: _StartUp,
       backgroundMusic: PoliceStation_Music,
     })
+    if (this._building.hasInterior) {
+      this._pivot.enable(this._building.interior.model)
+    }
 
     this._building.onButtonClicked = (buttonName, event) => {
       if (event.state !== 1) {
@@ -50,7 +55,9 @@ export class Police extends World {
         case 'LeftArrow_Ctl':
         case 'RightArrow_Ctl':
           this.escape()
-          void switchWorld('polidoor')
+          if (!this._pivot.turn(buttonName === 'LeftArrow_Ctl' ? 'left' : 'right')) {
+            void switchWorld('polidoor')
+          }
           return true
       }
       return false
@@ -63,6 +70,12 @@ export class Police extends World {
 
     this._playing = false
     ++this._generation
+    this._pivot.activate()
+  }
+
+  protected override update(delta: number): void {
+    super.update(delta)
+    this._pivot.update(delta)
   }
 
   private playDonut = (): void => {
@@ -92,12 +105,13 @@ export class Police extends World {
   }
 
   public override deactivate(): void {
+    this._pivot.deactivate()
     this.escape()
     super.deactivate()
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._building.pointerDown(event)) {
+    if (this._pivot.busy || this._building.pointerDown(event)) {
       return
     }
     await super.pointerDown(event)

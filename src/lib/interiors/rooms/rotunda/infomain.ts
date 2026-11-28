@@ -558,6 +558,7 @@ const surfaces = (): InfoMainParts['surfaces'] => {
     surface.receiveShadow = false
     surface.userData.pickThrough = true
   }
+  map.renderOrder = 1
   return { map, portraits, name }
 }
 
@@ -579,6 +580,7 @@ export const buildInfoMainParts = (): InfoMainParts => {
   door(room, controls)
   const emblem = floorEmblem(1.5, Math.PI)
   emblem.position.set(AXIS, FLOOR + 0.004, -4.64)
+  emblem.userData.emblemView = 'infomain'
   room.add(emblem)
   for (const sign of [1, -1]) {
     const lamp = domeLamp('#3f74ff', 0.28)

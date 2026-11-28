@@ -114,6 +114,8 @@ export type RaceConfig = {
   ignoreDirection: boolean
 }
 
+const RACE_FUEL = 0.8
+
 export abstract class Race extends IsleBase {
   protected _playerMovement = new PlayerMovement(
     this.camera,
@@ -321,8 +323,7 @@ export abstract class Race extends IsleBase {
           this._controlsRender.scene.add(this._speedMeter.sprite)
         } else if (variable.endsWith('fuel')) {
           this._fuelMeter = await Meter.create(child)
-          // For now to at least show something
-          this._fuelMeter.draw(0.8)
+          this._fuelMeter.draw(RACE_FUEL)
           this._controlsRender.scene.add(this._fuelMeter.sprite)
         } else if (variable.endsWith('distance')) {
           this._distanceMeter = await Meter.create(child)
@@ -406,6 +407,34 @@ export abstract class Race extends IsleBase {
 
     this._controlsRender.letterbox = true
     composer.add(this._controlsRender)
+    this._dashboard.onHornToggle = () => {
+      this._controls.press('Horn_Ctl', 1)
+      this._controls.pointerUp()
+    }
+  }
+
+  private cockpitAction = (control: string): 'horn' | 'info' | null => (control === 'Horn_Ctl' ? 'horn' : control === 'Info_Ctl' ? 'info' : null)
+
+  private inCockpit = (control: string): boolean => {
+    const action = this.cockpitAction(control)
+    return action != null && this._dashboard.replaces(action)
+  }
+
+  private syncCockpit(): void {
+    for (const control of this._controls.controls) {
+      if (this.cockpitAction(control.name) != null) {
+        control.sprite.material.visible = !this.inCockpit(control.name)
+      }
+    }
+    if (this._controls.getControl('Map_Ctl') != null) {
+      this._dashboard.hideMapLid()
+    }
+    if (this._speedMeter != null) {
+      this._speedMeter.sprite.visible = !this._dashboard.replaces('speed')
+    }
+    if (this._fuelMeter != null) {
+      this._fuelMeter.sprite.visible = !this._dashboard.replaces('fuel')
+    }
   }
 
   private static setTopLeft(sprite: THREE.Sprite, pos: THREE.Vector3): void {
@@ -435,8 +464,7 @@ export abstract class Race extends IsleBase {
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
     await super.pointerDown(event)
-    this._dashboard.pointerDown(event)
-    this._controls.pointerDown(event.normalizedX, event.normalizedY)
+    this._controls.pointerDown(event.normalizedX, event.normalizedY, this.inCockpit)
   }
 
   public override pointerUp(event: NormalizedMouseEvent): void {
@@ -486,8 +514,10 @@ export abstract class Race extends IsleBase {
 
   public override update(delta: number): void {
     super.update(delta)
+    this.syncCockpit()
 
     if (this.isRunningCameraAnimation || this.raceState !== 'racing') {
+      this._dashboard.update(0, RACE_FUEL, 0, delta)
       return
     }
 
@@ -544,6 +574,7 @@ export abstract class Race extends IsleBase {
     void this.updateActors(delta, fromPos, toPos)
 
     this._speedMeter?.draw(normalizedSpeed)
+    this._dashboard.update(normalizedSpeed, RACE_FUEL, 0, delta)
     const meterProgress = this._playerProgress.progress === 0 ? 0.036 : this._playerProgress.progress * this._config.distance.scale + this._config.distance.offset
     this._distanceMeter?.draw(meterProgress)
 

@@ -8,18 +8,32 @@ const fallback = (): THREE.Texture => {
   return texture
 }
 
-export const canvasTexture = (width: number, height: number, draw: Draw, options: { repeat?: boolean; srgb?: boolean } = {}): THREE.Texture => {
-  if (typeof document === 'undefined') {
-    return fallback()
+const canvases = new Map<string, HTMLCanvasElement>()
+
+const drawnCanvas = (width: number, height: number, draw: Draw, key: string | undefined): HTMLCanvasElement | null => {
+  const cached = key == null ? undefined : canvases.get(key)
+  if (cached != null) {
+    return cached
   }
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
   const context = canvas.getContext('2d')
   if (context == null) {
-    return fallback()
+    return null
   }
   draw(context, width, height)
+  if (key != null) {
+    canvases.set(key, canvas)
+  }
+  return canvas
+}
+
+export const canvasTexture = (width: number, height: number, draw: Draw, options: { repeat?: boolean; srgb?: boolean; key?: string } = {}): THREE.Texture => {
+  const canvas = typeof document === 'undefined' ? null : drawnCanvas(width, height, draw, options.key)
+  if (canvas == null) {
+    return fallback()
+  }
   const texture = new THREE.CanvasTexture(canvas)
   texture.colorSpace = options.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace
   texture.anisotropy = 8

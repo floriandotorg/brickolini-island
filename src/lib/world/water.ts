@@ -153,6 +153,7 @@ const fragmentShader = `
     waves *= smoothstep(0.3, 0.9, shore) * (1.0 - smoothstep(1.5, 5.5, shore)) * fade;
     color = mix(color, vec3(0.86, 0.93, 0.96) * light, max(rim, waves) * 0.85);
 
+    color = any(isnan(color)) || any(isinf(color)) ? deepColor * mix(vec3(dot(sunColor, vec3(0.2126, 0.7152, 0.0722))), sunColor, 0.35) * daylight : color;
     gl_FragColor = vec4(color, alpha);
 
     #include <tonemapping_fragment>

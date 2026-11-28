@@ -9,10 +9,12 @@ import { engine, type Interval, type NormalizedMouseEvent } from '../lib/engine'
 import { switchWorld } from '../lib/switch-world'
 import { gasStationVisit } from '../lib/tow-rules.ts'
 import { Building } from '../lib/world/building'
+import { ViewPivot } from '../lib/world/view-pivot.ts'
 import { type ClickAction, World, type WorldSpawn } from '../lib/world/world'
 
 export class Garage extends World {
   private readonly _building = new Building()
+  private readonly _pivot = new ViewPivot(this, 'garage', 'main')
   private _led: { sprite: THREE.Sprite; interval: Interval } | null = null
   private _phase: 'intro' | 'explanation' | 'waiting' | 'accepting' | 'declined' | 'leaving' = 'leaving'
   private _generation = 0
@@ -29,6 +31,10 @@ export class Garage extends World {
   public override async init(): Promise<void> {
     await super.init()
     await this._building.init({ world: this, startUpAction: GarageActions._StartUp, backgroundMusic: JBMusic2 })
+    this.stageCameraLocked = this._building.hasInterior
+    if (this._building.hasInterior) {
+      this._pivot.enable(this._building.interior.model)
+    }
     this._led = { sprite: createImageSprite(GarageActions.TrackLed_Bitmap), interval: engine.createInterval(300) }
     this._led.sprite.visible = false
     this._building.scene.add(this._led.sprite)
@@ -39,7 +45,12 @@ export class Garage extends World {
       switch (name) {
         case 'LeftArrow_Ctl':
         case 'RightArrow_Ctl':
-          this.leave({ world: 'garadoor' })
+          if (this._phase !== 'leaving') {
+            this.escape()
+            if (!this._pivot.turn(name === 'LeftArrow_Ctl' ? 'left' : 'right')) {
+              void switchWorld('garadoor')
+            }
+          }
           return true
         case 'Buggy_Ctl':
           this.leave({ world: 'dunecar' })
@@ -81,8 +92,9 @@ export class Garage extends World {
   }
 
   public override activate(composer: Composer): void {
-    super.activate(composer)
     this._building.activate(composer)
+    super.activate(composer)
+    this._pivot.activate()
     const generation = ++this._generation
     this._flashing = false
     this._queuedAccept = false
@@ -156,7 +168,7 @@ export class Garage extends World {
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._phase === 'leaving' || this._phase === 'accepting') {
+    if (this._phase === 'leaving' || this._phase === 'accepting' || this._pivot.busy) {
       return
     }
     if (!this._building.pointerDown(event)) {
@@ -180,6 +192,7 @@ export class Garage extends World {
 
   protected override update(delta: number): void {
     super.update(delta)
+    this._pivot.update(delta)
     if (this._flashing && this._led?.interval.resetExpired()) {
       this._led.sprite.visible = !this._led.sprite.visible
     }
@@ -190,6 +203,7 @@ export class Garage extends World {
   }
 
   public override deactivate(): void {
+    this._pivot.deactivate()
     this.escape()
     super.deactivate()
   }

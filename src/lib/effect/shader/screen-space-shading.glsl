@@ -6,6 +6,7 @@ uniform mat4 uProjectionInverse;
 uniform vec3 uContactDirection;
 uniform bool uAmbientOcclusion;
 uniform bool uContactShadows;
+uniform float uIndoorReach;
 uniform vec2 uSize;
 
 out vec4 outColor;
@@ -123,6 +124,6 @@ void main() {
   float ambientFade = smoothstep(0.5, 1.0, -position.z / min(200.0, far * 0.8));
   float contactFade = smoothstep(0.5, 1.0, -position.z / min(120.0, far * 0.8));
   float ambient = uAmbientOcclusion && ambientFade < 1.0 ? mix(ambientVisibility(uv, position, normal, sliceJitter, stepJitter), 1.0, ambientFade) : 1.0;
-  float contact = uContactShadows && contactFade < 1.0 ? mix(sunContactVisibility(position, normal, stepJitter), 1.0, contactFade) : 1.0;
+  float contact = uContactShadows && contactFade < 1.0 && length(position) > uIndoorReach ? mix(sunContactVisibility(position, normal, stepJitter), 1.0, contactFade) : 1.0;
   outColor = vec4(ambient, contact, -position.z, 1.0);
 }

@@ -587,6 +587,28 @@ body.mouse-look #crosshair.suspended {
   display: none;
 }
 
+#capture-hint {
+  position: fixed;
+  z-index: 10;
+  padding: 10px 22px;
+  border: 2px solid #1a1a1a;
+  border-radius: 9999px;
+  background: rgb(20 20 20 / 0.72);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+}
+
+#capture-hint.visible {
+  opacity: 1;
+  transition: opacity 200ms ease-out 250ms;
+}
+
 #crosshair.active {
   width: 26px;
   height: 26px;

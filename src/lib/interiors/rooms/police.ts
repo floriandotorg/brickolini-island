@@ -3,59 +3,58 @@ import { brickGeometry, group, mesh } from '../kit/bricks.ts'
 import { canvasTexture } from '../kit/decals.ts'
 import { box, cone, cylinder, extrude, lathe, merge, polygon, roundedBox, sphere, transform } from '../kit/geometry.ts'
 import { chrome, decal, emissive, glass, paint, plastic, printed, rubber, translucent } from '../kit/materials.ts'
-import { point, spot } from '../kit/room.ts'
+import { spot } from '../kit/room.ts'
+import { inSteps, type Step } from '../kit/steps.ts'
 import { tagControl, tagPressed } from '../tags.ts'
-import { arrowPost, BLUE, corkboard, downlight, floorBadge, RED, redPlate, trashBin, YELLOW } from './police/props.ts'
+import { frameToMainPoint, POLICE_DESK, POLICE_LOBBY_ROOM } from './pivot.ts'
+import { arrowPost, BLUE, bench, corkboard, downlight, floorBadge, locker, redPlate, trashBin, WALL, waterCooler, YELLOW } from './police/props.ts'
 import { helicopterSignTexture, infoSignTexture, policeLetteringTexture, radioDialTexture, radioGrilleTexture, sprinkleTexture, wallShieldTexture } from './police/textures.ts'
 
-const FLOOR = -1.44
+const FLOOR = POLICE_DESK.floor
 const CEILING = 2.06
-const LEFT_WALL = 3.15
+const LEFT_WALL = POLICE_DESK.leftWall
 const BACK_WALL = 0.5
 const BOOTH_FRONT = 0.2
 const BOOTH_LEFT = 0.4
 const BOOTH_RIGHT = -2.0
 const SIDE_END = 1.25
 const FAR_WALL = -0.4
-const ROOM_END = 7
-const ROOM_RIGHT = -10
-const ROOM_FRONT = -13
+const ROOM_END = POLICE_DESK.end
+const LOBBY_CORNER = frameToMainPoint('police', 0, POLICE_LOBBY_ROOM.ceiling, 0)
+const ROOM_RIGHT = LOBBY_CORNER.x
+const ROOM_FRONT = LOBBY_CORNER.z
+const ROOF = LOBBY_CORNER.y
+const STRIPE_HEIGHT = 0.066
 const STRIPE = 0.66
 const SOFFIT = 1.55
 const DOOR_LEFT = 0.21
 const DOOR_RIGHT = -0.87
 const DOOR_TOP = 1.17
 const COUNTER_TOP = -0.59
-const WALL = '#9fb2e8'
 const CAMERA_RIGHT = Math.atan2(-0.59, -0.8)
 
-const wall = (): THREE.MeshStandardMaterial => paint(WALL, 0.62)
+const wall = (): THREE.MeshStandardMaterial => paint(WALL, 0.6)
 
 const slab = (width: number, height: number, depth: number, material: THREE.Material, x: number, y: number, z: number, name = ''): THREE.Mesh => mesh(box(width, height, depth), material, { x, y, z }, name)
 
 const shell = (room: THREE.Group): void => {
-  const height = CEILING - FLOOR
-  room.add(slab(LEFT_WALL - ROOM_RIGHT + 2, 0.2, ROOM_END - ROOM_FRONT, paint('#4b4a53', 0.85), (LEFT_WALL + ROOM_RIGHT) / 2, FLOOR - 0.1, (ROOM_END + ROOM_FRONT) / 2, 'floor'))
-  room.add(slab(LEFT_WALL - ROOM_RIGHT + 2, 0.2, ROOM_END - ROOM_FRONT, paint('#d4d6e2', 0.85), (LEFT_WALL + ROOM_RIGHT) / 2, CEILING + 0.1, (ROOM_END + ROOM_FRONT) / 2, 'ceiling'))
+  const height = ROOF - FLOOR
   room.add(slab(0.3, height, BACK_WALL - ROOM_FRONT, wall(), LEFT_WALL + 0.15, FLOOR + height / 2, (BACK_WALL + ROOM_FRONT) / 2, 'left wall'))
   room.add(slab(LEFT_WALL - BOOTH_LEFT + 0.3, height, 0.3, wall(), (LEFT_WALL + BOOTH_LEFT) / 2, FLOOR + height / 2, BACK_WALL + 0.15, 'back wall'))
   room.add(slab(0.3, height, ROOM_END - SIDE_END, paint('#56628c', 0.65), FAR_WALL - 0.15, FLOOR + height / 2, (ROOM_END + SIDE_END) / 2, 'far wall'))
   room.add(slab(FAR_WALL - ROOM_RIGHT, height, 0.3, wall(), (FAR_WALL + ROOM_RIGHT) / 2, FLOOR + height / 2, ROOM_END + 0.15, 'end wall'))
-  room.add(slab(0.3, height, ROOM_END - ROOM_FRONT, wall(), ROOM_RIGHT - 0.15, FLOOR + height / 2, (ROOM_END + ROOM_FRONT) / 2, 'right wall'))
-  room.add(slab(LEFT_WALL - ROOM_RIGHT, height, 0.3, wall(), (LEFT_WALL + ROOM_RIGHT) / 2, FLOOR + height / 2, ROOM_FRONT - 0.15, 'front wall'))
 
   const soffit = wall()
-  room.add(mesh(roundedBox(0.22, CEILING - SOFFIT, BACK_WALL - ROOM_FRONT, 0.03), soffit, { x: LEFT_WALL - 0.11, y: (CEILING + SOFFIT) / 2, z: (BACK_WALL + ROOM_FRONT) / 2 }, 'left soffit'))
-  room.add(mesh(roundedBox(LEFT_WALL - BOOTH_LEFT, CEILING - SOFFIT + 0.04, 0.22, 0.03), soffit, { x: (LEFT_WALL + BOOTH_LEFT) / 2, y: (CEILING + SOFFIT - 0.04) / 2, z: BACK_WALL - 0.11 }, 'back soffit'))
+  room.add(mesh(roundedBox(0.22, ROOF - SOFFIT, BACK_WALL - ROOM_FRONT, 0.03), soffit, { x: LEFT_WALL - 0.11, y: (ROOF + SOFFIT) / 2, z: (BACK_WALL + ROOM_FRONT) / 2 }, 'left soffit'))
+  room.add(mesh(roundedBox(LEFT_WALL - BOOTH_LEFT, ROOF - SOFFIT + 0.04, 0.22, 0.03), soffit, { x: (LEFT_WALL + BOOTH_LEFT) / 2, y: (ROOF + SOFFIT - 0.04) / 2, z: BACK_WALL - 0.11 }, 'back soffit'))
   room.add(mesh(roundedBox(0.36, height, 0.36, 0.03), wall(), { x: LEFT_WALL - 0.18, y: FLOOR + height / 2, z: BACK_WALL - 0.18 }, 'corner pillar'))
 
   const yellow = plastic(YELLOW, { roughness: 0.35 })
   const stripes: THREE.BufferGeometry[] = [
-    transform(box(0.02, 0.05, BACK_WALL - ROOM_FRONT), { x: LEFT_WALL - 0.01, y: STRIPE, z: (BACK_WALL + ROOM_FRONT) / 2 }),
-    transform(box(LEFT_WALL - BOOTH_LEFT, 0.05, 0.02), { x: (LEFT_WALL + BOOTH_LEFT) / 2, y: STRIPE, z: BACK_WALL - 0.01 }),
-    transform(box(0.02, 0.05, ROOM_END - SIDE_END), { x: FAR_WALL - 0.01, y: STRIPE, z: (ROOM_END + SIDE_END) / 2 }),
-    transform(box(FAR_WALL - ROOM_RIGHT, 0.05, 0.02), { x: (FAR_WALL + ROOM_RIGHT) / 2, y: STRIPE, z: ROOM_END - 0.01 }),
-    transform(box(0.02, 0.05, ROOM_END - ROOM_FRONT), { x: ROOM_RIGHT + 0.01, y: STRIPE, z: (ROOM_END + ROOM_FRONT) / 2 }),
+    transform(box(0.02, STRIPE_HEIGHT, BACK_WALL - ROOM_FRONT), { x: LEFT_WALL - 0.01, y: STRIPE, z: (BACK_WALL + ROOM_FRONT) / 2 }),
+    transform(box(LEFT_WALL - BOOTH_LEFT, STRIPE_HEIGHT, 0.02), { x: (LEFT_WALL + BOOTH_LEFT) / 2, y: STRIPE, z: BACK_WALL - 0.01 }),
+    transform(box(0.02, STRIPE_HEIGHT, ROOM_END - SIDE_END), { x: FAR_WALL - 0.01, y: STRIPE, z: (ROOM_END + SIDE_END) / 2 }),
+    transform(box(FAR_WALL - ROOM_RIGHT, STRIPE_HEIGHT, 0.02), { x: (FAR_WALL + ROOM_RIGHT) / 2, y: STRIPE, z: ROOM_END - 0.01 }),
   ]
   room.add(mesh(merge(stripes), yellow, {}, 'stripes'))
 
@@ -66,14 +65,14 @@ const shell = (room: THREE.Group): void => {
   room.add(mesh(merge(ribs), paint('#97a1c6', 0.6), {}, 'far soffit'))
 }
 
-const booth = (room: THREE.Group): void => {
-  const height = CEILING - FLOOR
+const boothWalls = (room: THREE.Group): void => {
+  const height = ROOF - FLOOR
   const face = wall()
   const width = BOOTH_LEFT - BOOTH_RIGHT
   const depth = 2.4
   const centerZ = BOOTH_FRONT + depth / 2
   room.add(slab(BOOTH_LEFT - DOOR_LEFT, height, 0.3, face, (BOOTH_LEFT + DOOR_LEFT) / 2, FLOOR + height / 2, BOOTH_FRONT + 0.15, 'booth left'))
-  room.add(slab(DOOR_LEFT - DOOR_RIGHT, CEILING - DOOR_TOP, 0.3, face, (DOOR_LEFT + DOOR_RIGHT) / 2, (CEILING + DOOR_TOP) / 2, BOOTH_FRONT + 0.15, 'booth lintel'))
+  room.add(slab(DOOR_LEFT - DOOR_RIGHT, ROOF - DOOR_TOP, 0.3, face, (DOOR_LEFT + DOOR_RIGHT) / 2, (ROOF + DOOR_TOP) / 2, BOOTH_FRONT + 0.15, 'booth lintel'))
   room.add(slab(DOOR_RIGHT - BOOTH_RIGHT - 0.2, height, depth, face, (DOOR_RIGHT + BOOTH_RIGHT + 0.2) / 2, FLOOR + height / 2, centerZ, 'booth right'))
   room.add(mesh(roundedBox(0.4, height, depth, 0.16, 6), paint('#dfe5f8', 0.5), { x: BOOTH_RIGHT + 0.2, y: FLOOR + height / 2, z: centerZ }, 'booth corner'))
 
@@ -82,19 +81,14 @@ const booth = (room: THREE.Group): void => {
   room.add(mesh(roundedBox(width + 0.1, fasciaHeight, 0.3, 0.05, 4), fascia, { x: (BOOTH_LEFT + BOOTH_RIGHT) / 2 - 0.05, y: SOFFIT + fasciaHeight / 2, z: BOOTH_FRONT - 0.03 }, 'fascia'))
   room.add(mesh(roundedBox(0.3, fasciaHeight, ROOM_END - BOOTH_FRONT, 0.05, 4), fascia, { x: BOOTH_RIGHT - 0.03, y: SOFFIT + fasciaHeight / 2, z: (ROOM_END + BOOTH_FRONT) / 2 }, 'beam'))
 
-  room.add(mesh(box(DOOR_RIGHT - BOOTH_RIGHT - 0.1, 0.05, 0.02), plastic(YELLOW, { roughness: 0.35 }), { x: (DOOR_RIGHT + BOOTH_RIGHT) / 2 - 0.05, y: STRIPE, z: BOOTH_FRONT - 0.01 }))
+  room.add(mesh(box(DOOR_RIGHT - BOOTH_RIGHT - 0.1, STRIPE_HEIGHT, 0.02), plastic(YELLOW, { roughness: 0.35 }), { x: (DOOR_RIGHT + BOOTH_RIGHT) / 2 - 0.05, y: STRIPE, z: BOOTH_FRONT - 0.01 }))
   const cornerStripe = new THREE.Shape()
   cornerStripe.absarc(0, 0, 0.17, -Math.PI / 2, 0, false)
   cornerStripe.absarc(0, 0, 0.15, 0, -Math.PI / 2, true)
-  const cornerGeometry = extrude(cornerStripe, 0.05, 0, 16)
+  const cornerGeometry = extrude(cornerStripe, STRIPE_HEIGHT, 0, 16)
   cornerGeometry.rotateX(Math.PI / 2)
-  room.add(mesh(cornerGeometry, plastic(YELLOW, { roughness: 0.35 }), { x: BOOTH_RIGHT + 0.2, y: STRIPE + 0.025, z: BOOTH_FRONT + 0.16, ry: Math.PI / 2 }))
-  room.add(mesh(box(0.02, 0.05, SIDE_END - BOOTH_FRONT - 0.16), plastic(YELLOW, { roughness: 0.35 }), { x: BOOTH_RIGHT - 0.01, y: STRIPE, z: (SIDE_END + BOOTH_FRONT + 0.16) / 2 }))
-
-  room.add(door())
-  room.add(infoWall())
-  room.add(counter())
-  room.add(sidePanel())
+  room.add(mesh(cornerGeometry, plastic(YELLOW, { roughness: 0.35 }), { x: BOOTH_RIGHT + 0.2, y: STRIPE + STRIPE_HEIGHT / 2, z: BOOTH_FRONT + 0.16, ry: Math.PI / 2 }))
+  room.add(mesh(box(0.02, STRIPE_HEIGHT, SIDE_END - BOOTH_FRONT - 0.16), plastic(YELLOW, { roughness: 0.35 }), { x: BOOTH_RIGHT - 0.01, y: STRIPE, z: (SIDE_END + BOOTH_FRONT + 0.16) / 2 }))
 }
 
 const door = (): THREE.Group => {
@@ -137,12 +131,11 @@ const door = (): THREE.Group => {
   result.add(mesh(pane, glass('#5d6884', 0.3), { x: centerX, y: FLOOR, z: BOOTH_FRONT - 0.02 }, 'door glass'))
   result.add(mesh(new THREE.PlaneGeometry(width - 0.14, 0.2), printed(policeLetteringTexture(), { roughness: 0.4 }), { x: centerX + 0.01, y: -0.36, z: BOOTH_FRONT - 0.035, ry: Math.PI }, 'lettering'))
 
-  const sign = group('helicopter sign', { x: -0.42, y: 1.36, z: BOOTH_FRONT - 0.05 })
+  const sign = group('helicopter sign', { x: -0.42, y: 1.28, z: BOOTH_FRONT - 0.05 })
   sign.add(mesh(roundedBox(0.66, 0.36, 0.14, 0.02), plastic('#cdd6e6', { roughness: 0.3 })))
   sign.add(mesh(new THREE.PlaneGeometry(0.6, 0.3), new THREE.MeshStandardMaterial({ map: helicopterSignTexture(), emissiveMap: helicopterSignTexture(), emissive: new THREE.Color('#ffffff'), emissiveIntensity: 1.1, roughness: 0.4 }), { z: -0.071, ry: Math.PI }))
   result.add(sign)
 
-  result.add(workshop())
   tagControl(result, 'Door_Ctl', undefined, {})
   return result
 }
@@ -151,7 +144,7 @@ const workshop = (): THREE.Group => {
   const result = group('workshop')
   const back = 2.7
   const left = 2.5
-  const height = CEILING - FLOOR
+  const height = ROOF - FLOOR
   const inside = paint('#3a4459', 0.7)
   result.add(slab(left - DOOR_RIGHT, height, 0.1, inside, (left + DOOR_RIGHT) / 2, FLOOR + height / 2, back + 0.05, 'workshop back'))
   result.add(slab(0.1, height, back - BACK_WALL, inside, left + 0.05, FLOOR + height / 2, (back + BACK_WALL) / 2, 'workshop side'))
@@ -174,7 +167,7 @@ const workshop = (): THREE.Group => {
   }
   result.add(cabin)
   result.add(mesh(roundedBox(0.22, 0.2, 0.18, 0.02), plastic('#d9a618', { roughness: 0.4 }), { x: 0.25, y: FLOOR + 0.9, z: 0.9 }, 'tool box'))
-  result.add(point('#c9d4f0', 1.5, { x: 0.3, y: 1.2, z: 1.6 }, { distance: 4 }))
+  result.add(spot('#c9d4f0', 3, { x: 0.3, y: 1.9, z: 1.6 }, { x: 0.3, y: FLOOR, z: 1.5 }, { angle: 70, penumbra: 1, distance: 5 }))
   return result
 }
 
@@ -283,15 +276,15 @@ const donutCounter = (room: THREE.Group): void => {
   const result = group('donut counter')
   const left = LEFT_WALL
   const right = 1.57
-  const front = -1.8
+  const front = -1.45
   const back = -0.15
   const top = -0.63
   const blue = plastic(BLUE, { roughness: 0.3 })
   result.add(mesh(roundedBox(left - right, top - FLOOR - 0.1, back - front, 0.03), blue, { x: (left + right) / 2, y: (top + FLOOR + 0.1) / 2, z: (front + back) / 2 }, 'counter body'))
   result.add(mesh(roundedBox(left - right + 0.03, 0.12, back - front + 0.03, 0.02), plastic(YELLOW, { roughness: 0.32 }), { x: (left + right) / 2, y: top - 0.2, z: (front + back) / 2 }, 'counter stripe'))
   result.add(mesh(roundedBox(left - right + 0.04, 0.05, back - front + 0.04, 0.02), blue, { x: (left + right) / 2, y: top - 0.025, z: (front + back) / 2 }, 'counter top'))
-  const base = redPlate(10, 11)
-  base.position.set(2.36, FLOOR, -0.98)
+  const base = redPlate(10, 9)
+  base.position.set(2.36, FLOOR, -0.8)
   result.add(base)
   result.add(coffeeMachine())
   result.add(donutBox())
@@ -299,23 +292,23 @@ const donutCounter = (room: THREE.Group): void => {
 }
 
 const coffeeMachine = (): THREE.Group => {
-  const result = group('coffee machine', { x: 1.98, y: -0.6, z: -0.4 })
+  const result = group('coffee machine', { x: 1.98, y: -0.6, z: -0.4, sy: 0.88 })
   const gray = plastic('#aab4c8', { roughness: 0.3 })
-  result.add(mesh(roundedBox(0.66, 0.08, 0.5, 0.03), gray, { y: 0.04 }, 'base'))
+  result.add(mesh(roundedBox(0.52, 0.08, 0.5, 0.03), gray, { x: 0.07, y: 0.04 }, 'base'))
   result.add(mesh(roundedBox(0.2, 0.86, 0.42, 0.05), gray, { x: 0.22, y: 0.5 }, 'column'))
   const arm = new THREE.Shape()
   arm.moveTo(0.32, 0)
   arm.lineTo(0.32, 0.1)
   arm.quadraticCurveTo(0.32, 0.2, 0.2, 0.2)
-  arm.lineTo(-0.3, 0.2)
-  arm.quadraticCurveTo(-0.34, 0.2, -0.34, 0.15)
-  arm.lineTo(-0.34, 0.03)
-  arm.quadraticCurveTo(-0.34, 0, -0.3, 0)
+  arm.lineTo(-0.16, 0.2)
+  arm.quadraticCurveTo(-0.2, 0.2, -0.2, 0.15)
+  arm.lineTo(-0.2, 0.03)
+  arm.quadraticCurveTo(-0.2, 0, -0.16, 0)
   arm.closePath()
   result.add(mesh(extrude(arm, 0.42, 0.02), gray, { y: 0.82, z: -0.21 }, 'arm'))
   const red = plastic('#c4121b', { roughness: 0.25 })
-  result.add(mesh(cylinder(0.11, 0.05, 0.01, 36), red, { x: -0.04, y: 1.02 }, 'button'))
-  result.add(mesh(cylinder(0.07, 0.06, 0.01, 36), red, { x: -0.04, y: 1.06 }))
+  result.add(mesh(cylinder(0.11, 0.05, 0.01, 36), red, { x: 0.1, y: 1.02 }, 'button'))
+  result.add(mesh(cylinder(0.07, 0.06, 0.01, 36), red, { x: 0.1, y: 1.06 }))
   const carafe = lathe(
     [
       [0, 0],
@@ -329,7 +322,7 @@ const coffeeMachine = (): THREE.Group => {
     ],
     40,
   )
-  result.add(mesh(carafe, translucent('#c6d8ff', 0.6, 0.05), { x: -0.06, y: 0.3, z: 0 }, 'carafe'))
+  result.add(mesh(carafe, translucent('#c6d8ff', 0.6, 0.05), { x: 0.08, y: 0.3, z: 0 }, 'carafe'))
   const pot = lathe(
     [
       [0, 0],
@@ -343,13 +336,13 @@ const coffeeMachine = (): THREE.Group => {
     ],
     40,
   )
-  result.add(mesh(pot, chrome('#9ea4ae', 0.3), { x: -0.06, y: 0.08 }, 'pot'))
-  result.add(mesh(new THREE.TorusGeometry(0.065, 0.014, 12, 24, Math.PI), chrome('#9ea4ae', 0.3), { x: -0.19, y: 0.21, rz: -Math.PI / 2 }, 'handle'))
+  result.add(mesh(pot, chrome('#9ea4ae', 0.3), { x: 0.08, y: 0.08 }, 'pot'))
+  result.add(mesh(new THREE.TorusGeometry(0.065, 0.014, 12, 24, Math.PI), chrome('#9ea4ae', 0.3), { x: -0.05, y: 0.21, rz: -Math.PI / 2 }, 'handle'))
   return result
 }
 
 const donutBox = (): THREE.Group => {
-  const result = group('donut box', { x: 1.98, y: -0.6, z: -1.36, ry: -Math.PI / 2 + 0.25 })
+  const result = group('donut box', { x: 1.98, y: -0.6, z: -1.2, ry: -Math.PI / 2 + 0.25 })
   result.add(mesh(roundedBox(0.5, 0.12, 0.4, 0.01), plastic('#5a2c28', { roughness: 0.6, clearcoat: 0 }), { y: 0.06 }, 'box'))
   const donut = new THREE.TorusGeometry(0.085, 0.05, 16, 32)
   donut.rotateX(Math.PI / 2)
@@ -379,8 +372,8 @@ const donutBox = (): THREE.Group => {
 
 const corkboards = (room: THREE.Group): void => {
   const left = corkboard({
-    width: 2.07,
-    height: 1.72,
+    width: 2.34,
+    height: 1.65,
     columns: 9,
     rows: 7,
     posters: [
@@ -390,12 +383,12 @@ const corkboards = (room: THREE.Group): void => {
       [4, 0.52, -0.22],
     ],
   })
-  left.position.set(LEFT_WALL - 0.22, 0.5, -0.58)
+  left.position.set(LEFT_WALL - 0.22, 0.5, -0.65)
   left.rotation.set(0, -Math.PI / 2, 0)
   room.add(left)
   const back = corkboard({
-    width: 1.78,
-    height: 1.48,
+    width: 1.73,
+    height: 1.32,
     columns: 8,
     rows: 6,
     posters: [
@@ -404,7 +397,7 @@ const corkboards = (room: THREE.Group): void => {
       [7, 0.18, -0.38],
     ],
   })
-  back.position.set(1.5, 0.43, BACK_WALL - 0.22)
+  back.position.set(1.29, 0.45, BACK_WALL - 0.22)
   back.rotation.set(0, Math.PI, 0)
   room.add(back)
 }
@@ -428,11 +421,11 @@ const floorDetails = (room: THREE.Group): void => {
 }
 
 const posts = (room: THREE.Group): void => {
-  const left = arrowPost({ direction: 'left', control: 'LeftArrow_Ctl' })
-  left.position.set(-0.95, FLOOR, -4.35)
+  const left = arrowPost({ direction: 'left', control: 'LeftArrow_Ctl', height: 0.65, postHeight: 0.245, railShift: -0.1 })
+  left.position.set(-0.885, FLOOR, -4.4)
   left.rotation.set(0, CAMERA_RIGHT, 0, 'YXZ')
   room.add(left)
-  const right = arrowPost({ direction: 'right', control: 'RightArrow_Ctl' })
+  const right = arrowPost({ direction: 'right', control: 'RightArrow_Ctl', height: 0.65, postHeight: 0.245, railShift: 0.09 })
   right.position.set(-3.75, FLOOR, -2.3)
   right.rotation.set(0, CAMERA_RIGHT, 0, 'YXZ')
   room.add(right)
@@ -464,21 +457,15 @@ const lights = (room: THREE.Group): void => {
   room.add(spot('#dfe6ff', 16, { x: -3.6, y: 1.9, z: 0.5 }, { x: -0.6, y: -0.6, z: 5.6 }, { angle: 40, penumbra: 0.9 }))
 }
 
-const locker = (z: number): THREE.Group => {
-  const result = group('locker', { x: LEFT_WALL - 0.28, y: FLOOR, z })
-  const blue = plastic(BLUE, { roughness: 0.3 })
-  result.add(mesh(roundedBox(0.52, 1.9, 0.62, 0.03), blue, { y: 0.95 }))
-  for (const y of [0.55, 1.05, 1.55]) {
-    result.add(mesh(roundedBox(0.02, 0.05, 0.4, 0.01), plastic(YELLOW, { roughness: 0.3 }), { x: -0.27, y }))
-  }
-  result.add(mesh(roundedBox(0.04, 0.22, 0.05, 0.015), chrome('#c9ced6', 0.25), { x: -0.28, y: 1.05, z: 0.22 }))
-  result.add(mesh(roundedBox(0.56, 0.06, 0.66, 0.02), plastic(RED, { roughness: 0.3 }), { y: 1.93 }))
-  return result
+const stand = <T extends THREE.Object3D>(object: T, x: number, z: number, ry = 0): T => {
+  object.position.set(x, FLOOR, z)
+  object.rotation.y = ry
+  return object
 }
 
 const waitingArea = (room: THREE.Group): void => {
-  for (const z of [-4.2, -4.78, -5.36]) {
-    room.add(locker(z))
+  for (const z of [-4.2, -4.78, -5.36, -12.4, -12.98]) {
+    room.add(stand(locker(), LEFT_WALL - 0.28, z))
   }
   const board = corkboard({
     width: 1.7,
@@ -493,66 +480,79 @@ const waitingArea = (room: THREE.Group): void => {
   board.position.set(-2.75, 0.5, ROOM_END - 0.02)
   board.rotation.y = Math.PI
   room.add(board)
-  const bench = group('bench', { x: -2.75, y: FLOOR, z: ROOM_END - 0.32 })
-  const blue = plastic(BLUE, { roughness: 0.3 })
-  bench.add(mesh(roundedBox(1.6, 0.12, 0.5, 0.03), blue, { y: 0.46 }))
-  bench.add(mesh(roundedBox(0.3, 0.4, 0.46, 0.03), blue, { x: -0.6, y: 0.2 }))
-  bench.add(mesh(roundedBox(0.3, 0.4, 0.46, 0.03), blue, { x: 0.6, y: 0.2 }))
-  bench.add(mesh(roundedBox(1.6, 0.5, 0.1, 0.03), blue, { y: 0.8, z: 0.22 }))
-  room.add(bench)
+  room.add(stand(bench(), -2.75, ROOM_END - 0.32))
   const plate = redPlate(4, 8)
   plate.position.set(-2.9, FLOOR, 4.6)
   plate.rotation.y = 0.3
   room.add(plate)
-  room.add(waterCooler(-4.2, ROOM_END - 0.35))
-  const sideBin = trashBin(0.42, 0.4, 0.66)
-  sideBin.position.set(-1.75, FLOOR, ROOM_END - 0.3)
-  room.add(sideBin)
+  room.add(stand(waterCooler(), -4.2, ROOM_END - 0.35))
+  room.add(stand(trashBin(0.42, 0.4, 0.66), -1.75, ROOM_END - 0.3))
 }
 
-const waterCooler = (x: number, z: number): THREE.Group => {
-  const result = group('water cooler', { x, y: FLOOR, z })
-  result.add(mesh(roundedBox(0.42, 1.0, 0.4, 0.04), plastic('#eef0f4', { roughness: 0.3 }), { y: 0.5 }))
-  result.add(mesh(roundedBox(0.3, 0.16, 0.06, 0.02), plastic('#2a2c33'), { y: 0.72, z: -0.2 }))
-  result.add(mesh(transform(cylinder(0.025, 0.06, 0.008, 16), { rx: Math.PI / 2 }), plastic('#1c5fd6'), { x: -0.06, y: 0.76, z: -0.24 }))
-  result.add(mesh(transform(cylinder(0.025, 0.06, 0.008, 16), { rx: Math.PI / 2 }), plastic(RED), { x: 0.06, y: 0.76, z: -0.24 }))
-  const bottle = lathe(
-    [
-      [0, 0],
-      [0.06, 0],
-      [0.06, 0.06],
-      [0.17, 0.12],
-      [0.17, 0.48],
-      [0.14, 0.52],
-      [0, 0.52],
+const sideWall = (room: THREE.Group): void => {
+  const notices = corkboard({
+    width: 2.6,
+    height: 1.5,
+    columns: 11,
+    rows: 6,
+    posters: [
+      [31, -0.8, 0.12],
+      [32, -0.1, -0.1],
+      [33, 0.7, 0.15],
     ],
-    40,
-  )
-  result.add(mesh(bottle, translucent('#6fa8ff', 0.55, 0.08), { y: 1.0 }, 'bottle'))
-  return result
+  })
+  notices.position.set(LEFT_WALL - 0.22, 0.5, -8.6)
+  notices.rotation.y = -Math.PI / 2
+  room.add(notices)
+  room.add(stand(bench(), LEFT_WALL - 0.34, -8.6, Math.PI / 2))
+  room.add(stand(waterCooler(), LEFT_WALL - 0.3, -10.6, Math.PI / 2))
+  room.add(stand(trashBin(0.42, 0.4, 0.66), LEFT_WALL - 0.32, -6.7))
+  const wanted = corkboard({
+    width: 1.5,
+    height: 1.2,
+    columns: 6,
+    rows: 5,
+    posters: [
+      [34, -0.3, 0.05],
+      [35, 0.35, -0.05],
+    ],
+  })
+  wanted.position.set(LEFT_WALL - 0.22, 0.55, -15.2)
+  wanted.rotation.y = -Math.PI / 2
+  room.add(wanted)
+  room.add(stand(bench(), LEFT_WALL - 0.34, -15.2, Math.PI / 2))
+  const plate = redPlate(6, 4)
+  plate.position.set(LEFT_WALL - 1.2, FLOOR, -11.4)
+  room.add(plate)
 }
 
-export const buildPolice = (): THREE.Group => {
-  const room = group('police')
-  shell(room)
-  booth(room)
-  corkboards(room)
-  donutCounter(room)
-  const bin = trashBin()
-  bin.position.set(1.0, FLOOR, -0.22)
-  room.add(bin)
-  floorDetails(room)
-  posts(room)
-  waitingArea(room)
-  for (const [x, z] of [
-    [-1.3, -2.9],
-    [1.2, -3.6],
-    [-3.5, 2.0],
-    [-3.6, -4.8],
-    [0.4, -6.0],
-  ]) {
-    room.add(downlight(x, CEILING, z))
-  }
-  lights(room)
-  return room
-}
+const booth: Step<THREE.Group>[] = [boothWalls, room => room.add(door()), room => room.getObjectByName('door')?.add(workshop()), room => room.add(infoWall()), room => room.add(counter()), room => room.add(sidePanel())]
+
+export const policeDesk = (): Promise<THREE.Group> =>
+  inSteps(group('police desk'), [
+    shell,
+    booth,
+    corkboards,
+    donutCounter,
+    room => {
+      const bin = trashBin()
+      bin.position.set(1.0, FLOOR, -0.22)
+      room.add(bin)
+    },
+    floorDetails,
+    posts,
+    waitingArea,
+    sideWall,
+    room => {
+      for (const [x, z] of [
+        [-1.3, -2.9],
+        [1.2, -3.6],
+        [-3.5, 2.0],
+        [-3.6, -4.8],
+        [0.4, -6.0],
+      ]) {
+        room.add(downlight(x, ROOF, z))
+      }
+    },
+    lights,
+  ])

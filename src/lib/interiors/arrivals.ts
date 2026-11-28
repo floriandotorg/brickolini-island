@@ -22,3 +22,15 @@ export const takeDeckArrival = (): boolean => {
   deckArrival = false
   return arrival
 }
+
+let walkArrival = false
+
+export const arriveWalking = (): void => {
+  walkArrival = true
+}
+
+export const takeWalkArrival = (): boolean => {
+  const arrival = walkArrival
+  walkArrival = false
+  return arrival
+}

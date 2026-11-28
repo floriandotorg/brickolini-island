@@ -38,8 +38,25 @@ const pointAt = (path: readonly THREE.Vector2[], distance: number): { point: THR
   return { point: path[0].clone(), angle: 0 }
 }
 
+const SEGMENT_TEMPLATE_LENGTH = 1
+
+const stretchedAlongZ = (template: THREE.BufferGeometry, length: number): THREE.BufferGeometry => {
+  const geometry = new THREE.BufferGeometry().copy(template)
+  const positions = geometry.getAttribute('position')
+  const shift = (length - SEGMENT_TEMPLATE_LENGTH) / 2
+  for (let n = 0; n < positions.count; ++n) {
+    const z = positions.getZ(n)
+    if (Math.abs(z) > 1e-9) {
+      positions.setZ(n, z + Math.sign(z) * shift)
+    }
+  }
+  return geometry
+}
+
 export const railSegments = (path: readonly THREE.Vector2[], y: number, width: number, height: number, overhang: number): THREE.BufferGeometry[] => {
   const parts: THREE.BufferGeometry[] = []
+  const radius = Math.min(width, height) * 0.25
+  const template = roundedBox(width, height, SEGMENT_TEMPLATE_LENGTH, radius, 2)
   for (let n = 1; n < path.length; ++n) {
     const from = path[n - 1]
     const to = path[n]
@@ -50,8 +67,10 @@ export const railSegments = (path: readonly THREE.Vector2[], y: number, width: n
     const extra = n === 1 || n === path.length - 1 ? overhang : width * 0.12
     const angle = Math.atan2(to.x - from.x, to.y - from.y)
     const middle = from.clone().add(to).multiplyScalar(0.5)
-    parts.push(transform(roundedBox(width, height, length + extra, Math.min(width, height) * 0.25, 2), { x: middle.x, y, z: middle.y, ry: angle }))
+    const segment = length + extra > radius * 2.2 ? stretchedAlongZ(template, length + extra) : roundedBox(width, height, length + extra, radius, 2)
+    parts.push(transform(segment, { x: middle.x, y, z: middle.y, ry: angle }))
   }
+  template.dispose()
   return parts
 }
 
@@ -62,24 +81,82 @@ export interface RailingOptions {
   topWidth?: number
 }
 
-export const railing = (path: readonly THREE.Vector2[], floor: number, options: RailingOptions = {}): THREE.Group => {
-  const height = options.height ?? 0.72
-  const spacing = options.spacing ?? 0.3
-  const postEvery = options.postEvery ?? 4
-  const topWidth = options.topWidth ?? 0.13
+interface RailingStyle {
+  height: number
+  spacing: number
+  postEvery: number
+  topWidth: number
+}
+
+const styleOf = (options: RailingOptions): RailingStyle => ({ height: options.height ?? 0.72, spacing: options.spacing ?? 0.3, postEvery: options.postEvery ?? 4, topWidth: options.topWidth ?? 0.13 })
+
+const blendStyles = (from: RailingStyle, to: RailingStyle, weight: number): RailingStyle => ({
+  height: THREE.MathUtils.lerp(from.height, to.height, weight),
+  spacing: THREE.MathUtils.lerp(from.spacing, to.spacing, weight),
+  postEvery: weight < 0.5 ? from.postEvery : to.postEvery,
+  topWidth: THREE.MathUtils.lerp(from.topWidth, to.topWidth, weight),
+})
+
+const taperedRail = (path: readonly THREE.Vector2[], length: number, styleAt: (fraction: number) => RailingStyle, shape: (style: RailingStyle) => { y: number; width: number; height: number }): THREE.BufferGeometry[] => {
+  const parts: THREE.BufferGeometry[] = []
+  let travelled = 0
+  for (let n = 1; n < path.length; ++n) {
+    const from = path[n - 1]
+    const to = path[n]
+    const segment = from.distanceTo(to)
+    if (segment < 1e-4) {
+      continue
+    }
+    const style = styleAt((travelled + segment / 2) / length)
+    travelled += segment
+    const { y, width, height } = shape(style)
+    const extra = n === 1 || n === path.length - 1 ? style.topWidth : width * 0.12
+    const middle = from.clone().add(to).multiplyScalar(0.5)
+    parts.push(transform(roundedBox(width, height, segment + extra, Math.min(width, height) * 0.25, 2), { x: middle.x, y, z: middle.y, ry: Math.atan2(to.x - from.x, to.y - from.y) }))
+  }
+  return parts
+}
+
+const barDistances = (length: number, styleAt: (fraction: number) => RailingStyle): number[] => {
+  const distances = [0]
+  while (distances[distances.length - 1] < length) {
+    const last = distances[distances.length - 1]
+    distances.push(last + styleAt(Math.min(1, last / length)).spacing)
+  }
+  const overshoot = distances[distances.length - 1] - length
+  const previousGap = distances[distances.length - 1] - distances[distances.length - 2]
+  if (distances.length > 2 && overshoot > previousGap / 2) {
+    distances.pop()
+  }
+  const total = distances[distances.length - 1]
+  return distances.map(distance => (distance / total) * length)
+}
+
+export const railing = (path: readonly THREE.Vector2[], floor: number, options: RailingOptions = {}, endOptions: RailingOptions = options, blend: (fraction: number) => number = fraction => fraction): THREE.Group => {
+  const from = styleOf(options)
+  const to = styleOf(endOptions)
+  const uniform = options === endOptions
+  const styleAt = (fraction: number): RailingStyle => (uniform ? from : blendStyles(from, to, THREE.MathUtils.clamp(blend(fraction), 0, 1)))
   const result = group('railing')
   const parts: THREE.BufferGeometry[] = []
-  const topHeight = height * 0.1
-  parts.push(...railSegments(path, floor + height - topHeight / 2, topWidth, topHeight, topWidth))
-  parts.push(...railSegments(path, floor + height * 0.08, topWidth * 0.9, height * 0.16, topWidth))
   const length = pathLength(path)
-  const count = Math.max(1, Math.round(length / spacing))
+  if (uniform) {
+    const topHeight = from.height * 0.1
+    parts.push(...railSegments(path, floor + from.height - topHeight / 2, from.topWidth, topHeight, from.topWidth))
+    parts.push(...railSegments(path, floor + from.height * 0.08, from.topWidth * 0.9, from.height * 0.16, from.topWidth))
+  } else {
+    parts.push(...taperedRail(path, length, styleAt, style => ({ y: floor + style.height * 0.95, width: style.topWidth, height: style.height * 0.1 })))
+    parts.push(...taperedRail(path, length, styleAt, style => ({ y: floor + style.height * 0.08, width: style.topWidth * 0.9, height: style.height * 0.16 })))
+  }
+  const uniformCount = Math.max(1, Math.round(length / from.spacing))
+  const distances = uniform ? Array.from({ length: uniformCount + 1 }, (_, n) => (n / uniformCount) * length) : barDistances(length, styleAt)
   const studs: THREE.BufferGeometry[] = []
-  for (let n = 0; n <= count; ++n) {
-    const { point, angle } = pointAt(path, (n / count) * length)
-    const post = n % postEvery === 0 || n === count
+  for (let n = 0; n < distances.length; ++n) {
+    const { point, angle } = pointAt(path, distances[n])
+    const { height, topWidth, postEvery } = styleAt(distances[n] / length)
+    const post = n % postEvery === 0 || n === distances.length - 1
     const radius = post ? topWidth * 0.42 : topWidth * 0.26
-    parts.push(transform(cylinder(radius, height - topHeight, radius * 0.2, 16), { x: point.x, y: floor, z: point.y }))
+    parts.push(transform(cylinder(radius, height * 0.9, radius * 0.2, 16), { x: point.x, y: floor, z: point.y }))
     if (post) {
       studs.push(transform(cylinder(topWidth * 0.36, topWidth * 0.35, topWidth * 0.06, 20), { x: point.x, y: floor + height, z: point.y }))
       parts.push(transform(roundedBox(topWidth * 1.5, height * 0.05, topWidth * 1.5, 0.01, 2), { x: point.x, y: floor + height * 0.025, z: point.y, ry: angle }))
@@ -96,6 +173,7 @@ const signTexture = (direction: 'left' | 'right'): THREE.Texture => arrowSign(di
 export interface SignPostOptions {
   radius?: number
   pole?: number
+  poleRadius?: number
   stand?: number
 }
 
@@ -103,6 +181,7 @@ export const signPost = (direction: 'left' | 'right', options: SignPostOptions =
   const radius = options.radius ?? 0.18
   const pole = options.pole ?? 0.62
   const stand = options.stand ?? 0
+  const poleRadius = options.poleRadius ?? 0.055
   const root = group(`${direction} sign post`)
   const red = plastic(RED)
   let base = 0
@@ -116,7 +195,7 @@ export const signPost = (direction: 'left' | 'right', options: SignPostOptions =
   root.add(mesh(cylinder(0.16, 0.2, 0.02, 40), yellow, { y: base }))
   root.add(mesh(cylinder(0.11, 0.05, 0.01, 32), yellow, { y: base + 0.2 }))
   const white = plastic('#eef0f0', { roughness: 0.25 })
-  root.add(mesh(cone(0.055, 0.038, pole, 0.005, 24), white, { y: base + 0.22 }))
+  root.add(mesh(cone(poleRadius, poleRadius * 0.7, pole, 0.005, 24), white, { y: base + 0.22 }))
   const sign = group('sign', { y: base + 0.22 + pole + radius * 0.85 })
   sign.add(mesh(transform(cylinder(radius, 0.045, 0.012, 48), { rx: Math.PI / 2, z: 0.0225 }), white))
   const face = printed(signTexture(direction), { roughness: 0.3 })

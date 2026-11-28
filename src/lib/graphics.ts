@@ -1,8 +1,11 @@
-export const getRenderSize = (width: number, height: number, pixelRatio: number, highDpi: boolean, maxSize: number): { width: number; height: number } => {
+export const RENDER_PIXEL_BUDGET = 2560 * 1440
+
+export const getRenderSize = (width: number, height: number, pixelRatio: number, highDpi: boolean, maxSize: number, maxPixels = Number.POSITIVE_INFINITY): { width: number; height: number } => {
   const safeWidth = Math.max(1, width)
   const safeHeight = Math.max(1, height)
   const density = highDpi && Number.isFinite(pixelRatio) ? Math.min(2, Math.max(1, pixelRatio)) : 1
-  const scale = Math.min(density, maxSize / safeWidth, maxSize / safeHeight)
+  const budget = Math.max(1, Math.sqrt(maxPixels / (safeWidth * safeHeight)))
+  const scale = Math.min(density, budget, maxSize / safeWidth, maxSize / safeHeight)
   return { width: Math.max(1, Math.round(safeWidth * scale)), height: Math.max(1, Math.round(safeHeight * scale)) }
 }
 

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { group, mesh } from '../kit/bricks.ts'
 import { roundedBox, transform } from '../kit/geometry.ts'
 import { plastic } from '../kit/materials.ts'
+import { inParts } from '../kit/steps.ts'
 import { knobs } from './parts/cab-bricks.ts'
 import { arrowPixels, barPixels, GREEN_FACE, iconTile, infoButton, meterTrack, RED_FACE, speaker } from './parts/cab-dash.ts'
 import { driverWheel } from './parts/cab-driver.ts'
@@ -76,8 +77,8 @@ const driver = (): THREE.Group =>
     arm: 0.06,
   })
 
-export const buildAmbulance = (): THREE.Group => {
+export const buildAmbulance = async (): Promise<THREE.Group> => {
   const root = new THREE.Group()
-  root.add(view.space('ambulance cab', [dashboard(), controls(), driver()]))
+  root.add(view.space('ambulance cab', await inParts<THREE.Object3D>([dashboard, controls, driver])))
   return root
 }

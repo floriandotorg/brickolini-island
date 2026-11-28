@@ -1,5 +1,8 @@
 import * as THREE from 'three'
+import { afterFrame } from '../../../time-slice.ts'
 import { group } from '../../kit/bricks.ts'
+import { cloneTree } from '../../kit/clone.ts'
+import { resetMaterialCache } from '../../kit/materials.ts'
 import { compensateLightScale } from '../../kit/room.ts'
 import { buildInfoMainParts, type InfoMainParts } from './infomain.ts'
 import { buildScoreWing, scoreSurface } from './infoscor.ts'
@@ -35,39 +38,122 @@ const sector = (view: RingView, build: (controls: Map<string, THREE.Object3D>, c
   return result
 }
 
-export const buildInfoCenter = (act: number, lights: InfoCenterLights): InfoCenter => {
-  const infomain = buildInfoMainParts()
-  const hall = infomain.room
-  hall.add(buildShell())
-  const score = buildScoreWing()
-  placeInHall(score.wing, 'infoscor')
-  const surface = placeInHall(scoreSurface(), 'infoscor')
-  if (!(surface instanceof THREE.Mesh)) {
-    throw new Error('Score surface must be a mesh')
-  }
+type HallParts = Omit<InfoCenter, 'normalLights' | 'redLights'>
+
+const hallSteps = (): { steps: (() => void)[]; finish: () => HallParts } => {
   const doorControls = new Map<string, THREE.Object3D>()
   const elevatorControls = new Map<string, THREE.Object3D>()
-  hall.add(score.wing, surface, sector('infodoor', doorSector, doorControls), sector('elevbott', elevatorSector, elevatorControls))
-  const railings = buildRailings()
-  hall.add(railings.root)
-  const centerLights = buildCenterLights(lights, act)
-  hall.add(centerLights.root)
-  const controls: Record<RotundaView, Map<string, THREE.Object3D>> = {
-    infomain: new Map([...infomain.controls, ...railings.arrows.infomain]),
-    infoscor: new Map([...score.controls, ...railings.arrows.infoscor]),
-    infodoor: new Map([...doorControls, ...railings.arrows.infodoor]),
-    elevbott: new Map([...elevatorControls, ...railings.arrows.elevbott]),
-  }
-  for (const [view, map] of Object.entries(controls)) {
-    for (const [key, object] of map) {
-      const [name, state] = key.split('#')
-      object.userData.rotundaControl = { view, name, state: Number(state ?? 1) }
+  let infomain: InfoMainParts | null = null
+  let score: ReturnType<typeof buildScoreWing> | null = null
+  let surface: THREE.Mesh | null = null
+  let door: THREE.Group | null = null
+  let elevator: THREE.Group | null = null
+  let railings: ReturnType<typeof buildRailings> | null = null
+  const steps = [
+    () => {
+      infomain = buildInfoMainParts()
+      infomain.room.add(buildShell())
+    },
+    () => {
+      score = buildScoreWing()
+      placeInHall(score.wing, 'infoscor')
+      const placed = placeInHall(scoreSurface(), 'infoscor')
+      if (!(placed instanceof THREE.Mesh)) {
+        throw new Error('Score surface must be a mesh')
+      }
+      surface = placed
+    },
+    () => {
+      door = sector('infodoor', doorSector, doorControls)
+    },
+    () => {
+      elevator = sector('elevbott', elevatorSector, elevatorControls)
+    },
+    () => {
+      railings = buildRailings()
+    },
+  ]
+  const finish = (): HallParts => {
+    if (infomain == null || score == null || surface == null || door == null || elevator == null || railings == null) {
+      throw new Error('Info center hall is incomplete')
     }
+    const room = infomain.room
+    room.add(score.wing, surface, door, elevator, railings.root)
+    const controls: Record<RotundaView, Map<string, THREE.Object3D>> = {
+      infomain: new Map([...infomain.controls, ...railings.arrows.infomain]),
+      infoscor: new Map([...score.controls, ...railings.arrows.infoscor]),
+      infodoor: new Map([...doorControls, ...railings.arrows.infodoor]),
+      elevbott: new Map([...elevatorControls, ...railings.arrows.elevbott]),
+    }
+    for (const [view, map] of Object.entries(controls)) {
+      for (const [key, object] of map) {
+        const [name, state] = key.split('#')
+        object.userData.rotundaControl = { view, name, state: Number(state ?? 1) }
+      }
+    }
+    return { hall: room, infomain, controls, scoreSurface: surface }
   }
-  return { hall, infomain, controls, scoreSurface: surface, normalLights: centerLights.normal, redLights: centerLights.red }
+  return { steps, finish }
+}
+
+let template: HallParts | null = null
+
+const copyHallParts = (source: HallParts): HallParts => {
+  const { root, copyOf, meshCopyOf } = cloneTree(source.hall)
+  const copyMap = (map: Map<string, THREE.Object3D>): Map<string, THREE.Object3D> => new Map([...map].map(([key, object]) => [key, copyOf(object)]))
+  return {
+    hall: root,
+    infomain: {
+      room: root,
+      controls: copyMap(source.infomain.controls),
+      pressed: copyMap(source.infomain.pressed),
+      images: copyMap(source.infomain.images),
+      surfaces: { map: meshCopyOf(source.infomain.surfaces.map), portraits: meshCopyOf(source.infomain.surfaces.portraits), name: meshCopyOf(source.infomain.surfaces.name) },
+      book: copyOf(source.infomain.book),
+    },
+    controls: { infomain: copyMap(source.controls.infomain), infoscor: copyMap(source.controls.infoscor), infodoor: copyMap(source.controls.infodoor), elevbott: copyMap(source.controls.elevbott) },
+    scoreSurface: meshCopyOf(source.scoreSurface),
+  }
+}
+
+let preparing: Promise<void> | null = null
+
+export const prepareInfoCenter = (): Promise<void> => {
+  preparing ??= (async () => {
+    const { steps, finish } = hallSteps()
+    for (const step of steps) {
+      if (template != null) {
+        return
+      }
+      resetMaterialCache()
+      step()
+      resetMaterialCache()
+      await afterFrame()
+    }
+    template ??= finish()
+  })()
+  return preparing
+}
+
+const buildTemplate = (): HallParts => {
+  const { steps, finish } = hallSteps()
+  for (const step of steps) {
+    step()
+  }
+  return finish()
+}
+
+export const buildInfoCenter = (act: number, lights: InfoCenterLights): InfoCenter => {
+  template ??= buildTemplate()
+  const parts = copyHallParts(template)
+  const centerLights = buildCenterLights(lights, act)
+  parts.hall.add(centerLights.root)
+  return { ...parts, normalLights: centerLights.normal, redLights: centerLights.red }
 }
 
 export const buildRotundaRoom = (view: RotundaView, act: number, lights: InfoCenterLights): InfoCenter & { room: THREE.Group } => {
   const center = buildInfoCenter(act, lights)
-  return { ...center, room: placeHallInView(center.hall, view) }
+  const room = placeHallInView(center.hall, view)
+  room.userData.fixedExposure = true
+  return { ...center, room }
 }

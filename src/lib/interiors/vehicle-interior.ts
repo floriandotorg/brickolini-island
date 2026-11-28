@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { shadowFilterFunctions } from '../effect/shadow-filter.ts'
+import { accelerateRaycasts } from '../raycast-mesh.ts'
 import type { VehicleType } from '../vehicle-types.ts'
 import { buildCockpit } from './cockpits/index.ts'
 import { resetMaterialCache } from './kit/materials.ts'
@@ -18,6 +19,7 @@ export interface InteriorOptions {
 }
 
 export const COCKPIT_FOV = 50
+export const MAP_LID = 'map lid'
 
 const MAX_LEAN = THREE.MathUtils.degToRad(2)
 const LEAN_RESPONSE = 5
@@ -166,21 +168,151 @@ const measureFrameWidth = (model: THREE.Group): number => {
   return Math.max(640, extent * 640 * 1.03)
 }
 
+interface Cockpit {
+  type: VehicleType
+  signature: string
+  paints: readonly string[]
+  model: THREE.Group
+  frameWidth: number
+  meters: Meter[]
+  steers: Steer[]
+  stretches: Stretch[]
+  pressables: Pressable[]
+  indicators: { object: THREE.Object3D; index: number }[]
+}
+
+const SPARE_COCKPITS = 9
+
+const signatureOf = (paints: readonly string[], options: InteriorOptions): string => {
+  const colors = paints.map(key => {
+    const color = options.paint?.(key) ?? null
+    return color == null ? '' : new THREE.Color(color).getHexString()
+  })
+  return colors.join(',')
+}
+
+const applyVariants = (cockpit: Cockpit, variants: readonly string[]): void => {
+  cockpit.model.traverse(object => {
+    const variant: unknown = object.userData.variant
+    if (typeof variant === 'string') {
+      object.visible = variants.includes(variant)
+    }
+  })
+  cockpit.frameWidth = measureFrameWidth(cockpit.model)
+  accelerateRaycasts(cockpit.model)
+}
+
+const materialsOf = (model: THREE.Object3D): THREE.MeshStandardMaterial[] => {
+  const materials = new Set<THREE.MeshStandardMaterial>()
+  model.traverse(object => {
+    if (object instanceof THREE.Mesh) {
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        if (material instanceof THREE.MeshStandardMaterial) {
+          materials.add(material)
+        }
+      }
+    }
+  })
+  return [...materials]
+}
+
+const stretchAll = (stretches: readonly Stretch[], from: THREE.Vector3, direction: THREE.Vector3): void => {
+  for (const stretch of stretches) {
+    const parent = stretch.object.parent
+    if (parent == null) {
+      continue
+    }
+    stretch.anchor.updateWorldMatrix(true, false)
+    parent.updateWorldMatrix(true, false)
+    parent.worldToLocal(stretch.anchor.getWorldPosition(from))
+    direction.subVectors(stretch.target, from)
+    stretch.object.position.copy(from)
+    const length = direction.length()
+    stretch.object.quaternion.setFromUnitVectors(UP_AXIS, direction.normalize())
+    stretch.object.scale.set(1, length, 1)
+  }
+}
+
+const assemble = (type: VehicleType, model: THREE.Group, options: InteriorOptions, lighting: InteriorLighting): Cockpit => {
+  const painted = new Map<string, THREE.Material>()
+  const paints = new Set<string>()
+  const cockpit: Cockpit = { type, signature: '', paints: [], model, frameWidth: 640, meters: [], steers: [], stretches: [], pressables: [], indicators: [] }
+  model.traverse(object => {
+    const paint: unknown = object.userData.paint
+    if (typeof paint === 'string') {
+      paints.add(paint)
+    }
+    const color = typeof paint === 'string' ? (options.paint?.(paint) ?? null) : null
+    if (object instanceof THREE.Mesh && color != null && object.material instanceof THREE.MeshStandardMaterial) {
+      const key = `${object.material.uuid}:${new THREE.Color(color).getHexString()}`
+      const material = painted.get(key) ?? object.material.clone()
+      if (material instanceof THREE.MeshStandardMaterial) {
+        material.color.set(color)
+      }
+      painted.set(key, material)
+      object.material = material
+    }
+    const action: unknown = object.userData.action
+    if (isInteriorAction(action)) {
+      const press: unknown = object.userData.press
+      const motion = isPressMotion(press) ? press : { offset: [0, 0, 0.01] as const }
+      cockpit.pressables.push({ object, action, rest: object.position.clone(), restRotation: object.rotation.clone(), offset: new THREE.Vector3(...(motion.offset ?? [0, 0, 0])), rotation: new THREE.Euler(...(motion.rotation ?? [0, 0, 0])) })
+    }
+    const steer: unknown = object.userData.steer
+    if (typeof steer === 'number') {
+      const axis: unknown = object.userData.steerAxis
+      cockpit.steers.push({ object, rest: object.quaternion.clone(), axis: Array.isArray(axis) ? new THREE.Vector3(...axis.map(Number)) : new THREE.Vector3(0, 1, 0), angle: steer })
+    }
+    const stretch: unknown = object.userData.stretch
+    if (isStretchTag(stretch)) {
+      cockpit.stretches.push({ object, anchor: stretch.anchor, target: stretch.target })
+    }
+    const indicator: unknown = object.userData.indicator
+    if (typeof indicator === 'number') {
+      cockpit.indicators.push({ object, index: indicator })
+    }
+    if (object instanceof THREE.Mesh) {
+      object.castShadow = object.userData.noShadow !== true
+      object.receiveShadow = true
+      const kind: unknown = object.userData.meter
+      if ((kind === 'speed' || kind === 'fuel') && object.material instanceof THREE.Material) {
+        object.geometry.computeBoundingBox()
+        const box = object.geometry.boundingBox ?? new THREE.Box3()
+        const axis = object.userData.meterAxis === 'y' ? 'y' : 'x'
+        const plane = new THREE.Plane()
+        object.material = object.material.clone()
+        object.material.clippingPlanes = [plane]
+        cockpit.meters.push({ kind, mesh: object, plane, axis, start: box.min[axis], length: box.max[axis] - box.min[axis] })
+      }
+    }
+  })
+  for (const material of new Set(painted.values())) {
+    if (material instanceof THREE.MeshStandardMaterial) {
+      material.needsUpdate = true
+    }
+  }
+  stretchAll(cockpit.stretches, new THREE.Vector3(), new THREE.Vector3())
+  applyVariants(cockpit, options.variants ?? [])
+  for (const material of materialsOf(model)) {
+    hookLighting(material, lighting)
+  }
+  cockpit.paints = [...paints]
+  cockpit.signature = signatureOf(cockpit.paints, options)
+  return cockpit
+}
+
 export class VehicleInterior {
-  private _model: THREE.Group | null = null
+  private _cockpit: Cockpit | null = null
+  private _spares: Cockpit[] = []
+  private readonly _building = new Map<VehicleType, Promise<Cockpit | null>>()
+  private readonly _hidden: THREE.Object3D[] = []
   private _generation = 0
-  private _frameWidth = 640
   private _lean = 0
   private _steer = 0
   private _reveal = 1
   private readonly _raycaster = new THREE.Raycaster()
   private readonly _pointer = new THREE.Vector2()
-  private readonly _meters: Meter[] = []
-  private readonly _steers: Steer[] = []
-  private readonly _stretches: Stretch[] = []
-  private readonly _pressables: Pressable[] = []
   private readonly _pressed = new Set<Pressable>()
-  private readonly _indicators: { object: THREE.Object3D; index: number }[] = []
   private readonly _fills = { speed: 0, fuel: 0 }
   private readonly _localPlane = new THREE.Plane()
   private readonly _leanOffset = new THREE.Vector3()
@@ -199,25 +331,64 @@ export class VehicleInterior {
   }
 
   public get model(): THREE.Group | null {
-    return this._model
+    return this._cockpit?.model ?? null
+  }
+
+  public get generation(): number {
+    return this._generation
   }
 
   public get frameWidth(): number {
-    return this._frameWidth
+    return this._cockpit?.frameWidth ?? 640
   }
 
   public get materials(): THREE.MeshStandardMaterial[] {
-    const materials = new Set<THREE.MeshStandardMaterial>()
-    this._model?.traverse(object => {
-      if (object instanceof THREE.Mesh) {
-        for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-          if (material instanceof THREE.MeshStandardMaterial) {
-            materials.add(material)
-          }
-        }
+    return this._cockpit == null ? [] : materialsOf(this._cockpit.model)
+  }
+
+  private spare(type: VehicleType, options: InteriorOptions): Cockpit | null {
+    return this._spares.find(cockpit => cockpit.type === type && cockpit.signature === signatureOf(cockpit.paints, options)) ?? null
+  }
+
+  private keep(cockpit: Cockpit): void {
+    this._spares = [cockpit, ...this._spares.filter(spare => spare !== cockpit)]
+    for (const surplus of this._spares.splice(SPARE_COCKPITS)) {
+      disposeObject(surplus.model)
+    }
+  }
+
+  private async build(type: VehicleType, options: InteriorOptions): Promise<Cockpit | null> {
+    resetMaterialCache()
+    const model = await buildCockpit(type)
+    resetMaterialCache()
+    return model == null ? null : assemble(type, model, options, this.lighting)
+  }
+
+  public async prepare(type: VehicleType, options: InteriorOptions = {}): Promise<THREE.Group | null> {
+    const ready = this.spare(type, options)
+    if (ready != null || this._building.has(type) || (this._cockpit?.type === type && this._cockpit.signature === signatureOf(this._cockpit.paints, options))) {
+      return null
+    }
+    const building = this.build(type, options)
+    this._building.set(type, building)
+    try {
+      const cockpit = await building
+      if (cockpit == null) {
+        return null
       }
-    })
-    return [...materials]
+      this.keep(cockpit)
+      return cockpit.model
+    } finally {
+      this._building.delete(type)
+    }
+  }
+
+  public isSpare(model: THREE.Object3D): boolean {
+    return this._spares.some(cockpit => cockpit.model === model)
+  }
+
+  public spareModel(type: VehicleType, options: InteriorOptions = {}): THREE.Group | null {
+    return this.spare(type, options)?.model ?? null
   }
 
   public async show(type: VehicleType, enabled: boolean, options: InteriorOptions = {}): Promise<boolean> {
@@ -226,80 +397,19 @@ export class VehicleInterior {
       return false
     }
     const generation = this._generation
-    resetMaterialCache()
-    const model = await buildCockpit(type)
-    resetMaterialCache()
-    if (model == null) {
+    await this._building.get(type)?.catch(() => null)
+    const cockpit = this.spare(type, options) ?? (await this.build(type, options))
+    if (cockpit == null) {
       return false
     }
     if (generation !== this._generation) {
-      disposeObject(model)
+      this.keep(cockpit)
       return false
     }
+    this._spares = this._spares.filter(spare => spare !== cockpit)
     this._disabled = options.disabledActions ?? []
-    const variants = options.variants ?? []
-    const painted = new Map<string, THREE.Material>()
-    model.traverse(object => {
-      const variant: unknown = object.userData.variant
-      if (typeof variant === 'string') {
-        object.visible = variants.includes(variant)
-      }
-      const paint: unknown = object.userData.paint
-      const color = typeof paint === 'string' ? (options.paint?.(paint) ?? null) : null
-      if (object instanceof THREE.Mesh && color != null && object.material instanceof THREE.MeshStandardMaterial) {
-        const key = `${object.material.uuid}:${new THREE.Color(color).getHexString()}`
-        const material = painted.get(key) ?? object.material.clone()
-        if (material instanceof THREE.MeshStandardMaterial) {
-          material.color.set(color)
-        }
-        painted.set(key, material)
-        object.material = material
-      }
-      const action: unknown = object.userData.action
-      if (isInteriorAction(action)) {
-        const press: unknown = object.userData.press
-        const motion = isPressMotion(press) ? press : { offset: [0, 0, 0.01] as const }
-        this._pressables.push({ object, action, rest: object.position.clone(), restRotation: object.rotation.clone(), offset: new THREE.Vector3(...(motion.offset ?? [0, 0, 0])), rotation: new THREE.Euler(...(motion.rotation ?? [0, 0, 0])) })
-      }
-      const steer: unknown = object.userData.steer
-      if (typeof steer === 'number') {
-        const axis: unknown = object.userData.steerAxis
-        this._steers.push({ object, rest: object.quaternion.clone(), axis: Array.isArray(axis) ? new THREE.Vector3(...axis.map(Number)) : new THREE.Vector3(0, 1, 0), angle: steer })
-      }
-      const stretch: unknown = object.userData.stretch
-      if (isStretchTag(stretch)) {
-        this._stretches.push({ object, anchor: stretch.anchor, target: stretch.target })
-      }
-      const indicator: unknown = object.userData.indicator
-      if (typeof indicator === 'number') {
-        this._indicators.push({ object, index: indicator })
-      }
-      if (object instanceof THREE.Mesh) {
-        object.castShadow = object.userData.noShadow !== true
-        object.receiveShadow = true
-        const kind: unknown = object.userData.meter
-        if ((kind === 'speed' || kind === 'fuel') && object.material instanceof THREE.Material) {
-          object.geometry.computeBoundingBox()
-          const box = object.geometry.boundingBox ?? new THREE.Box3()
-          const axis = object.userData.meterAxis === 'y' ? 'y' : 'x'
-          const plane = new THREE.Plane()
-          object.material = object.material.clone()
-          object.material.clippingPlanes = [plane]
-          this._meters.push({ kind, mesh: object, plane, axis, start: box.min[axis], length: box.max[axis] - box.min[axis] })
-        }
-      }
-    })
-    for (const material of new Set(painted.values())) {
-      if (material instanceof THREE.MeshStandardMaterial) {
-        material.needsUpdate = true
-      }
-    }
-    this._model = model
-    this.updateStretches()
-    this._frameWidth = measureFrameWidth(model)
-    for (const material of this.materials) {
-      hookLighting(material, this.lighting)
-    }
+    applyVariants(cockpit, options.variants ?? [])
+    this._cockpit = cockpit
     this._lean = 0
     this._steer = 0
     this.setMeters(0, 0)
@@ -310,44 +420,28 @@ export class VehicleInterior {
 
   public set reveal(value: number) {
     this._reveal = THREE.MathUtils.clamp(value, 0, 1)
-    if (this._model != null) {
+    if (this._cockpit != null) {
       const hidden = 1 - this._reveal
-      this._model.position.y = -hidden * hidden * 0.9
+      this._cockpit.model.position.y = -hidden * hidden * 0.9
     }
   }
 
   public lean(turn: number, delta: number): void {
-    if (this._model == null) {
+    const cockpit = this._cockpit
+    if (cockpit == null) {
       return
     }
     const target = THREE.MathUtils.clamp(turn, -1, 1)
     this._lean = THREE.MathUtils.damp(this._lean, target * MAX_LEAN, LEAN_RESPONSE, delta)
     this._steer = THREE.MathUtils.damp(this._steer, target, STEER_RESPONSE, delta)
-    for (const steer of this._steers) {
+    for (const steer of cockpit.steers) {
       steer.object.quaternion.copy(steer.rest).multiply(this._steerRotation.setFromAxisAngle(steer.axis, this._steer * steer.angle))
     }
-    this.updateStretches()
-    this._model.quaternion.setFromAxisAngle(FORWARD_AXIS, this._lean)
+    stretchAll(cockpit.stretches, this._stretchFrom, this._stretchDirection)
+    cockpit.model.quaternion.setFromAxisAngle(FORWARD_AXIS, this._lean)
     const hidden = 1 - this._reveal
-    this._model.position.copy(LEAN_PIVOT).sub(this._leanOffset.copy(LEAN_PIVOT).applyQuaternion(this._model.quaternion))
-    this._model.position.y -= hidden * hidden * 0.9
-  }
-
-  private updateStretches(): void {
-    for (const stretch of this._stretches) {
-      const parent = stretch.object.parent
-      if (parent == null) {
-        continue
-      }
-      stretch.anchor.updateWorldMatrix(true, false)
-      parent.updateWorldMatrix(true, false)
-      const from = parent.worldToLocal(stretch.anchor.getWorldPosition(this._stretchFrom))
-      this._stretchDirection.subVectors(stretch.target, from)
-      stretch.object.position.copy(from)
-      const length = this._stretchDirection.length()
-      stretch.object.quaternion.setFromUnitVectors(UP_AXIS, this._stretchDirection.normalize())
-      stretch.object.scale.set(1, length, 1)
-    }
+    cockpit.model.position.copy(LEAN_PIVOT).sub(this._leanOffset.copy(LEAN_PIVOT).applyQuaternion(cockpit.model.quaternion))
+    cockpit.model.position.y -= hidden * hidden * 0.9
   }
 
   public setMeters(speed: number, fuel: number): void {
@@ -357,13 +451,13 @@ export class VehicleInterior {
   }
 
   public setIndicators(count: number): void {
-    for (const { object, index } of this._indicators) {
+    for (const { object, index } of this._cockpit?.indicators ?? []) {
       object.visible = index < count
     }
   }
 
   public updateMeters(): void {
-    for (const meter of this._meters) {
+    for (const meter of this._cockpit?.meters ?? []) {
       const fill = THREE.MathUtils.clamp(this._fills[meter.kind], 0, 1)
       meter.mesh.visible = fill > 0.001
       meter.mesh.updateWorldMatrix(true, false)
@@ -373,15 +467,32 @@ export class VehicleInterior {
     }
   }
 
+  public hasAction(action: InteriorAction): boolean {
+    return (this._cockpit?.pressables ?? []).some(pressable => pressable.action === action && !this._disabled.includes(action))
+  }
+
+  public hidePart(name: string): void {
+    const part = this._cockpit?.model.getObjectByName(name)
+    if (part?.visible === true) {
+      part.visible = false
+      this._hidden.push(part)
+    }
+  }
+
+  public hasMeter(kind: InteriorMeter): boolean {
+    return (this._cockpit?.meters ?? []).some(meter => meter.kind === kind)
+  }
+
   public pick(camera: THREE.PerspectiveCamera, x: number, y: number): InteriorAction | null {
-    if (this._model == null) {
+    const model = this._cockpit?.model
+    if (model == null) {
       return null
     }
-    this._model.updateMatrixWorld(true)
+    model.updateMatrixWorld(true)
     camera.updateMatrixWorld(true)
     this._raycaster.setFromCamera(this._pointer.set(x, y), camera)
-    for (const hit of this._raycaster.intersectObject(this._model, true)) {
-      if (!isShown(hit.object, this._model)) {
+    for (const hit of this._raycaster.intersectObject(model, true)) {
+      if (!isShown(hit.object, model)) {
         continue
       }
       for (let object: THREE.Object3D | null = hit.object; object != null; object = object.parent) {
@@ -397,7 +508,7 @@ export class VehicleInterior {
 
   public press(action: InteriorAction): void {
     this.release()
-    for (const pressable of this._pressables) {
+    for (const pressable of this._cockpit?.pressables ?? []) {
       if (pressable.action === action) {
         pressable.object.position.copy(pressable.rest).add(pressable.offset)
         pressable.object.rotation.set(pressable.restRotation.x + pressable.rotation.x, pressable.restRotation.y + pressable.rotation.y, pressable.restRotation.z + pressable.rotation.z, pressable.restRotation.order)
@@ -417,14 +528,28 @@ export class VehicleInterior {
   public clear(): void {
     ++this._generation
     this.release()
-    this._meters.length = 0
-    this._steers.length = 0
-    this._stretches.length = 0
-    this._pressables.length = 0
-    this._indicators.length = 0
-    if (this._model != null) {
-      disposeObject(this._model)
-      this._model = null
+    const cockpit = this._cockpit
+    this._cockpit = null
+    if (cockpit == null) {
+      return
+    }
+    for (const part of this._hidden.splice(0)) {
+      part.visible = true
+    }
+    for (const steer of cockpit.steers) {
+      steer.object.quaternion.copy(steer.rest)
+    }
+    stretchAll(cockpit.stretches, this._stretchFrom, this._stretchDirection)
+    cockpit.model.position.set(0, 0, 0)
+    cockpit.model.quaternion.identity()
+    cockpit.model.removeFromParent()
+    this.keep(cockpit)
+  }
+
+  public dispose(): void {
+    this.clear()
+    for (const cockpit of this._spares.splice(0)) {
+      disposeObject(cockpit.model)
     }
   }
 }

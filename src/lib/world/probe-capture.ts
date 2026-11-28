@@ -4,6 +4,30 @@ import { luminance, worldLight } from './island-sky.ts'
 
 const allFaces = [0, 1, 2, 3, 4, 5]
 
+export const renderCubeFace = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.CubeCamera, face: number): void => {
+  const target = renderer.getRenderTarget()
+  const activeFace = renderer.getActiveCubeFace()
+  const level = renderer.getActiveMipmapLevel()
+  const xr = renderer.xr.enabled
+  renderer.xr.enabled = false
+  try {
+    if (camera.coordinateSystem !== renderer.coordinateSystem) {
+      camera.coordinateSystem = renderer.coordinateSystem
+      camera.updateCoordinateSystem()
+    }
+    camera.updateMatrixWorld()
+    const view = camera.children[face]
+    if (!(view instanceof THREE.Camera)) {
+      throw new Error('Cube camera face is missing')
+    }
+    renderer.setRenderTarget(camera.renderTarget, face, camera.activeMipmapLevel)
+    renderer.render(scene, view)
+  } finally {
+    renderer.xr.enabled = xr
+    renderer.setRenderTarget(target, activeFace, level)
+  }
+}
+
 export const captureProbe = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.CubeCamera, faces: readonly number[] = allFaces): void => {
   const sky = scene.children.filter(object => object instanceof THREE.Mesh && object.material instanceof THREE.ShaderMaterial && object.material.name === 'SkyShader' && object.visible)
   for (const object of sky) {

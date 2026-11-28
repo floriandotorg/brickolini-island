@@ -1,10 +1,13 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { compilePasses } from '../effect/compile-passes.ts'
 import { markSharedShaderHook } from '../effect/render-batches.ts'
+import { afterFrame } from '../time-slice.ts'
+import type { BakeResult } from './gi/bake.ts'
+import { bakeInBackground } from './gi/bake-client.ts'
 import { octahedralShader, sphericalFibonacciShader, texelDirectionShader } from './gi/probe-math.ts'
-import { placeProbe } from './gi/probe-placement.ts'
 import { ScreenGather, screenSamplingShader } from './gi/screen-gather.ts'
-import { collectStaticSurfaces, surfaceSignature, TracedScene, traceShader } from './gi/traced-scene.ts'
+import { collectStaticSurfaces, surfaceSignature, TracedScene, traceShader, traceSource } from './gi/traced-scene.ts'
 
 const spacing = new THREE.Vector3(6, 4, 6)
 const raysPerProbe = 48
@@ -20,6 +23,7 @@ const visibilityReach = spacing.length() * 1.5
 const normalBias = 0.25
 const viewBias = 0.15
 const readyFadeStep = 0.04
+const settledCycles = 3
 const skyInterval = 20
 const sceneCheckInterval = 180
 const albedoRefreshInterval = 60
@@ -274,6 +278,8 @@ export class IrradianceGrid {
   private readonly _matrix = new THREE.Matrix4()
   private readonly _gather = new ScreenGather(lightingShader, { ...this._sampling, ...this._lighting })
   private _volume: Volume | null = null
+  private _baking = false
+  private _generation = 0
   private _debug: THREE.InstancedMesh | null = null
   private _frame = 0
   private _batch = 0
@@ -321,6 +327,10 @@ export class IrradianceGrid {
     this._gather.suspend()
   }
 
+  public compile(renderer: THREE.WebGLRenderer): void {
+    compilePasses(renderer, this._rays, [this._rayPass, this._irradiancePass, this._visibilityPass, ...this._gather.passes])
+  }
+
   public resize(width: number, height: number): void {
     this._gather.resize(width, height)
   }
@@ -347,59 +357,50 @@ export class IrradianceGrid {
     if (volume != null && this._frame % sceneCheckInterval !== 0) {
       return
     }
-    const surfaces = collectStaticSurfaces(scene)
-    if (surfaces.length === 0 || (volume != null && surfaceSignature(surfaces) === volume.scene.signature)) {
+    if (this._baking) {
       return
     }
-    this._build(new TracedScene(surfaces))
+    const surfaces = collectStaticSurfaces(scene)
+    const signature = surfaces.length === 0 ? 0 : surfaceSignature(surfaces)
+    if (surfaces.length === 0 || (volume != null && signature === volume.scene.signature)) {
+      return
+    }
+    const start = performance.now()
+    const generation = this._generation
+    this._baking = true
+    void afterFrame()
+      .then(() => traceSource(surfaces, signature))
+      .then(async source => {
+        const baked = await bakeInBackground({ positions: source.positions, surface: source.surface, indices: source.indices, spacing: [spacing.x, spacing.y, spacing.z], dataWidth, atlasColumns })
+        if (generation === this._generation) {
+          this._build(new TracedScene(source, baked), baked, performance.now() - start)
+        }
+      })
+      .catch(error => console.warn('Baking global illumination failed', error))
+      .finally(() => {
+        this._baking = false
+      })
   }
 
-  private _build(traced: TracedScene): void {
-    const start = performance.now()
+  private _build(traced: TracedScene, baked: BakeResult, buildTime: number): void {
     this._disposeVolume()
-    const bounds = traced.bounds.clone().expandByVector(spacing.clone().multiplyScalar(0.5))
-    this._origin.copy(bounds.min)
-    this._size.copy(bounds.max).sub(bounds.min).divide(spacing).ceil().addScalar(1)
-    const count = this._size.x * this._size.y * this._size.z
-    const dataPixels = new Float32Array(dataWidth * Math.ceil(count / dataWidth) * 4)
-    const positions: THREE.Vector3[] = []
-    const nominal = new THREE.Vector3()
-    let buried = 0
-    let relocated = 0
-    for (let index = 0; index < count; ++index) {
-      const x = index % this._size.x
-      const z = Math.floor(index / this._size.x) % this._size.z
-      const y = Math.floor(index / (this._size.x * this._size.z))
-      nominal.set(x, y, z).multiply(spacing).add(this._origin)
-      const placement = placeProbe(traced.bvh, nominal, spacing)
-      buried += placement.state === 'buried' ? 1 : 0
-      if (placement.state !== 'active') {
-        dataPixels.set([nominal.x, nominal.y, nominal.z, -1], index * 4)
-        continue
-      }
-      relocated += placement.position.distanceToSquared(nominal) > 0.0001 ? 1 : 0
-      dataPixels.set([placement.position.x, placement.position.y, placement.position.z, positions.length], index * 4)
-      positions.push(placement.position)
-    }
-    const rows = Math.max(1, Math.ceil(positions.length / atlasColumns))
-    const slotPixels = new Float32Array(atlasColumns * rows * 4)
-    for (let n = 0; n < positions.length; ++n) {
-      slotPixels.set([positions[n].x, positions[n].y, positions[n].z, 1], n * 4)
-    }
-    const data = new THREE.DataTexture(dataPixels, dataWidth, Math.ceil(count / dataWidth), THREE.RGBAFormat, THREE.FloatType)
-    const slots = new THREE.DataTexture(slotPixels, atlasColumns, rows, THREE.RGBAFormat, THREE.FloatType)
+    this._origin.fromArray(baked.origin)
+    this._size.fromArray(baked.size)
+    const data = new THREE.DataTexture(baked.dataPixels, dataWidth, baked.dataPixels.length / 4 / dataWidth, THREE.RGBAFormat, THREE.FloatType)
+    const rows = baked.slotPixels.length / 4 / atlasColumns
+    const slots = new THREE.DataTexture(baked.slotPixels, atlasColumns, rows, THREE.RGBAFormat, THREE.FloatType)
     data.needsUpdate = true
     slots.needsUpdate = true
     const irradiance = createAtlas(atlasColumns * irradianceTexels, rows * irradianceTexels, THREE.RGBAFormat)
     const visibility = createAtlas(atlasColumns * visibilityTexels, rows * visibilityTexels, THREE.RGFormat)
-    this._volume = { scene: traced, count, active: positions.length, buried, relocated, data, slots, irradiance, visibility, buildTime: performance.now() - start }
+    this._volume = { scene: traced, count: baked.count, active: baked.active, buried: baked.buried, relocated: baked.relocated, data, slots, irradiance, visibility, buildTime }
     this._sampling.islandProbeData.value = data
     this._sampling.islandIrradiance.value = irradiance.texture
     this._sampling.islandVisibility.value = visibility.texture
     this._lighting.islandNodes.value = traced.uniforms.islandNodes.value
     this._lighting.islandTriangles.value = traced.uniforms.islandTriangles.value
     this._lighting.islandSlots.value = slots
-    this._slotCount.value = positions.length
+    this._slotCount.value = baked.active
     this._batch = 0
     this._cycle = 0
     this._ready.value = 0
@@ -408,6 +409,10 @@ export class IrradianceGrid {
   public update(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
     const volume = this._volume
     if (volume == null || volume.active === 0) {
+      return
+    }
+    if (this._cycle >= settledCycles && this._frame % 2 === 0) {
+      this._updateSun(scene)
       return
     }
     const target = renderer.getRenderTarget()
@@ -571,6 +576,7 @@ export class IrradianceGrid {
   }
 
   public dispose(): void {
+    ++this._generation
     this._disposeVolume()
     this._gather.dispose()
     this._skyTarget.dispose()

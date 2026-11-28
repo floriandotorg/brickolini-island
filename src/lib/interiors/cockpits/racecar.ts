@@ -2,10 +2,12 @@ import * as THREE from 'three'
 import { group, mesh } from '../kit/bricks.ts'
 import { cylinder, cylinderProfile, lathe, merge, roundedBox, transform } from '../kit/geometry.ts'
 import { plastic, rubber } from '../kit/materials.ts'
+import { inParts } from '../kit/steps.ts'
+import { MAP_LID } from '../vehicle-interior.ts'
 import { block, knob } from './parts/cab-bricks.ts'
-import { GREEN_FACE, iconTile, infoButton, speaker } from './parts/cab-dash.ts'
+import { GREEN_FACE, iconTile, infoButton, RED_FACE, speaker, tileMeter } from './parts/cab-dash.ts'
 import { driverWheel } from './parts/cab-driver.ts'
-import { fuelFace, hornFace, speedFace } from './parts/cab-icons.ts'
+import { FUEL_TRACK, fuelFace, hornFace, SPEED_TRACK, speedFace } from './parts/cab-icons.ts'
 import { cabView } from './parts/cab-view.ts'
 
 const view = cabView(0.613)
@@ -52,7 +54,7 @@ const mirror = (): THREE.Group => {
   const beam = mesh(roundedBox(width, height, height * 0.9, height * 0.45, 6), yellow(), {}, 'mirror arm')
   const frame = mesh(roundedBox(view.size(144, depth), view.size(26, depth), 0.02, 0.004, 2), plastic('#c9cbcd', { roughness: 0.2 }), { y: -view.size(4, depth), z: height * 0.45 }, 'mirror frame')
   const glassPane = mesh(roundedBox(view.size(136, depth), view.size(19, depth), 0.02, 0.003, 2), plastic('#050506', { roughness: 0.05, clearcoat: 1 }), { y: -view.size(4, depth), z: height * 0.45 + 0.004 }, 'mirror glass')
-  const cap = mesh(roundedBox(view.size(144, depth), view.size(16, depth), height * 0.5, 0.008, 3), gray(), { y: height * 0.6, z: -height * 0.1 }, 'mirror top')
+  const cap = mesh(roundedBox(view.size(144, depth), view.size(16, depth), height * 0.5, 0.008, 3), gray(), { y: height * 0.6, z: -height * 0.1 }, MAP_LID)
   return group('mirror', { x: center.x, y: center.y, z: center.z }, [beam, frame, glassPane, cap])
 }
 
@@ -67,18 +69,22 @@ const infoPost = (): THREE.Group => {
   const cap = mesh(cylinder(capRadius, top.y - capTop.y, 0.012, 48), yellow(), { x: top.x, y: capTop.y, z: -depth }, 'post cap')
   const foot = mesh(lathe(cylinderProfile(view.size(47.5, 1.86), view.size(62, 1.86), view.size(26, 1.86), 8), 64), yellow(), { x: base.x, y: view.at(542, 490, 1.86).y, z: -1.86 }, 'post base')
   const infoAt = view.at(544, 376, depth - radius)
-  const badge = infoButton({ radius: view.size(17.5, depth - radius), rest: GREEN_FACE, pressed: GREEN_FACE, interactive: false })
+  const badge = infoButton({ radius: view.size(17.5, depth - radius), rest: RED_FACE, pressed: GREEN_FACE })
   badge.position.copy(infoAt)
   return group('info post', {}, [post, cap, foot, badge])
 }
 
 const instruments = (): THREE.Group => {
   const speedDepth = 1.9
-  const speed = iconTile({ radius: view.size(45, speedDepth), face: speedFace(true), height: view.size(14, speedDepth) }, { ry: 0.3, rx: -0.05 })
+  const speedTile = { radius: view.size(45, speedDepth), height: view.size(14, speedDepth) }
+  const speed = iconTile({ ...speedTile, face: speedFace(true) }, { ry: 0.3, rx: -0.05 })
+  speed.add(tileMeter('speed', speedTile, SPEED_TRACK))
   speed.position.copy(view.at(204, 396, speedDepth))
   const fuelDepth = 2.0
   const fuelAt = view.at(104, 344, fuelDepth)
-  const fuel = iconTile({ radius: view.size(36, fuelDepth), face: fuelFace(true), height: view.size(10, fuelDepth) }, { rx: -0.45, ry: 0.5, rz: -0.25 })
+  const fuelTile = { radius: view.size(36, fuelDepth), height: view.size(10, fuelDepth) }
+  const fuel = iconTile({ ...fuelTile, face: fuelFace(true) }, { rx: -0.45, ry: 0.5, rz: -0.25 })
+  fuel.add(tileMeter('fuel', fuelTile, FUEL_TRACK))
   fuel.position.copy(fuelAt)
   const standTop = fuelAt.y - 0.03
   const standBottom = -0.358
@@ -96,8 +102,10 @@ const driver = (): THREE.Group =>
     rim: 10,
     hub: 27,
     tilt: THREE.MathUtils.degToRad(34),
-    face: hornFace('#00a800', false),
-    faceColor: '#00a000',
+    face: hornFace('#c8141c'),
+    faceColor: '#c0121a',
+    pressedFace: hornFace('#00a800', false),
+    pressedColor: '#00a000',
     grips: [-Math.PI / 2 - 0.3, Math.PI / 2 + 0.3],
     hand: { inner: 0.032, outer: 0.074, length: 0.1 },
     arms: [
@@ -115,8 +123,8 @@ const driver = (): THREE.Group =>
     arm: 0.058,
   })
 
-export const buildRaceCar = (): THREE.Group => {
+export const buildRaceCar = async (): Promise<THREE.Group> => {
   const root = new THREE.Group()
-  root.add(view.space('race car cockpit', [body(), mirror(), infoPost(), instruments(), driver()]))
+  root.add(view.space('race car cockpit', await inParts<THREE.Object3D>([body, mirror, infoPost, instruments, driver])))
   return root
 }

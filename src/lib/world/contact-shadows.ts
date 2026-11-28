@@ -18,6 +18,8 @@ void main() {
   gl_FragColor = vec4(0.0, 0.0, 0.0, uOpacity * fade);
 }`
 
+const CASTS_PER_FRAME = 2
+
 type ContactSource = { model: THREE.Object3D & { boundingSphere: THREE.Sphere } }
 
 type Shadow = {
@@ -35,6 +37,7 @@ export class ContactShadows {
   private readonly _opacity: number
   private readonly _raycaster = new THREE.Raycaster()
   private readonly _position = new THREE.Vector3()
+  private readonly _origin = new THREE.Vector3()
   private readonly _cameraPosition = new THREE.Vector3()
   private readonly _up = new THREE.Vector3(0, 0, 1)
   private readonly _down = new THREE.Vector3(0, -1, 0)
@@ -42,7 +45,31 @@ export class ContactShadows {
   public constructor(scene: THREE.Scene, opacity: number) {
     this._opacity = opacity
     this._group.name = 'contact-shadows'
+    this._template = this._createMesh()
+    this._template.name = 'contact-shadow-template'
+    this._template.visible = false
+    this._group.add(this._template)
     scene.add(this._group)
+  }
+
+  private readonly _template: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
+
+  private _createMesh(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
+    const material = new THREE.ShaderMaterial({
+      vertexShader,
+      fragmentShader,
+      uniforms: { uOpacity: { value: this._opacity } },
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+      toneMapped: false,
+    })
+    const mesh = new THREE.Mesh(this._geometry, material)
+    mesh.name = 'contact-shadow'
+    mesh.renderOrder = 2
+    return mesh
   }
 
   public update(sources: Iterable<ContactSource>, ground: THREE.Object3D[], camera: THREE.Camera, time: number): void {
@@ -56,24 +83,12 @@ export class ContactShadows {
       }
     }
     let groundPrepared = false
+    let casts = 0
     for (const roi of active) {
       roi.model.getWorldPosition(this._position)
       let shadow = this._shadows.get(roi)
       if (shadow == null) {
-        const material = new THREE.ShaderMaterial({
-          vertexShader,
-          fragmentShader,
-          uniforms: { uOpacity: { value: this._opacity } },
-          transparent: true,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -1,
-          polygonOffsetUnits: -1,
-          toneMapped: false,
-        })
-        const mesh = new THREE.Mesh(this._geometry, material)
-        mesh.name = 'contact-shadow'
-        mesh.renderOrder = 2
+        const mesh = this._createMesh()
         shadow = { mesh, nextCast: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), grounded: false }
         this._shadows.set(roi, shadow)
         this._group.add(mesh)
@@ -82,12 +97,13 @@ export class ContactShadows {
       if (!this._isVisible(roi.model) || this._position.distanceToSquared(this._cameraPosition) < 1 || this._position.distanceToSquared(this._cameraPosition) > 150 * 150) {
         continue
       }
-      if (time >= shadow.nextCast) {
+      if (time >= shadow.nextCast && casts < CASTS_PER_FRAME) {
+        ++casts
         if (!groundPrepared) {
           updateRaycastMatrices(ground)
           groundPrepared = true
         }
-        this._raycaster.set(this._position.clone().add(new THREE.Vector3(0, 1, 0)), this._down)
+        this._raycaster.set(this._origin.copy(this._position).setY(this._position.y + 1), this._down)
         this._raycaster.far = 20
         const hit = this._raycaster.intersectObjects(ground, true)[0]
         shadow.grounded = hit != null
@@ -130,6 +146,7 @@ export class ContactShadows {
       shadow.mesh.material.dispose()
     }
     this._shadows.clear()
+    this._template.material.dispose()
     this._geometry.dispose()
     this._group.removeFromParent()
   }

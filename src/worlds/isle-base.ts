@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 import { Sky } from 'three/addons/objects/Sky.js'
 import { Water } from 'three/addons/objects/Water.js'
-import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js'
 import { Chptr_Model } from '../actions/copter'
 import { DuneBugy_Model } from '../actions/dunecar'
 import { NoPizaz_Texture, NoPizza_Texture } from '../actions/isle'
@@ -34,12 +33,14 @@ import { calculateTransformationMatrix, getModel, getWorld, Roi3D, type WdbWorld
 import type { SpawnLocation } from '../lib/assets/spawn-location'
 import { createTexture } from '../lib/assets/texture'
 import type { Composer } from '../lib/effect/composer'
-import { getEnvironmentGenerator } from '../lib/effect/environment.ts'
+import { prefilterInSteps, reserveEnvironment } from '../lib/effect/environment.ts'
 import { engine, getURLParam, type NormalizedMouseEvent } from '../lib/engine'
 import { type Location, locations } from '../lib/locations'
 import { applyLights, NUM_ORIGINAL_LIGHTS } from '../lib/original-lights'
 import { getSettings } from '../lib/settings'
 import { fadeSkyMood, type SkyMood, skyMood } from '../lib/sky-color.ts'
+import { breathe as breatheWhenDue, timeSlicer } from '../lib/time-slice.ts'
+import { frameBreak, renderWhenLinked, warmPrograms, warmTextures } from '../lib/warm-up.ts'
 import { type Actor, ColliderType } from '../lib/world/actor'
 import { PathActor } from '../lib/world/actors/path-actor'
 import type { Vehicle } from '../lib/world/actors/vehicle'
@@ -56,7 +57,9 @@ import { applySkyMood, enhanceSky, luminance, moodLight, moodSkyColor, worldLigh
 import { configureShadow } from '../lib/world/lighting.ts'
 import { Plants } from '../lib/world/plants'
 import type { PlayerMovement } from '../lib/world/player-movement'
+import { renderCubeFace } from '../lib/world/probe-capture.ts'
 import { bakeShoreline, type Shoreline } from '../lib/world/shoreline.ts'
+import { lightProbeFromFaces } from '../lib/world/sky-probe.ts'
 import { World, type WorldName } from '../lib/world/world'
 
 const APPROACH_PUSH = 7
@@ -65,8 +68,12 @@ const APPROACH_NEAR = 18
 const APPROACH_SPEED = 6
 const APPROACH_FRONT = 0.5
 const APPROACH_STOP = 0.9
+const APPROACH_REACH = 8
+const APPROACH_NOSE = 0.3
 const APPROACH_RUN_UPS = [10, 8, 6, 4, 2] as const
 const APPROACH_LEADS = [3, 2, 1] as const
+
+const pizzaSignTextures = new Map<number, THREE.Texture>()
 
 export type IsleParam = {
   music?: import('../lib/action-types').AudioAction
@@ -122,6 +129,10 @@ export const CAR_BUILD_VEHICLES: { readonly type: CarBuildVehicleType; readonly 
     createActor: async (model: Roi3D, islebase: IsleBase) => new (await import('../lib/world/actors/racecar')).RaceCar(model, islebase),
   },
 ]
+
+const SKY_PROBE = 'isle-sky-probe'
+const SKY_PROBE_SIZE = 16
+const ENVIRONMENT_SIZE = 1024
 
 export abstract class IsleBase extends World {
   protected _groundGroup: THREE.Object3D[] = []
@@ -259,23 +270,19 @@ export abstract class IsleBase extends World {
 
   override async init(): Promise<void> {
     await super.init()
+    const breathe = timeSlicer(0)
 
     if (getSettings().graphics.pbrMaterials) {
-      new THREE.CubeTextureLoader(manager).load(
-        [...Array(6).keys()].map(f => `hd/isle-cubemap/face_${f}.png`),
-        async cubeTexture => {
-          const lightProbe = LightProbeGenerator.fromCubeTexture(cubeTexture)
-          lightProbe.intensity = 0.1
-          this.scene.add(lightProbe)
-        },
-      )
+      void this._loadSkyProbe()
     }
 
     if (this._wdbWorldName != null) {
       this.worldGroup = await getWorld(this._wdbWorldName)
     }
 
+    await breathe()
     this._plantGroup = await Plants.place(this, this._wdbWorldName === 'ACT2' ? Plants.World.ACT2 : this._wdbWorldName === 'ACT3' ? Plants.World.ACT3 : Plants.World.ACT1)
+    await breathe()
     this.scene.add(this._plantGroup)
     if (import.meta.hot) {
       import.meta.hot.accept('../lib/world/plants', async newModule => {
@@ -356,6 +363,7 @@ export abstract class IsleBase extends World {
     this._applyContactShadows(settings.graphics.contactShadows, settings.graphics.shadows)
     this._createSun(settings.graphics.sun, settings.graphics.pbrMaterials)
 
+    await breathe()
     // spell-checker: ignore brdg jailbrdg racebrdg
     for (const name of ['isle_hi', 'isle', 'isle_lo', 'inf-brdg', 'jailbrdg', 'racebrdg']) {
       const object = this.scene.getObjectByName(name)
@@ -367,12 +375,25 @@ export abstract class IsleBase extends World {
       }
       this._groundGroup.push(object)
     }
-    this._applyGrass(settings.graphics.grass)
+    await breathe()
+    if (settings.graphics.grass && this._grass == null) {
+      const grass = await Grass.inSteps(
+        this._groundGroup.filter(object => object.name.startsWith('isle')),
+        breatheWhenDue,
+      )
+      if (this._grass == null && getSettings().graphics.grass) {
+        this._grass = grass
+        this.scene.add(grass.group)
+      } else {
+        grass.dispose()
+      }
+    }
+    await breathe()
     this._graphicsReady = true
     if (this._waters.size > 0) {
       const level = Math.max(...[...this._waters].map(water => new THREE.Box3().setFromObject(water).max.y))
       const terrain = this._groundGroup.filter(object => object.name.startsWith('isle'))
-      this._shoreline = bakeShoreline(engine.renderer, this.scene, level, terrain)
+      this._shoreline = await bakeShoreline(engine.renderer, this.scene, level, terrain)
       for (const water of this._waters) {
         if (this._shoreline != null) {
           water.material.uniforms.islandShore.value = this._shoreline.texture
@@ -380,18 +401,87 @@ export abstract class IsleBase extends World {
         }
       }
     }
+    await breathe()
+    this._applyPizzaSign()
     if (settings.graphics.pbrMaterials) {
       await manager.whenIdle()
+      this._reserveEnvironment()
+      await this._render.precompile(engine.renderer)
+      await warmPrograms(engine.renderer)
+      await warmTextures(engine.renderer, this.scene)
       engine.renderer.shadowMap.needsUpdate = true
-      this._captureEnvironment()
+      await this._captureEnvironment()
     }
   }
 
   private _graphicsReady = false
   private _contactShadowsOpacity: number | null = null
 
-  private _captureEnvironment(): void {
-    this.replaceEnvironment(getEnvironmentGenerator(engine.renderer).fromScene(this.scene, 0, 0.1, 1000, { size: 1024, position: new THREE.Vector3(-15, 10, -1) }), 0.3)
+  private async _loadSkyProbe(): Promise<void> {
+    manager.itemStart(SKY_PROBE)
+    try {
+      const faces = await Promise.all(
+        [...Array(6).keys()].map(async face => {
+          const response = await fetch(`hd/isle-cubemap/face_${face}.png`)
+          return createImageBitmap(await response.blob(), { resizeWidth: SKY_PROBE_SIZE, resizeHeight: SKY_PROBE_SIZE, resizeQuality: 'high' })
+        }),
+      )
+      const lightProbe = lightProbeFromFaces(faces, SKY_PROBE_SIZE)
+      lightProbe.intensity = 0.1
+      this.scene.add(lightProbe)
+      for (const face of faces) {
+        face.close()
+      }
+    } finally {
+      manager.itemEnd(SKY_PROBE)
+    }
+  }
+
+  private _environmentCapture = 0
+
+  private async _captureEnvironment(): Promise<void> {
+    const capture = ++this._environmentCapture
+    const renderer = engine.renderer
+    const target = new THREE.WebGLCubeRenderTarget(ENVIRONMENT_SIZE, { type: THREE.HalfFloatType })
+    const camera = new THREE.CubeCamera(0.1, 1000, target)
+    camera.position.set(-15, 10, -1)
+    try {
+      const wanted = (): boolean => capture === this._environmentCapture
+      for (let n = 0; n < 6; ++n) {
+        await frameBreak(renderer)
+        if (!wanted()) {
+          return
+        }
+        await renderWhenLinked(
+          renderer,
+          () => {
+            const shadows = renderer.shadowMap.autoUpdate
+            renderer.shadowMap.autoUpdate = shadows && n === 0
+            try {
+              this._render.batched(renderer, () => renderCubeFace(renderer, this.scene, camera, n))
+            } finally {
+              renderer.shadowMap.autoUpdate = shadows
+            }
+          },
+          wanted,
+        )
+      }
+      await frameBreak(renderer)
+      const environment = await prefilterInSteps(renderer, target.texture, wanted)
+      if (environment != null && wanted()) {
+        this.replaceEnvironment(environment, 0.3)
+      } else {
+        environment?.dispose()
+      }
+    } finally {
+      target.dispose()
+    }
+  }
+
+  private _reserveEnvironment(): void {
+    if (this.scene.environment == null) {
+      this.replaceEnvironment(reserveEnvironment(engine.renderer, ENVIRONMENT_SIZE), 0)
+    }
   }
 
   public override applyGraphicsSettings(): void {
@@ -408,7 +498,7 @@ export abstract class IsleBase extends World {
       this._createSun(graphics.sun, graphics.pbrMaterials)
       this._render.resetShadows()
       if (graphics.pbrMaterials) {
-        this._captureEnvironment()
+        void this._captureEnvironment()
       }
     }
   }
@@ -567,9 +657,18 @@ export abstract class IsleBase extends World {
     this.ambient.restore()
     this.islandBuildings.refresh()
 
+    this._applyPizzaSign()
+  }
+
+  private _applyPizzaSign(): void {
     const noPizzaSign = this.scene.getObjectByName('nopizza')?.children[0]
     if (noPizzaSign instanceof THREE.Mesh) {
-      noPizzaSign.material.map = engine.currentSaveGame.playerUnsafe === 'pepper' ? createTexture(NoPizaz_Texture) : createTexture(NoPizza_Texture)
+      const action = engine.currentSaveGame.playerUnsafe === 'pepper' ? NoPizaz_Texture : NoPizza_Texture
+      const texture = pizzaSignTextures.get(action.id) ?? createTexture(action)
+      pizzaSignTextures.set(action.id, texture)
+      if (noPizzaSign.material.map !== texture) {
+        noPizzaSign.material.map = texture
+      }
     }
   }
 
@@ -1201,7 +1300,7 @@ export abstract class IsleBase extends World {
     return null
   }
 
-  private _approach: { curve: THREE.Curve<THREE.Vector3>; from: THREE.Quaternion; to: THREE.Quaternion; turn: number; elapsed: number; duration: number; resolve: () => void } | null = null
+  private _approach: { curve: THREE.Curve<THREE.Vector3>; from: THREE.Quaternion; to: THREE.Quaternion; turn: number; elapsed: number; duration: number; entering: boolean; resolve: () => void } | null = null
 
   private outside(eye: THREE.Vector3, out: THREE.Vector3, distances: readonly number[]): THREE.Vector3 {
     for (const distance of distances) {
@@ -1213,9 +1312,9 @@ export abstract class IsleBase extends World {
     return eye.clone()
   }
 
-  public async approach(building: THREE.Object3D, exit: SpawnLocation | null): Promise<void> {
+  public async approach(building: THREE.Object3D, exit: SpawnLocation | null): Promise<boolean> {
     if (!getSettings().interiors3d || this.currentVehicle != null) {
-      return
+      return false
     }
     engine.holdInput()
     this._approach?.resolve()
@@ -1227,8 +1326,8 @@ export abstract class IsleBase extends World {
       const reach = Math.min(APPROACH_PUSH, camera.position.distanceTo(target) * 0.5)
       const end = camera.position.clone().addScaledVector(target.clone().sub(camera.position).normalize(), reach)
       const facing = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(camera.position, target, camera.up))
-      await this.runApproach(new THREE.LineCurve3(camera.position.clone(), end), camera.quaternion.clone().slerp(facing, 0.6), 1, 0.6)
-      return
+      await this.runApproach(new THREE.LineCurve3(camera.position.clone(), end), camera.quaternion.clone().slerp(facing, 0.6), 1, 0.6, false)
+      return false
     }
     const placement = this.boundaryManager.getObjectPlacementFromLocation(exit)
     const out = new THREE.Vector3(0, 0, -1).applyQuaternion(placement.quaternion).setY(0).normalize()
@@ -1236,22 +1335,27 @@ export abstract class IsleBase extends World {
     const facing = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(door, door.clone().sub(out), camera.up))
     const offset = camera.getWorldPosition(new THREE.Vector3()).sub(door)
     if (offset.length() > APPROACH_NEAR || offset.dot(out) < APPROACH_FRONT) {
-      await engine.fade()
+      await engine.transition({ keepMusic: true })
       camera.position.copy(local(this.outside(door, out, APPROACH_RUN_UPS)))
       camera.quaternion.copy(facing)
       engine.finishTransition()
       engine.holdInput()
     }
     const lead = local(this.outside(door, out, APPROACH_LEADS))
-    const end = local(door.clone().addScaledVector(out, APPROACH_STOP))
+    const probe = new THREE.Raycaster(door.clone().addScaledVector(out, APPROACH_STOP), out.clone().negate(), 0, APPROACH_REACH)
+    probe.camera = camera
+    const belongs = (object: THREE.Object3D | null): boolean => object != null && (object === building || (building.name !== '' && object.name.startsWith(building.name)) || belongs(object.parent))
+    const facade = probe.intersectObjects(this.scene.children, true).find(hit => hit.object instanceof THREE.Mesh && hit.object.visible && belongs(hit.object))
+    const end = local(door.clone().addScaledVector(out, facade == null ? APPROACH_STOP : APPROACH_STOP - facade.distance + APPROACH_NOSE))
     const points = camera.position.distanceTo(lead) < 1 || camera.position.distanceTo(end) < lead.distanceTo(end) ? [camera.position.clone(), end] : [camera.position.clone(), lead, end]
     const curve = points.length === 2 ? new THREE.LineCurve3(points[0], points[1]) : new THREE.CatmullRomCurve3(points, false, 'centripetal')
-    await this.runApproach(curve, facing, 0.7, THREE.MathUtils.clamp(curve.getLength() / APPROACH_SPEED, 0.8, 2.4))
+    await this.runApproach(curve, facing, 0.7, THREE.MathUtils.clamp(curve.getLength() / APPROACH_SPEED, 0.8, 2.4), facade != null)
+    return facade != null
   }
 
-  private runApproach(curve: THREE.Curve<THREE.Vector3>, to: THREE.Quaternion, turn: number, duration: number): Promise<void> {
+  private runApproach(curve: THREE.Curve<THREE.Vector3>, to: THREE.Quaternion, turn: number, duration: number, entering: boolean): Promise<void> {
     return new Promise(resolve => {
-      this._approach = { curve, from: this.camera.quaternion.clone(), to, turn, elapsed: 0, duration, resolve }
+      this._approach = { curve, from: this.camera.quaternion.clone(), to, turn, elapsed: 0, duration, entering, resolve }
     })
   }
 
@@ -1262,7 +1366,7 @@ export abstract class IsleBase extends World {
     }
     approach.elapsed += delta
     const progress = Math.min(1, approach.elapsed / approach.duration)
-    const eased = progress * progress * (3 - 2 * progress)
+    const eased = approach.entering ? progress * progress * (2 - progress) : progress * progress * (3 - 2 * progress)
     approach.curve.getPointAt(eased, this.camera.position)
     this.camera.quaternion.slerpQuaternions(approach.from, approach.to, THREE.MathUtils.smoothstep(progress, 0, approach.turn))
     this.motionBlurAlways = true
@@ -1270,6 +1374,16 @@ export abstract class IsleBase extends World {
       this._approach = null
       this.motionBlurAlways = false
       approach.resolve()
+    }
+  }
+
+  public override continueView(source: World): void {
+    super.continueView(source)
+    if (source instanceof IsleBase) {
+      const time = [...source._waters][0]?.material.uniforms.time.value
+      for (const water of this._waters) {
+        water.material.uniforms.time.value = time ?? water.material.uniforms.time.value
+      }
     }
   }
 

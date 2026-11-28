@@ -133,8 +133,13 @@ export class Hospital extends World {
     if (goodbye) {
       await this.playAnimation(hho016cl_RunAnim)
     }
-    if (generation === this._generation) {
-      void switchWorld(info ? { ending: null } : { spawn: 'hospitalExited' })
+    if (generation !== this._generation) {
+      return
+    }
+    if (info) {
+      void switchWorld({ ending: null })
+    } else {
+      void this._building.leaveThroughDoor({ spawn: 'hospitalExited' })
     }
   }
 

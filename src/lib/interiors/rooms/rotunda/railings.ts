@@ -1,14 +1,14 @@
 import * as THREE from 'three'
 import { group, mesh } from '../../kit/bricks.ts'
-import { cylinder, roundedBox } from '../../kit/geometry.ts'
 import { plastic } from '../../kit/materials.ts'
-import { HALL_FLOOR, STANDPOINT, viewToHall } from './layout.ts'
-import { RED, railing, type SignPostOptions, signPost, smoothPath } from './parts.ts'
+import { HALL_FLOOR, STANDPOINT, viewScale, viewToHall } from './layout.ts'
+import { type RailingOptions, RED, railing, type SignPostOptions, signPost, smoothPath } from './parts.ts'
 import { DOOR_SIGN, ELEVATOR_SIGN, type RingView, ringToView, SHARED_SIGN } from './ring.ts'
 import type { RotundaView } from './view-camera.ts'
 
 const AXIS = 1.6
 const RAIL_HEIGHT = 0.72
+const RING_RAIL_HEIGHT = 0.57
 
 const RAILING_LEFT: [number, number][] = [
   [4.16, -1.53],
@@ -19,70 +19,198 @@ const RAILING_LEFT: [number, number][] = [
   [7.1, -2.4],
   [7.15, -2.85],
   [7.2, -3.6],
-  [7.1, -4.6],
-  [6.8, -5.6],
-  [6.2, -6.6],
 ]
+
+type Polar = readonly [degrees: number, radius: number]
+
+const RING_RAILS = {
+  elevbottLeft: [
+    [114, 2.69],
+    [118, 2.7],
+    [123, 2.72],
+    [131, 2.8],
+    [138, 2.83],
+    [146, 2.88],
+  ],
+  infodoorRight: [
+    [125, 2.88],
+    [131, 2.9],
+    [138, 2.95],
+    [142, 2.98],
+    [147, 2.98],
+    [152, 2.95],
+  ],
+  infodoorLeft: [
+    [207, 3.03],
+    [216, 3.01],
+    [222, 3.04],
+    [230, 3.03],
+    [250, 2.95],
+  ],
+  elevbottRight: [
+    [385, 2.78],
+    [400, 2.8],
+    [406, 2.76],
+    [412, 2.71],
+    [420, 2.68],
+    [426, 2.68],
+  ],
+} as const satisfies Record<string, readonly Polar[]>
 
 const mirror = ([x, z]: readonly [number, number]): [number, number] => [AXIS * 2 - x, z]
 
-const ringSign = (view: RingView, local: THREE.Vector3): [number, number] => {
+const ringPoint = (view: RingView, local: THREE.Vector3): [number, number] => {
   const point = local.clone().applyMatrix4(viewToHall(view).multiply(ringToView(view)))
   return [point.x, point.z]
 }
+
+const ringRail = (view: RingView, points: readonly Polar[]): [number, number][] =>
+  points.map(([degrees, radius]) => {
+    const angle = THREE.MathUtils.degToRad(degrees)
+    return ringPoint(view, new THREE.Vector3(Math.sin(angle) * radius, 0, Math.cos(angle) * radius))
+  })
 
 const scoreSign = (x: number, z: number): [number, number] => {
   const point = new THREE.Vector3(x, -2.75, z).applyMatrix4(viewToHall('infoscor'))
   return [point.x, point.z]
 }
 
+const mainStyle: RailingOptions = { height: RAIL_HEIGHT, spacing: 0.3, postEvery: 4, topWidth: 0.14 }
+
+const ringStyle = (view: RingView): RailingOptions => {
+  const scale = viewScale(view)
+  return { height: RING_RAIL_HEIGHT * scale, spacing: 0.34 * scale, postEvery: 2, topWidth: 0.2 * scale }
+}
+
+interface Arc {
+  points: [number, number][]
+  from: RailingOptions
+  to: RailingOptions
+  blendFrom: number
+  blendTo: number
+  plateFrom: number
+  plateTo: number
+  centerFrom: [number, number]
+  centerTo: [number, number]
+}
+
+const arcs = (): Arc[] => {
+  const elevator = ringStyle('elevbott')
+  const door = ringStyle('infodoor')
+  const mainLeft = RAILING_LEFT
+  const elevatorRight = ringRail('elevbott', RING_RAILS.elevbottRight)
+  const elevatorLeft = ringRail('elevbott', RING_RAILS.elevbottLeft)
+  const doorRight = ringRail('infodoor', RING_RAILS.infodoorRight)
+  const doorLeft = ringRail('infodoor', RING_RAILS.infodoorLeft)
+  const elevatorCenter = ringPoint('elevbott', new THREE.Vector3())
+  const doorCenter = ringPoint('infodoor', new THREE.Vector3())
+  return [
+    { points: [...mainLeft, ...elevatorRight], from: mainStyle, to: elevator, blendFrom: mainLeft.length - 1, blendTo: mainLeft.length, plateFrom: 0, plateTo: 1, centerFrom: elevatorCenter, centerTo: elevatorCenter },
+    { points: [...elevatorLeft, ...doorRight], from: elevator, to: door, blendFrom: elevatorLeft.length - 1, blendTo: elevatorLeft.length, plateFrom: 1, plateTo: 1, centerFrom: elevatorCenter, centerTo: doorCenter },
+    { points: doorLeft, from: door, to: door, blendFrom: 0, blendTo: 1, plateFrom: 1, plateTo: 1, centerFrom: doorCenter, centerTo: doorCenter },
+    { points: [...mainLeft].reverse().map(mirror), from: mainStyle, to: mainStyle, blendFrom: 0, blendTo: 1, plateFrom: 0, plateTo: 0, centerFrom: doorCenter, centerTo: doorCenter },
+  ]
+}
+
+interface RailPath {
+  path: THREE.Vector2[]
+  arc: Arc
+  blend: (fraction: number) => number
+}
+
+const fractionAt = (path: readonly THREE.Vector2[], [x, z]: readonly [number, number]): number => {
+  const target = new THREE.Vector2(x, z)
+  let travelled = 0
+  let nearest = 0
+  let nearestDistance = Number.POSITIVE_INFINITY
+  for (let n = 0; n < path.length; ++n) {
+    if (n > 0) {
+      travelled += path[n].distanceTo(path[n - 1])
+    }
+    const distance = path[n].distanceTo(target)
+    if (distance < nearestDistance) {
+      nearestDistance = distance
+      nearest = travelled
+    }
+  }
+  return travelled > 0 ? nearest / travelled : 0
+}
+
+const railPaths = (): RailPath[] =>
+  arcs().map(arc => {
+    const path = smoothPath(arc.points, arc.points.length * 12)
+    const from = fractionAt(path, arc.points[arc.blendFrom])
+    const to = fractionAt(path, arc.points[arc.blendTo])
+    return { path, arc, blend: fraction => THREE.MathUtils.smoothstep(fraction, from, to) }
+  })
+
 const SIGNS = {
-  elevbottLeft: ringSign('elevbott', SHARED_SIGN),
-  elevbottRight: ringSign('elevbott', ELEVATOR_SIGN),
-  infodoorLeft: ringSign('infodoor', DOOR_SIGN),
-  infodoorRight: ringSign('infodoor', SHARED_SIGN),
+  elevbottLeft: ringPoint('elevbott', SHARED_SIGN),
+  elevbottRight: ringPoint('elevbott', ELEVATOR_SIGN),
+  infodoorLeft: ringPoint('infodoor', DOOR_SIGN),
+  infodoorRight: ringPoint('infodoor', SHARED_SIGN),
   infoscorLeft: scoreSign(4.73, -2.39),
   infoscorRight: scoreSign(-1.15, -2.2),
 } as const
 
-const between = (from: readonly [number, number], to: readonly [number, number], bulge: number): [number, number] => {
-  const middleX = (from[0] + to[0]) / 2
-  const middleZ = (from[1] + to[1]) / 2
-  const outwardX = middleX - STANDPOINT.x
-  const outwardZ = middleZ - STANDPOINT.z
-  const length = Math.hypot(outwardX, outwardZ)
-  return [middleX + (outwardX / length) * bulge, middleZ + (outwardZ / length) * bulge]
-}
-
-const arcs = (): [number, number][][] => [
-  [...RAILING_LEFT, [7.6, -7.25], SIGNS.elevbottRight],
-  [SIGNS.elevbottLeft, between(SIGNS.elevbottLeft, SIGNS.infodoorRight, 1.2), SIGNS.infodoorRight],
-  [SIGNS.infodoorLeft, between(SIGNS.infodoorLeft, SIGNS.infoscorRight, 1.6), SIGNS.infoscorRight],
-  [SIGNS.infoscorLeft, [-7.6, -7.25], ...[...RAILING_LEFT].reverse().map(mirror)],
-]
-
-export const railingPaths = (): THREE.Vector2[][] => arcs().map(points => smoothPath(points, points.length * 12))
-
 const facing = (x: number, z: number): number => Math.atan2(-(STANDPOINT.x - x), -(STANDPOINT.z - z))
 
-const SIGN_STYLE: Record<RotundaView, SignPostOptions & { onRail: boolean }> = {
-  infomain: { radius: 0.19, pole: 0.55, onRail: true },
-  infoscor: { radius: 0.3, pole: 0.72, stand: 1.0, onRail: false },
-  infodoor: { radius: 0.42, pole: 1.05, onRail: true },
-  elevbott: { radius: 0.42, pole: 1.05, onRail: true },
+const PLATE = { inset: 0.36, outset: 0.1, height: 0.07 }
+
+const plate = ({ path, arc, blend }: RailPath): THREE.Mesh => {
+  const positions: number[] = []
+  const indices: number[] = []
+  const from = arc.from.height ?? RAIL_HEIGHT
+  const to = arc.to.height ?? RAIL_HEIGHT
+  for (let n = 0; n < path.length; ++n) {
+    const weight = blend(n / (path.length - 1))
+    const normal = new THREE.Vector2(...arc.centerFrom)
+      .lerp(new THREE.Vector2(...arc.centerTo), weight)
+      .sub(path[n])
+      .normalize()
+    const scale = (THREE.MathUtils.lerp(from, to, weight) / RING_RAIL_HEIGHT) * THREE.MathUtils.lerp(arc.plateFrom, arc.plateTo, weight)
+    const inner = path[n].clone().addScaledVector(normal, PLATE.inset * scale)
+    const outer = path[n].clone().addScaledVector(normal, -PLATE.outset * scale)
+    const top = HALL_FLOOR + PLATE.height * scale
+    positions.push(inner.x, HALL_FLOOR, inner.y, inner.x, top, inner.y, outer.x, top, outer.y, outer.x, HALL_FLOOR, outer.y)
+    if (n > 0) {
+      const a = (n - 1) * 4
+      const b = n * 4
+      for (let side = 0; side < 3; ++side) {
+        indices.push(a + side, b + side, a + side + 1, a + side + 1, b + side, b + side + 1)
+      }
+    }
+  }
+  const last = (path.length - 1) * 4
+  indices.push(0, 1, 2, 0, 2, 3, last, last + 2, last + 1, last, last + 3, last + 2)
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return mesh(geometry, plastic(RED, { roughness: 0.35, side: THREE.DoubleSide }), {}, 'railing plate')
 }
 
-const PEDESTALS: readonly [x: number, z: number, height: number][] = [
-  [-2.65, -21.79, 1.38],
-  [6.0, -21.86, 1.38],
-  [10.16, -14.76, 1.3],
-  [10.1, -8.1, 1.29],
+interface SignStyle extends SignPostOptions {
+  view: RotundaView
+  direction: 'left' | 'right'
+  position: readonly [number, number]
+  base: number
+  scale?: number
+  rotation?: number
+}
+
+const ringSign = (view: RingView, direction: 'left' | 'right', position: readonly [number, number]): SignStyle => ({ view, direction, position, radius: 0.2, pole: 0.54, poleRadius: 0.075, base: RING_RAIL_HEIGHT * viewScale(view), scale: viewScale(view) })
+
+const signs = (): SignStyle[] => [
+  { view: 'infomain', direction: 'left', position: [7.03, -2.05], radius: 0.19, pole: 0.55, base: RAIL_HEIGHT, rotation: 0 },
+  { view: 'infomain', direction: 'right', position: [AXIS * 2 - 6.92, -1.85], radius: 0.19, pole: 0.55, base: RAIL_HEIGHT, rotation: 0 },
+  { view: 'infoscor', direction: 'left', position: SIGNS.infoscorLeft, radius: 0.3, pole: 0.72, stand: 1.2, base: 0 },
+  { view: 'infoscor', direction: 'right', position: SIGNS.infoscorRight, radius: 0.3, pole: 0.72, stand: 1.34, base: 0 },
+  ringSign('infodoor', 'left', SIGNS.infodoorLeft),
+  ringSign('infodoor', 'right', SIGNS.infodoorRight),
+  ringSign('elevbott', 'left', SIGNS.elevbottLeft),
+  ringSign('elevbott', 'right', SIGNS.elevbottRight),
 ]
-
-const pedestal = (x: number, z: number, height: number): THREE.Group => {
-  const red = plastic(RED, { roughness: 0.3 })
-  return group('plant pedestal', { x, y: HALL_FLOOR, z }, [mesh(roundedBox(0.62, 0.1, 0.62, 0.02), red, { y: 0.05 }), mesh(cylinder(0.2, height - 0.16, 0.02, 32), red, { y: 0.1 }), mesh(roundedBox(0.56, 0.08, 0.56, 0.02), red, { y: height - 0.06 })])
-}
 
 export interface RailingParts {
   root: THREE.Group
@@ -91,28 +219,21 @@ export interface RailingParts {
 
 export const buildRailings = (): RailingParts => {
   const root = group('railings')
-  for (const path of railingPaths()) {
-    root.add(railing(path, HALL_FLOOR, { height: RAIL_HEIGHT, spacing: 0.3, postEvery: 4, topWidth: 0.14 }))
-  }
-  for (const [x, z, height] of PEDESTALS) {
-    root.add(pedestal(x, z, height))
+  for (const rail of railPaths()) {
+    root.add(railing(rail.path, HALL_FLOOR, rail.arc.from, rail.arc.to, rail.blend))
+    if (rail.arc.plateFrom > 0 || rail.arc.plateTo > 0) {
+      root.add(plate(rail))
+    }
   }
   const arrows: Record<RotundaView, Map<string, THREE.Object3D>> = { infomain: new Map(), infoscor: new Map(), infodoor: new Map(), elevbott: new Map() }
-  const place = (view: RotundaView, direction: 'left' | 'right', [x, z]: readonly [number, number], rotation?: number): void => {
-    const style = SIGN_STYLE[view]
-    const post = signPost(direction, style)
-    post.root.position.set(x, HALL_FLOOR + (style.onRail ? RAIL_HEIGHT : 0), z)
-    post.root.rotation.y = rotation ?? facing(x, z)
+  for (const style of signs()) {
+    const [x, z] = style.position
+    const post = signPost(style.direction, style)
+    post.root.position.set(x, HALL_FLOOR + style.base, z)
+    post.root.rotation.y = style.rotation ?? facing(x, z)
+    post.root.scale.setScalar(style.scale ?? 1)
     root.add(post.root)
-    arrows[view].set(direction === 'left' ? 'LeftArrow_Ctl' : 'RightArrow_Ctl', post.sign)
+    arrows[style.view].set(style.direction === 'left' ? 'LeftArrow_Ctl' : 'RightArrow_Ctl', post.sign)
   }
-  place('infomain', 'left', [7.03, -2.05], 0)
-  place('infomain', 'right', [AXIS * 2 - 6.92, -1.85], 0)
-  place('infoscor', 'left', SIGNS.infoscorLeft)
-  place('infoscor', 'right', SIGNS.infoscorRight)
-  place('infodoor', 'left', SIGNS.infodoorLeft)
-  place('infodoor', 'right', SIGNS.infodoorRight)
-  place('elevbott', 'left', SIGNS.elevbottLeft)
-  place('elevbott', 'right', SIGNS.elevbottRight)
   return { root, arrows }
 }

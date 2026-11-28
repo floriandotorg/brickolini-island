@@ -1,9 +1,7 @@
 import * as THREE from 'three'
-import type { Transition, TransitionType } from '../transition.ts'
+import type { Transition } from '../transition.ts'
 import { Effect } from './composer'
 import mosaicFrag from './shader/mosaic.glsl'
-
-const types: TransitionType[] = ['mosaic', 'dissolve', 'wipeDown', 'windows', 'none']
 
 export class MosaicEffect extends Effect {
   private _order: THREE.DataTexture | null = null
@@ -25,7 +23,6 @@ export class MosaicEffect extends Effect {
     this._shifts = texture(transition.shifts)
     this.material.uniforms.uColumnOrder.value = this._order
     this.material.uniforms.uRowShifts.value = this._shifts
-    this.material.uniforms.uTransitionType.value = types.indexOf(transition.type)
     this.ticks = 0
   }
 
@@ -36,7 +33,6 @@ export class MosaicEffect extends Effect {
   public override get uniforms() {
     return {
       uTransitionTicks: { value: 0 },
-      uTransitionType: { value: 0 },
       uColumnOrder: { value: null },
       uRowShifts: { value: null },
     }

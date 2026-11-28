@@ -26,27 +26,77 @@ import { getWorld } from '../assets/model'
 import type { SpawnLocation } from '../assets/spawn-location'
 import { createTextureAsync } from '../assets/texture'
 import type { Composer } from '../effect/composer'
-import { getEnvironmentGenerator } from '../effect/environment.ts'
-import { TransparentEdgeBlurEffect } from '../effect/transparent-edge-blur'
+import { programSkips, withoutLinkWaits } from '../effect/deferred-programs.ts'
+import { environmentInSteps, getEnvironmentGenerator } from '../effect/environment.ts'
 import { engine, getURLParam, type NormalizedMouseEvent } from '../engine'
+import { takeWalkArrival } from '../interiors/arrivals.ts'
 import { BuildingInterior, hasBuildingInterior } from '../interiors/building-interior.ts'
+import { CabinRender, findCabin } from '../interiors/cabin-render.ts'
+import { captureOwnWallsInSteps, lightFromCapture } from '../interiors/kit/indoor.ts'
 import { OverlayRender } from '../interiors/overlay-surfaces.ts'
+import { captureCabinLight, lightCabin } from '../interiors/rooms/elevator/cabin.ts'
 import { radio } from '../radio.ts'
 import { getSettings } from '../settings'
 import { switchWorld } from '../switch-world'
+import { gpuSettled, programsLinked, warmInSlices, warmPrograms, warmTextures } from '../warm-up.ts'
 import type { CharacterName } from './character'
 import { configureShadow } from './lighting.ts'
-import type { NormalWorld, World, WorldSpawn } from './world'
+import type { NormalWorld, World, WorldName, WorldSpawn } from './world'
 
 const isTriple = (value: unknown): value is [number, number, number] => Array.isArray(value) && value.length === 3 && value.every(entry => typeof entry === 'number')
 
 const isRoomCamera = (value: unknown): value is { position: [number, number, number]; target: [number, number, number]; fov: number; shift?: number; roll?: number } =>
   value != null && typeof value === 'object' && 'position' in value && 'target' in value && 'fov' in value && isTriple(value.position) && isTriple(value.target) && typeof value.fov === 'number'
 
+interface Stance {
+  position: THREE.Vector3
+  quaternion: THREE.Quaternion
+}
+
+const STROLL_STEP = 0.05
+const ARRIVAL_DURATION = 1.1
+const DEPARTURE_DURATION = 0.9
+const DOOR_REACH = 0.9
+const ARRIVAL_DISTANCE: Partial<Record<WorldName, number>> = { police: 2.6, garage: 3, hospital: 2.4, copter: 2, dunecar: 2, jetski: 2, racecar: 2 }
+
+let captureTarget: THREE.WebGLRenderTarget | null = null
+let cabinLight: Promise<THREE.WebGLRenderTarget> | null = null
+
+const compileForCapture = async (scene: THREE.Object3D, camera: THREE.Camera): Promise<void> => {
+  const renderer = engine.renderer
+  captureTarget ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
+  const target = renderer.getRenderTarget()
+  renderer.setRenderTarget(captureTarget)
+  const compiled = renderer.compileAsync(scene, camera)
+  renderer.setRenderTarget(target)
+  await compiled
+  await warmPrograms(renderer)
+  await warmTextures(renderer, scene)
+}
+
+const CAPTURE_ATTEMPTS = 3
+
+const captureWhenLinked = async (capture: () => THREE.WebGLRenderTarget): Promise<THREE.WebGLRenderTarget> => {
+  const renderer = engine.renderer
+  for (let n = 0; n < CAPTURE_ATTEMPTS; ++n) {
+    const skips = programSkips()
+    const target = withoutLinkWaits(capture)
+    if (programSkips() === skips) {
+      return target
+    }
+    target.dispose()
+    await programsLinked(renderer)
+    await warmPrograms(renderer)
+    await gpuSettled(renderer)
+  }
+  return capture()
+}
+
 export class Building {
   private _world: World | null = null
   private _backgroundMusic?: AudioAction
   private _render = new OverlayRender()
+  private readonly _cabin = new CabinRender()
   private _controls = new ControlsCollection(this._render)
   private readonly _interior = new BuildingInterior()
   private _exitSpawnPoint?: {
@@ -56,10 +106,11 @@ export class Building {
   }
 
   private _exiting = false
+  private _stroll: { elapsed: number; duration: number; from: Stance; to: Stance; easing: (t: number) => number; done: () => void } | null = null
+  private _arrival = 0
   private _exitImmediatelyIfRunning = false
 
   constructor() {
-    this._render.addEffect(new TransparentEdgeBlurEffect())
     this._controls.onButtonClicked = (buttonName, event) => {
       if (this._exitSpawnPoint != null && buttonName.endsWith(this._exitSpawnPoint.control)) {
         if (this._exiting) {
@@ -74,7 +125,7 @@ export class Building {
         const promise = animation != null && this._world != null ? this._world.playAnimation(animation) : Promise.resolve()
         void promise.then(() => {
           if (this._exiting) {
-            void switchWorld(spawn)
+            void this.leaveThroughDoor(spawn, buttonName)
           }
         })
         return true
@@ -142,6 +193,13 @@ export class Building {
     world.onDispose(() => {
       this._interior.clear()
       this._render.dispose()
+      this._cabin.dispose()
+    })
+    world.onUpdate(delta => this.updateStroll(delta))
+    world.onPrecompile(() => {
+      if (this.hasInterior && !this.roomInIsland) {
+        this.isolateRoomLighting()
+      }
     })
     const interior = await this.showInterior(world)
 
@@ -222,7 +280,26 @@ export class Building {
       world.applyCameraOverride()
     }
     if (interior && !this.roomInIsland) {
-      world.replaceEnvironment(getEnvironmentGenerator(engine.renderer).fromScene(world.scene, 0.04, 0.05, 100, { position: world.camera.position }), 0.6)
+      await warmInSlices(engine.renderer, world.scene)
+      const surroundings = await environmentInSteps(engine.renderer, world.scene, { position: world.camera.position.clone(), blur: 0.04, near: 0.05, far: 100 })
+      if (surroundings != null) {
+        world.replaceEnvironment(surroundings, 0.6)
+      }
+    }
+    const model = this._interior.model
+    const center: unknown = model?.userData.environmentCenter
+    if (model != null && Array.isArray(center) && center.length === 3 && center.every((value): value is number => typeof value === 'number')) {
+      const environment = await captureOwnWallsInSteps(model, engine.renderer, new THREE.Vector3(center[0], center[1], center[2]))
+      if (environment != null) {
+        lightFromCapture(model, environment)
+        world.onDispose(() => environment.dispose())
+      }
+    }
+    const cabin = this._cabin.cabin
+    if (cabin != null) {
+      cabinLight ??= captureWhenLinked(() => captureCabinLight(engine.renderer))
+      lightCabin(cabin, (await cabinLight).texture)
+      await compileForCapture(cabin, this._cabin.camera)
     }
   }
 
@@ -237,6 +314,7 @@ export class Building {
       return false
     }
     world.scene.add(model)
+    world.autoExposure = model.userData.fixedExposure !== true
     const isolation: unknown = model.userData.isolateMaterials
     if (isolation === true || isolation === 'probes') {
       model.traverse(object => {
@@ -256,6 +334,7 @@ export class Building {
     world.fixedAspectRatio = false
     world.useReferenceFov = true
     this._render.attach(model)
+    this._cabin.attach(findCabin(model), world.camera)
     this._render.letterbox = true
     this._render.scene.onBeforeRender = () => this.syncInterior()
     return true
@@ -313,6 +392,71 @@ export class Building {
     return this._render.scene
   }
 
+  public get strolling(): boolean {
+    return this._stroll != null
+  }
+
+  private stroll(to: Stance, duration: number, easing: (t: number) => number): Promise<void> {
+    const camera = this._world?.camera
+    if (camera == null) {
+      return Promise.resolve()
+    }
+    this._stroll?.done()
+    return new Promise(done => {
+      this._stroll = { elapsed: 0, duration, from: { position: camera.position.clone(), quaternion: camera.quaternion.clone() }, to, easing, done }
+    })
+  }
+
+  private updateStroll(elapsed: number): void {
+    const world = this._world
+    if (world == null) {
+      return
+    }
+    const delta = Math.min(STROLL_STEP, elapsed)
+    if (this._arrival > 0) {
+      const home = { position: world.camera.position.clone(), quaternion: world.camera.quaternion.clone() }
+      const back = new THREE.Vector3(0, 0, 1).applyQuaternion(home.quaternion).setY(0).normalize()
+      world.camera.position.addScaledVector(back, this._arrival)
+      this._arrival = 0
+      world.motionBlurAlways = true
+      void this.stroll(home, ARRIVAL_DURATION, t => 1 - (1 - t) ** 3).then(() => {
+        world.motionBlurAlways = false
+      })
+    }
+    const stroll = this._stroll
+    if (stroll == null) {
+      return
+    }
+    stroll.elapsed += delta
+    const progress = Math.min(1, stroll.elapsed / stroll.duration)
+    const eased = stroll.easing(progress)
+    world.camera.position.lerpVectors(stroll.from.position, stroll.to.position, eased)
+    world.camera.quaternion.slerpQuaternions(stroll.from.quaternion, stroll.to.quaternion, eased)
+    world.camera.updateMatrixWorld()
+    if (progress >= 1) {
+      this._stroll = null
+      stroll.done()
+    }
+  }
+
+  public async leaveThroughDoor(spawn: WorldSpawn, control = 'Door_Ctl'): Promise<void> {
+    const world = this._world
+    const door = this._interior.controlObject(control)
+    if (world == null || door == null) {
+      void switchWorld(spawn)
+      return
+    }
+    engine.holdInput()
+    const camera = world.camera
+    const center = new THREE.Box3().setFromObject(door).getCenter(new THREE.Vector3())
+    const position = camera.position.clone().lerp(center.clone().setY(camera.position.y), DOOR_REACH)
+    const quaternion = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(camera.position, center, camera.up))
+    world.motionBlurAlways = true
+    await this.stroll({ position, quaternion }, DEPARTURE_DURATION, t => t * t)
+    world.motionBlurAlways = false
+    void switchWorld(spawn, { transition: 'seamless' })
+  }
+
   public get exiting(): boolean {
     return this._exiting
   }
@@ -329,8 +473,13 @@ export class Building {
 
   public activate(composer: Composer): void {
     this._exiting = false
+    this._stroll = null
+    this._arrival = takeWalkArrival() && this.hasInterior && this._world != null ? (ARRIVAL_DISTANCE[this._world.name] ?? 0) : 0
     this.pointerUp() // Reset control state
     composer.add(this._render, this.hasInterior ? 1 : 0)
+    if (this._cabin.cabin != null) {
+      composer.add(this._cabin, 0.5)
+    }
     if (this.hasInterior && !this.roomInIsland) {
       this.isolateRoomLighting()
     }
@@ -354,6 +503,9 @@ export class Building {
   }
 
   public pointerDown(event: NormalizedMouseEvent): boolean {
+    if (this._stroll != null) {
+      return true
+    }
     if (this._interior.model != null && this._world != null) {
       const picked = this._interior.pick(this._world.camera, event.ndcX, event.ndcY, name => this._controls.getControl(name)?.visible ?? false)
       if (picked != null) {

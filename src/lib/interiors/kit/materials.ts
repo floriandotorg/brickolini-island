@@ -32,7 +32,19 @@ const isPaletteColor = (color: unknown): color is PaletteColor => typeof color =
 
 export const colorOf = (color: Color): THREE.Color => new THREE.Color(isPaletteColor(color) ? palette[color] : color)
 
-const cache = new Map<string, THREE.Material>()
+export type MaterialCache = Map<string, THREE.Material>
+
+let cache: MaterialCache = new Map()
+
+export const withMaterialCache = <T>(scoped: MaterialCache, work: () => T): T => {
+  const outer = cache
+  cache = scoped
+  try {
+    return work()
+  } finally {
+    cache = outer
+  }
+}
 
 const cached = <T extends THREE.Material>(key: string, create: () => T): T => {
   const existing = cache.get(key)

@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { brickGeometry, group, mesh, STUD, studs } from '../../kit/bricks.ts'
 import { arrowSign } from '../../kit/decals.ts'
-import { cylinder, extrude, merge, polygon, roundedBox, transform } from '../../kit/geometry.ts'
-import { decal, emissive, paint, plastic, printed, translucent } from '../../kit/materials.ts'
+import { cylinder, extrude, lathe, merge, polygon, reusedGeometry, roundedBox, transform } from '../../kit/geometry.ts'
+import { chrome, decal, emissive, paint, plastic, printed, translucent } from '../../kit/materials.ts'
 import { tagControl, tagPressed } from '../../tags.ts'
 import { floorBadgeTexture, wantedPosterTexture } from './textures.ts'
 
@@ -10,6 +10,7 @@ export const RED = '#b10f16'
 export const BLUE = '#1c2fa0'
 export const YELLOW = '#e9a51c'
 export const WHITE = '#f1f2f4'
+export const WALL = '#a9b8ee'
 
 export interface ArrowPostOptions {
   direction: 'left' | 'right'
@@ -119,15 +120,18 @@ export const corkboard = (options: CorkboardOptions): THREE.Group => {
   const pitchX = innerWidth / options.columns
   const pitchY = innerHeight / options.rows
   const pegScale = (Math.min(pitchX, pitchY) * 0.62) / STUD
-  const pegs: THREE.BufferGeometry[] = []
-  for (let column = 0; column < options.columns; ++column) {
-    for (let row = 0; row < options.rows; ++row) {
-      for (const stud of studs(1, 1, 0, { scale: pegScale })) {
-        pegs.push(transform(stud, { rx: Math.PI / 2, x: -innerWidth / 2 + pitchX * (column + 0.5), y: -innerHeight / 2 + pitchY * (row + 0.5) }))
+  const pegs = reusedGeometry(`corkboard-pegs:${width}:${height}:${options.columns}:${options.rows}`, () => {
+    const parts: THREE.BufferGeometry[] = []
+    for (let column = 0; column < options.columns; ++column) {
+      for (let row = 0; row < options.rows; ++row) {
+        for (const stud of studs(1, 1, 0, { scale: pegScale })) {
+          parts.push(transform(stud, { rx: Math.PI / 2, x: -innerWidth / 2 + pitchX * (column + 0.5), y: -innerHeight / 2 + pitchY * (row + 0.5) }))
+        }
       }
     }
-  }
-  result.add(mesh(merge(pegs), plastic('#a9abb0', { roughness: 0.42 }), { z: 0.04 }, 'pegs'))
+    return merge(parts)
+  })
+  result.add(mesh(pegs, plastic('#a9abb0', { roughness: 0.42 }), { z: 0.04 }, 'pegs'))
   for (const [seed, x, y] of options.posters) {
     result.add(mesh(new THREE.PlaneGeometry(0.42, 0.58), printed(wantedPosterTexture(seed), { roughness: 0.75, clearcoat: 0 }), { x, y, z: 0.075, rz: (seed % 3) * 0.006 - 0.006 }, 'poster'))
   }
@@ -154,5 +158,49 @@ export const downlight = (x: number, ceiling: number, z: number): THREE.Group =>
   result.traverse(child => {
     child.castShadow = false
   })
+  return result
+}
+
+export const locker = (): THREE.Group => {
+  const result = group('locker')
+  const blue = plastic(BLUE, { roughness: 0.3 })
+  result.add(mesh(roundedBox(0.52, 1.9, 0.62, 0.03), blue, { y: 0.95 }))
+  for (const y of [0.55, 1.05, 1.55]) {
+    result.add(mesh(roundedBox(0.02, 0.05, 0.4, 0.01), plastic(YELLOW, { roughness: 0.3 }), { x: -0.27, y }))
+  }
+  result.add(mesh(roundedBox(0.04, 0.22, 0.05, 0.015), chrome('#c9ced6', 0.25), { x: -0.28, y: 1.05, z: 0.22 }))
+  result.add(mesh(roundedBox(0.56, 0.06, 0.66, 0.02), plastic(RED, { roughness: 0.3 }), { y: 1.93 }))
+  return result
+}
+
+export const bench = (): THREE.Group => {
+  const result = group('bench')
+  const blue = plastic(BLUE, { roughness: 0.3 })
+  result.add(mesh(roundedBox(1.6, 0.12, 0.5, 0.03), blue, { y: 0.46 }))
+  result.add(mesh(roundedBox(0.3, 0.4, 0.46, 0.03), blue, { x: -0.6, y: 0.2 }))
+  result.add(mesh(roundedBox(0.3, 0.4, 0.46, 0.03), blue, { x: 0.6, y: 0.2 }))
+  result.add(mesh(roundedBox(1.6, 0.5, 0.1, 0.03), blue, { y: 0.8, z: 0.22 }))
+  return result
+}
+
+export const waterCooler = (): THREE.Group => {
+  const result = group('water cooler')
+  result.add(mesh(roundedBox(0.42, 1.0, 0.4, 0.04), plastic('#eef0f4', { roughness: 0.3 }), { y: 0.5 }))
+  result.add(mesh(roundedBox(0.3, 0.16, 0.06, 0.02), plastic('#2a2c33'), { y: 0.72, z: -0.2 }))
+  result.add(mesh(transform(cylinder(0.025, 0.06, 0.008, 16), { rx: Math.PI / 2 }), plastic('#1c5fd6'), { x: -0.06, y: 0.76, z: -0.24 }))
+  result.add(mesh(transform(cylinder(0.025, 0.06, 0.008, 16), { rx: Math.PI / 2 }), plastic(RED), { x: 0.06, y: 0.76, z: -0.24 }))
+  const bottle = lathe(
+    [
+      [0, 0],
+      [0.06, 0],
+      [0.06, 0.06],
+      [0.17, 0.12],
+      [0.17, 0.48],
+      [0.14, 0.52],
+      [0, 0.52],
+    ],
+    40,
+  )
+  result.add(mesh(bottle, translucent('#6fa8ff', 0.55, 0.08), { y: 1.0 }, 'bottle'))
   return result
 }

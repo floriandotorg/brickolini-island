@@ -4,8 +4,9 @@ import { type AnimationAction, type AudioAction, getExtraValue, isAnimationActio
 import { type ManagedAnimation, skipDecision } from '../animation-skip.ts'
 import { type Animation3D, type Animation3DNode, type AnimationActor, animationToTracks, findRecursively, getBeforeAndAfter, getTransformsAtTime, parse3DAnimation } from '../assets/animation'
 import type { Audio } from '../assets/audio'
-import { getAction, getActionFileUrl } from '../assets/load'
+import { getActionFileUrl } from '../assets/load'
 import { calculateTransformationMatrix, forgetModelLods, getGlobalPart, Roi3D, RoiModel } from '../assets/model'
+import { getAnimationBuffer, preloadAction } from '../assets/preload'
 import type { SpawnLocation } from '../assets/spawn-location'
 import { WDB } from '../assets/wdb'
 import { type Composer, Render3D } from '../effect/composer'
@@ -14,6 +15,7 @@ import { PendingActions } from '../pending-actions'
 import { ReferenceCache } from '../reference-cache'
 import { SceneIndex } from '../scene-index.ts'
 import { intersectVisible, isRenderedIn } from '../visible-raycast.ts'
+import { warmPrograms, warmTextures } from '../warm-up.ts'
 import { Actor, ColliderType } from './actor'
 import { ExtraActor } from './actors/extra-actor'
 import { BoundaryManager } from './boundary-manager'
@@ -87,6 +89,7 @@ type FaceAnimation = {
 }
 
 export type BuiltAnimation = {
+  reveal: () => void
   animation: Animation3D
   animationActors: Map<string, AnimationActor>
   rootTransform: THREE.Matrix4
@@ -189,6 +192,7 @@ export abstract class World {
     this._debugSaveGame = getElement('debug-save-game')
     this._debugPlayer = getElement('debug-player')
 
+    this._debugGroup.visible = false
     this._render.scene.add(this._debugGroup)
   }
 
@@ -257,6 +261,14 @@ export abstract class World {
   public useReferenceFov = false
   public motionBlurAlways = false
 
+  public set autoExposure(value: boolean) {
+    this._render.autoExposure = value
+  }
+
+  public continueView(source: World): void {
+    this._render.adoptExposure(engine.renderer, source._render)
+  }
+
   protected setVerticalFOV(fov: number): void {
     if (this.useReferenceFov) {
       this.setReferenceFov(2 * Math.atan(Math.tan((fov * Math.PI) / 180 / 2) / RESOLUTION_RATIO) * (180 / Math.PI))
@@ -305,10 +317,22 @@ export abstract class World {
     }
   }
 
+  public stageCameraLocked = false
+
   public setupCameraForAnimation(animationNode: Animation3DNode): void {
+    const pose = this.animationCameraPose(animationNode)
+    if (pose == null || this.stageCameraLocked) {
+      return
+    }
+    this.setVerticalFOV(pose.fov)
+    this.camera.position.copy(pose.position)
+    this.camera.lookAt(pose.target)
+  }
+
+  private animationCameraPose(animationNode: Animation3DNode): { position: THREE.Vector3; target: THREE.Vector3; fov: number } | null {
     const cameraConfigPath = findRecursively(animationNode, c => c.name.startsWith('cam'))
     if (cameraConfigPath == null) {
-      return
+      return null
     }
 
     const pathToPosition = (path: Animation3DNode[]) =>
@@ -355,16 +379,12 @@ export abstract class World {
     if (match?.[1] == null) {
       throw new Error('Camera fov not found')
     }
-    this.setVerticalFOV(Number.parseInt(match[1], 10))
-
-    this.camera.position.copy(pathToPosition(cameraConfigPath))
-
     const lookAtPositionPath = findRecursively(animationNode, c => c.name === 'target')
     if (lookAtPositionPath == null) {
       throw new Error('Look at position not found')
     }
 
-    this.camera.lookAt(pathToPosition(lookAtPositionPath))
+    return { position: pathToPosition(cameraConfigPath), target: pathToPosition(lookAtPositionPath), fov: Number.parseInt(match[1], 10) }
   }
 
   public getActor<T extends Actor>(name: string, type: abstract new (...args: never[]) => T): T {
@@ -590,10 +610,26 @@ export abstract class World {
     return false
   }
 
-  public async resolveAnimationActors(animation: Animation3D, substitutions: ReadonlyMap<string, string> = new Map()): Promise<{ animationActors: Map<string, AnimationActor>; managedActorNames: string[]; roisToRemoveOnStop: Roi3D[] }> {
+  public async resolveAnimationActors(animation: Animation3D, substitutions: ReadonlyMap<string, string> = new Map(), deferred: (() => void)[] | null = null): Promise<{ animationActors: Map<string, AnimationActor>; managedActorNames: string[]; roisToRemoveOnStop: Roi3D[] }> {
     const animationActors = new Map<string, AnimationActor>()
     const managedActorNames: string[] = []
     const roisToRemoveOnStop: Roi3D[] = []
+    const show = (roi: Roi3D): void => {
+      if (deferred == null) {
+        roi.visible = true
+      } else {
+        deferred.push(() => {
+          roi.visible = true
+        })
+      }
+    }
+    const addHidden = (roi: Roi3D): void => {
+      if (deferred != null && roi.visible) {
+        roi.visible = false
+        show(roi)
+      }
+      this.scene.add(roi.model)
+    }
 
     const addActorToList = (type: WDB.ActorType, actor: Roi3D, name = actor.name) => {
       animationActors.set(name, {
@@ -608,14 +644,14 @@ export abstract class World {
       const substitute = substitutions.get(actor.name.toLowerCase())
       if (substitute != null) {
         const roi = this.getRoi(substitute)
-        roi.visible = true
+        show(roi)
         addActorToList(actor.type ?? WDB.ActorType.Unknown, roi, actor.name)
         continue
       }
       switch (actor.type) {
         case WDB.ActorType.Unknown: {
           const node = this.getRoi(actor.name)
-          node.visible = true
+          show(node)
           addActorToList(actor.type, node)
           break
         }
@@ -624,10 +660,14 @@ export abstract class World {
           if (!isCharacterName(actorName)) {
             throw new Error(`Unknown animation character: ${actorName}`)
           }
+          const existed = this.characterExists(actorName)
           const minifig = await this.getCharacter(actorName)
           managedActorNames.push(actorName)
           if (actor.name.startsWith('*')) {
             minifig.visible = false
+          } else if (!existed && deferred != null && minifig.visible) {
+            minifig.visible = false
+            show(minifig)
           }
           addActorToList(actor.type, minifig)
           break
@@ -662,7 +702,7 @@ export abstract class World {
           const name = actor.name.replace(/[0-9_]*$/, '')
           const node = (this.findRoi(name) ?? (await getGlobalPart(name, null, null))).clone()
           node.name = actor.name.toLowerCase()
-          this.scene.add(node.model)
+          addHidden(node)
           roisToRemoveOnStop.push(node)
           addActorToList(actor.type, node)
           break
@@ -675,7 +715,10 @@ export abstract class World {
     return { animationActors, managedActorNames, roisToRemoveOnStop }
   }
 
-  public async buildAnimation(action: RunAnimationAction | NestedAnimationAction | AnimationAction, { location, rotation, extraTracks, anchorRoi }: { location?: THREE.Vector3; rotation?: THREE.Quaternion; extraTracks?: THREE.KeyframeTrack[]; anchorRoi?: Roi3D } = {}): Promise<BuiltAnimation> {
+  public async buildAnimation(
+    action: RunAnimationAction | NestedAnimationAction | AnimationAction,
+    { location, rotation, extraTracks, anchorRoi, deferReveal = false }: { location?: THREE.Vector3; rotation?: THREE.Quaternion; extraTracks?: THREE.KeyframeTrack[]; anchorRoi?: Roi3D; deferReveal?: boolean } = {},
+  ): Promise<BuiltAnimation> {
     const children = action.type === Action.Type.ParallelAction ? action.children : []
     const animationActions = action.type === Action.Type.ParallelAction ? children.filter(c => c.presenter === 'LegoAnimPresenter' || c.presenter === 'LegoLocomotionAnimPresenter' || c.presenter === 'LegoLoopingAnimPresenter') : [action]
     if (animationActions.length !== 1) {
@@ -687,7 +730,7 @@ export abstract class World {
       throw new Error(`Expected animation action, got ${animationAction.type}`)
     }
 
-    const animation = parse3DAnimation(await getAction(animationAction))
+    const animation = parse3DAnimation(await getAnimationBuffer(animationAction))
 
     const substitution = getExtraValue(animationAction, 'subst')
     const parts = substitution != null ? splitExtraValue(substitution) : []
@@ -695,7 +738,8 @@ export abstract class World {
     for (let n = 0; n + 1 < parts.length; n += 2) {
       substitutions.set(parts[n].toLowerCase(), parts[n + 1].toLowerCase())
     }
-    const { animationActors, managedActorNames, roisToRemoveOnStop } = await this.resolveAnimationActors(animation, substitutions)
+    const reveals: (() => void)[] = []
+    const { animationActors, managedActorNames, roisToRemoveOnStop } = await this.resolveAnimationActors(animation, substitutions, deferReveal ? reveals : null)
 
     const positionalAudioActions = children.filter(c => isPositionalAudioAction(c))
     const audioActions = children.filter(c => isAudioAction(c))
@@ -810,6 +854,11 @@ export abstract class World {
     const roisToHideOnStop = getExtraValue(animationAction, 'hide_on_stop') != null ? Array.from(animationActors.values()).map(actor => actor.roi) : []
 
     return {
+      reveal: () => {
+        for (const reveal of reveals.splice(0)) {
+          reveal()
+        }
+      },
       animation,
       animationActors,
       rootTransform: animationTransform,
@@ -868,6 +917,7 @@ export abstract class World {
       throw new Error('No AnimationAction found')
     }
     const pending = this._pendingActions.begin(action.siFile, action.id, managed)
+    preloadAction(action)
     try {
       const directionRotation = new THREE.Quaternion()
       calculateTransformationMatrix([0, 0, 0], [-animationAction.direction[0], animationAction.direction[1], animationAction.direction[2]], [-animationAction.up[0], animationAction.up[1], animationAction.up[2]]).decompose(new THREE.Vector3(), directionRotation, new THREE.Vector3())
@@ -875,6 +925,7 @@ export abstract class World {
         directionRotation.multiply(rotation)
       }
       const {
+        reveal,
         animation,
         managedActorNames,
         roisToRemoveOnStop,
@@ -889,7 +940,7 @@ export abstract class World {
         animationActors,
         rootTransform,
         location: builtLocation,
-      } = await this.buildAnimation(action, { location: new THREE.Vector3(-animationAction.location[0], animationAction.location[1], animationAction.location[2]).add(location ?? new THREE.Vector3()), rotation: directionRotation, extraTracks, anchorRoi }).catch(error => {
+      } = await this.buildAnimation(action, { location: new THREE.Vector3(-animationAction.location[0], animationAction.location[1], animationAction.location[2]).add(location ?? new THREE.Vector3()), rotation: directionRotation, extraTracks, anchorRoi, deferReveal: true }).catch(error => {
         this._pendingActions.finish(pending)
         throw error
       })
@@ -943,6 +994,7 @@ export abstract class World {
         return
       }
       this._pendingActions.finish(pending)
+      reveal()
       const sentinel = audioActions.length > 0 || audios.length > 0 ? engine.lowerBackgroundMusic() : null
 
       const clip = new THREE.AnimationClip(animation.tree.name, -1, ignoreCamera ? tracks.filter(track => !track.name.startsWith('camera.')) : tracks)
@@ -1268,11 +1320,17 @@ export abstract class World {
     this._render.probeDebug = engine.debugMode
     this._render.cinematic = this._runningAnimations.some(animation => animation.metadata?.hasCameraTrack && !animation.metadata.released)
     this.update(delta)
+    for (const callback of this._updateListeners) {
+      callback(delta)
+    }
 
     this._debugGroup.visible = engine.debugMode
     this._debugBox.classList.toggle('hidden', !engine.debugMode)
     if (!engine.debugMode) {
       return
+    }
+    for (const build of this._debugBuilders.splice(0)) {
+      build()
     }
 
     const positionDirection = this.debugPositionDirection
@@ -1394,8 +1452,28 @@ export abstract class World {
     }
   }
 
+  private readonly _precompileListeners = new Set<() => void>()
+
+  public onPrecompile(callback: () => void): void {
+    this._precompileListeners.add(callback)
+  }
+
   public precompile(): Promise<void> {
-    return this._render.precompile(engine.renderer)
+    this.applyGraphicsSettings()
+    for (const callback of this._precompileListeners) {
+      callback()
+    }
+    return this._render.precompile(engine.renderer).then(async () => {
+      engine.precompileOutput(this._render)
+      await warmPrograms(engine.renderer)
+      await warmTextures(engine.renderer, this.scene)
+    })
+  }
+
+  public warmUp(stillIdle: () => boolean): Promise<void> {
+    this._render.resize(engine.width, engine.height)
+    this.refreshReferenceFov()
+    return this._render.warmUp(engine.renderer, stillIdle)
   }
 
   public activate(composer: Composer, _param?: unknown): void {
@@ -1412,6 +1490,12 @@ export abstract class World {
     return new Promise(resolve => {
       this._delays.add({ remaining: milliseconds, resolve })
     })
+  }
+
+  private readonly _updateListeners = new Set<(delta: number) => void>()
+
+  public onUpdate(callback: (delta: number) => void): void {
+    this._updateListeners.add(callback)
   }
 
   private readonly _deactivationListeners = new Set<() => void>()
@@ -1616,6 +1700,16 @@ export abstract class World {
       runningAudio.stop()
     }
     this._runningAudios.splice(0)
+  }
+
+  private readonly _debugBuilders: (() => void)[] = []
+
+  public whenDebugging(build: () => void): void {
+    if (engine.debugMode) {
+      build()
+    } else {
+      this._debugBuilders.push(build)
+    }
   }
 
   public debugDrawArrow(from: THREE.Vector3, to: THREE.Vector3, color: string): THREE.ArrowHelper {

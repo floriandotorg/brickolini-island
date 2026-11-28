@@ -5,7 +5,8 @@ import { box, cylinder, extrude, merge, polygon, roundedBox, sphere, transform }
 import { ISLAND_MAP_ASPECT, islandMap } from '../kit/island-map.ts'
 import { decal, emissive, glass, paint, plastic, printed, translucent } from '../kit/materials.ts'
 import { coneLamp, spot } from '../kit/room.ts'
-import { tagControl, tagImage } from '../tags.ts'
+import { inSteps } from '../kit/steps.ts'
+import { tagControl, tagImage, tagNoShadow } from '../tags.ts'
 
 const FLOOR = -1.49
 const CEILING = 1.46
@@ -137,10 +138,19 @@ const door = (): THREE.Group => {
   const depth = DOOR_FRONT - DOOR_BACK
   const height = DOOR_TOP - FLOOR
   const t = 0.12
+  const overlap = 0.008
   result.add(
-    mesh(merge([transform(roundedBox(0.2, t, depth + t * 2, 0.025), { y: DOOR_TOP + t / 2 }), transform(roundedBox(0.2, height + t, t, 0.025), { y: FLOOR + (height + t) / 2, z: DOOR_FRONT + t / 2 }), transform(roundedBox(0.2, height + t, t, 0.025), { y: FLOOR + (height + t) / 2, z: DOOR_BACK - t / 2 })]), frame, {
-      x: RIGHT + 0.03,
-    }),
+    mesh(
+      merge([
+        transform(roundedBox(0.2, t, depth + t * 2, 0.025), { y: DOOR_TOP + t / 2 - overlap }),
+        transform(roundedBox(0.2, height + t, t, 0.025), { y: FLOOR + (height + t) / 2, z: DOOR_FRONT + t / 2 - overlap }),
+        transform(roundedBox(0.2, height + t, t, 0.025), { y: FLOOR + (height + t) / 2, z: DOOR_BACK - t / 2 + overlap }),
+      ]),
+      frame,
+      {
+        x: RIGHT + 0.03,
+      },
+    ),
   )
   const leafWidth = depth - 0.02
   const leaf = group('door leaf', { x: RIGHT - 0.04, z: DOOR_BACK + 0.01 })
@@ -159,7 +169,7 @@ const door = (): THREE.Group => {
   leaf.add(mesh(transform(new THREE.PlaneGeometry(leafWidth - bar * 2, height - bar * 2), { ry: Math.PI / 2 }), glass('#c6e6ea', 0.2), { y: FLOOR + height / 2, z: leafWidth / 2 }))
   leaf.add(mesh(new THREE.PlaneGeometry(0.46, 0.47), decal(starOfLife(512, '#12397a', '#d3b27a'), { roughness: 0.4 }), { x: 0.03, y: 0.45, z: 0.794, ry: Math.PI / 2 }))
   result.add(leaf)
-  result.add(mesh(new THREE.PlaneGeometry(depth * 3.4, height * 2.4), new THREE.MeshBasicMaterial({ map: outsideTexture(), toneMapped: false, color: '#c4d6da' }), { x: RIGHT - 1.6, y: FLOOR + height * 0.9, z: (DOOR_FRONT + DOOR_BACK) / 2, ry: Math.PI / 2 }, 'outside'))
+  result.add(mesh(new THREE.PlaneGeometry(2.8, 3), new THREE.MeshBasicMaterial({ map: outsideTexture(), toneMapped: false, color: '#6f7a7a' }), { x: RIGHT - 1.6, y: -0.25, z: -0.8, ry: Math.PI / 2 }, 'outside'))
   tagControl(result, 'Door_Ctl', undefined, {})
   return result
 }
@@ -281,7 +291,7 @@ const desk = (room: THREE.Group): void => {
     0.02,
   )
   body.rotateY(-Math.PI / 2)
-  body.translate(-0.23, 0, 0)
+  body.translate(0.23, 0, 0)
   sign.add(mesh(body, plastic('#aaa59c', { roughness: 0.45 })))
   sign.add(mesh(roundedBox(0.48, 0.07, 0.1, 0.02), plastic(RED), { y: 0.45, z: 0.15 }))
   sign.add(mesh(new THREE.PlaneGeometry(0.36, 0.36), printed(infoSignTexture()), { y: 0.24, z: -0.04, rx: 3.852, rz: Math.PI }))
@@ -322,12 +332,9 @@ const columns = (room: THREE.Group): void => {
   room.add(mesh(new THREE.PlaneGeometry(0.44, 0.47), printed(starOfLife(512, '#2a5cb8', '#a8c6e8')), { x: -0.86, y: 0.81, z: LEFT_WALL - 0.005, ry: Math.PI }, 'poster'))
 }
 
-export const buildHospital = (): THREE.Group => {
+export const buildHospital = async (): Promise<THREE.Group> => {
   const room = group('hospital')
-  shell(room)
-  mapWall(room)
-  desk(room)
-  columns(room)
+  await inSteps(room, [shell, mapWall, desk, columns])
 
   const lampLeft = coneLamp(BLUE, { top: 0.1, bottom: 0.19, height: 0.5, glow: 4 })
   lampLeft.position.set(0.64, CEILING - 0.5, -3.0)
@@ -335,7 +342,7 @@ export const buildHospital = (): THREE.Group => {
   lampRight.position.set(-3.21, CEILING - 0.5, -2.9)
   room.add(lampLeft, lampRight)
   for (const lamp of [lampLeft, lampRight]) {
-    lamp.add(mesh(sphere(0.12, 32, 16), emissive('#fff8ec', 5), { y: 0.04, sy: 0.45 }, 'bulb'))
+    lamp.add(tagNoShadow(mesh(sphere(0.12, 32, 16), emissive('#fff8ec', 5), { y: 0.04, sy: 0.45 }, 'bulb')))
   }
   for (const lamp of [lampLeft, lampRight]) {
     room.add(spot('#fff3df', 4, { x: lamp.position.x, y: CEILING - 0.3, z: lamp.position.z }, { x: lamp.position.x, y: CEILING, z: lamp.position.z + 0.01 }, { angle: 85, penumbra: 1, decay: 1.2 }))

@@ -4,6 +4,7 @@ import type { ModelAction } from '../action-types'
 import { islandModelName, lodIndex } from '../model-quality'
 import { RaycastMesh } from '../raycast-mesh.ts'
 import { getSettings } from '../settings'
+import { breathe } from '../time-slice.ts'
 import type { Actor } from '../world/actor'
 import { addOceanHorizon, createIslandWater, isOceanMaterial } from '../world/water.ts'
 import { BinaryReader } from './binary-reader'
@@ -12,7 +13,7 @@ import { colorFromName, createGeometryAndMaterials } from './mesh'
 import { prepareVehicleLods } from './vehicle-wheels'
 import { WDB } from './wdb'
 
-let wdb: WDB.File | null = null
+let wdb: Promise<WDB.File> | null = null
 
 type CreatedMeshes = { meshes: THREE.Mesh[]; lod: WDB.Lod; texture: string | THREE.Texture | null; customColor: WDB.Color | null; type: 'model' | 'part' }
 const createdMeshes: CreatedMeshes[] = []
@@ -88,10 +89,13 @@ if (import.meta.hot) {
   })
 }
 
-const getWdb = async (): Promise<WDB.File> => {
-  if (wdb == null) {
-    wdb = new WDB.File(await getFile(getFileUrl('world.wdb')))
-  }
+const getWdb = (): Promise<WDB.File> => {
+  wdb ??= getFile(getFileUrl('world.wdb'))
+    .then(buffer => new WDB.File(buffer))
+    .catch(error => {
+      wdb = null
+      throw error
+    })
   return wdb
 }
 
@@ -331,7 +335,22 @@ export class Roi3D {
   }
 }
 
+const restKey = <T extends { timeAndFlags: { time: number; flags: number } }>(keys: readonly T[], kind: string, name: string): T | null => {
+  if (keys.length === 0) {
+    return null
+  }
+  const [key] = keys
+  if (key.timeAndFlags.time !== 0) {
+    console.warn(`${kind} key for model ${name} has non-zero time of ${key.timeAndFlags.time}`)
+  }
+  if (keys.length === 1 && key.timeAndFlags.flags !== 1) {
+    console.warn(`${kind} key for model ${name} has non-standard flags of ${key.timeAndFlags.flags}`)
+  }
+  return key
+}
+
 const roiToMesh = async (roi: WDB.Roi, parts: WDB.Part[], animation: WDB.Animation.Node | undefined, path: string[] = []): Promise<Roi3D> => {
+  await breathe()
   const roiModel = new RoiModel()
   const roi3d = new Roi3D(roiModel, roi.name.toLowerCase())
   roiModel.boundingSphere = new THREE.Sphere(new THREE.Vector3(...roi.boundingSphere.center), roi.boundingSphere.radius)
@@ -340,38 +359,17 @@ const roiToMesh = async (roi: WDB.Roi, parts: WDB.Part[], animation: WDB.Animati
   roiModel.roi3d = roi3d
 
   if (animation) {
-    if (animation.translationKeys.length === 1) {
-      if (animation.translationKeys[0].timeAndFlags.time !== 0) {
-        console.warn(`Translation key for model ${roi.name} has non-zero time of ${animation.translationKeys[0].timeAndFlags.time}`)
-      }
-      if (animation.translationKeys[0].timeAndFlags.flags !== 1) {
-        console.warn(`Translation key for model ${roi.name} has non-standard flags of ${animation.translationKeys[0].timeAndFlags.flags}`)
-      }
-      roiModel.position.set(...animation.translationKeys[0].vertex)
-    } else if (animation.translationKeys.length > 1) {
-      console.warn(`Model ${roi.name} has ${animation.translationKeys.length} translation keys`)
+    const translation = restKey(animation.translationKeys, 'Translation', roi.name)
+    if (translation != null) {
+      roiModel.position.set(...translation.vertex)
     }
-    if (animation.rotationKeys.length === 1) {
-      if (animation.rotationKeys[0].timeAndFlags.time !== 0) {
-        console.warn(`Rotation key for model ${roi.name} has non-zero time of ${animation.rotationKeys[0].timeAndFlags.time}`)
-      }
-      if (animation.rotationKeys[0].timeAndFlags.flags !== 1) {
-        console.warn(`Rotation key for model ${roi.name} has non-standard flags of ${animation.rotationKeys[0].timeAndFlags.flags}`)
-      }
-      roiModel.quaternion.set(...animation.rotationKeys[0].quaternion)
-    } else if (animation.rotationKeys.length > 1) {
-      console.warn(`Model ${roi.name} has ${animation.rotationKeys.length} rotation keys`)
+    const rotation = restKey(animation.rotationKeys, 'Rotation', roi.name)
+    if (rotation != null) {
+      roiModel.quaternion.set(...rotation.quaternion)
     }
-    if (animation.scaleKeys.length === 1) {
-      if (animation.scaleKeys[0].timeAndFlags.time !== 0) {
-        console.warn(`Scale key for model ${roi.name} has non-zero time of ${animation.scaleKeys[0].timeAndFlags.time}`)
-      }
-      if (animation.scaleKeys[0].timeAndFlags.flags !== 1) {
-        console.warn(`Scale key for model ${roi.name} has non-standard flags of ${animation.scaleKeys[0].timeAndFlags.flags}`)
-      }
-      roiModel.scale.set(...animation.scaleKeys[0].vertex)
-    } else if (animation.scaleKeys.length > 1) {
-      console.warn(`Model ${roi.name} has ${animation.scaleKeys.length} scale keys`)
+    const scale = restKey(animation.scaleKeys, 'Scale', roi.name)
+    if (scale != null) {
+      roiModel.scale.set(...scale.vertex)
     }
     if (animation.morphKeys.length > 0) {
       console.warn(`Model ${roi.name} has ${animation.morphKeys.length} morph keys`)
@@ -413,6 +411,7 @@ const roiToMesh = async (roi: WDB.Roi, parts: WDB.Part[], animation: WDB.Animati
         continue
       }
 
+      await breathe()
       const mesh = new RaycastMesh(geometry, material)
       mesh.name = `${roiModel.name}-${++n}`.toLowerCase()
       mesh.castShadow = true
@@ -446,7 +445,7 @@ export type WdbWorldName = 'BLDD' | 'BLDH' | 'BLDJ' | 'BLDR' | 'HOSP' | 'POLICE'
 
 export const getWorld = async (name: WdbWorldName): Promise<THREE.Group> => {
   const wdb = await getWdb()
-  const world = wdb.worlds.find(w => w.name.toLowerCase() === name.toLowerCase())
+  const world = await wdb.loadWorld(name)
   if (world == null) {
     throw new Error(`World ${name} not found`)
   }
@@ -454,6 +453,7 @@ export const getWorld = async (name: WdbWorldName): Promise<THREE.Group> => {
   group.name = `${name.toLowerCase()}_world`
   const island = islandModelName(world.models.map(model => model.roi.name))
   for (const model of world.models) {
+    await breathe()
     if (['isle', 'isle_lo', 'isle_hi'].includes(model.roi.name.toLowerCase()) && model.roi.name !== island) {
       continue
     }
@@ -468,6 +468,7 @@ export const getWorld = async (name: WdbWorldName): Promise<THREE.Group> => {
     group.add(...rootRoi.getAllModels())
   }
   for (const part of world.parts) {
+    await breathe()
     const mesh = await getWorldPart(world, part.name, null, null)
     mesh.name = part.name.toLowerCase()
     mesh.visible = false
@@ -489,6 +490,7 @@ const getPart = async (name: string, part: WDB.Part, color: WDB.Color | null, te
   result.model.hasLod = true
   let n = 0
   for (const [geometry, material] of createGeometryAndMaterials(lod, color, texture, 'part')) {
+    await breathe()
     const mesh = new RaycastMesh(geometry, material)
     mesh.name = `${name}-${++n}`.toLowerCase()
     mesh.castShadow = true

@@ -7,12 +7,14 @@ const noise = (context: CanvasRenderingContext2D, width: number, height: number,
     state = (state * 16807) % 2147483647
     return state / 2147483647
   }
+  context.save()
   for (let n = 0; n < count; ++n) {
-    const shade = random() < 0.5 ? 0 : 255
-    context.fillStyle = `rgba(${shade},${shade},${shade},${random() * amount})`
+    context.fillStyle = random() < 0.5 ? '#000000' : '#ffffff'
+    context.globalAlpha = Math.round(random() * amount * 255) / 255
     const size = 1 + random() * 3
     context.fillRect(random() * width, random() * height, size, size)
   }
+  context.restore()
 }
 
 export const floorTexture = (): THREE.Texture =>
@@ -34,7 +36,7 @@ export const floorTexture = (): THREE.Texture =>
         context.fillRect(0, 0, width, height)
       }
     },
-    { repeat: true },
+    { repeat: true, key: 'garage-floor' },
   )
 
 export const emblemTexture = (): THREE.Texture =>

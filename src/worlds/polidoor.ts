@@ -4,10 +4,14 @@ import type { Composer } from '../lib/effect/composer'
 import type { NormalizedMouseEvent } from '../lib/engine'
 import { switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
+import { clearRoomFootprint, FootprintGuard } from '../lib/world/room-footprint.ts'
+import { ViewPivot } from '../lib/world/view-pivot.ts'
 import { Isle } from './isle'
 
 export class PoliDoor extends Isle {
   private readonly _building = new Building()
+  private readonly _guard = new FootprintGuard(this)
+  private readonly _pivot = new ViewPivot(this, 'police', 'door')
 
   constructor() {
     super('polidoor', true)
@@ -23,11 +27,17 @@ export class PoliDoor extends Isle {
       exitSpawnPoint: { spawn: 'policeExited' },
     })
 
+    if (this._building.hasInterior) {
+      this._pivot.enable(this._building.interior.model)
+    }
+
     this._building.onButtonClicked = buttonName => {
       switch (buttonName) {
         case 'PoliDoor_LeftArrow_Ctl':
         case 'PoliDoor_RightArrow_Ctl':
-          void switchWorld('police')
+          if (!this._pivot.turn(buttonName === 'PoliDoor_LeftArrow_Ctl' ? 'left' : 'right')) {
+            void switchWorld('police')
+          }
           return true
       }
       return false
@@ -40,23 +50,26 @@ export class PoliDoor extends Isle {
 
   public override async activate(composer: Composer, _param?: unknown): Promise<void> {
     await super.activate(composer)
-    this.hideIntrudingRois()
+    clearRoomFootprint(this, this._building.interior.model)
+    this._guard.watch(this._building.interior.model)
     this._building.activate(composer)
+    this._pivot.activate()
   }
 
-  private hideIntrudingRois(): void {
-    const hide: unknown = this._building.interior.model?.userData.hide
-    const names = Array.isArray(hide) ? hide.filter((name): name is string => typeof name === 'string') : []
-    for (const name of ['policsta', ...names]) {
-      const roi = this.findRoi(name)
-      if (roi != null) {
-        roi.visible = false
-      }
-    }
+  public override update(delta: number): void {
+    super.update(delta)
+    this._guard.update(delta)
+    this._pivot.update(delta)
+  }
+
+  public override deactivate(): void {
+    this._pivot.deactivate()
+    this._guard.release()
+    super.deactivate()
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._building.pointerDown(event)) {
+    if (this._pivot.busy || this._building.pointerDown(event)) {
       return
     }
     await super.pointerDown(event)

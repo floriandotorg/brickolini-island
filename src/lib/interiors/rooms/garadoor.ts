@@ -4,25 +4,18 @@ import { arrowSign, canvasTexture } from '../kit/decals.ts'
 import { box, cylinder, lathe, merge, planarUv, roundedBox, transform } from '../kit/geometry.ts'
 import { glass, paint, plastic, printed, rubber } from '../kit/materials.ts'
 import { spot } from '../kit/room.ts'
+import { inSteps, type Step } from '../kit/steps.ts'
 import { tagControl, tagPressed } from '../tags.ts'
-import { deskChair, knobbyTire, lyingTires, mug } from './garage/props.ts'
-import { emblemTexture } from './garage/textures.ts'
+import { canShelf, crate, deskChair, extinguisher, knobbyTire, lyingTires, mug, toolCabinet, toolRack } from './garage/props.ts'
+import { calendarTexture, emblemTexture } from './garage/textures.ts'
 import type { Rect } from './garage/wall.ts'
+import { GAS_STATION_ROOM, mainToFramePoint, pivotLayout, WORKSHOP } from './pivot.ts'
 
-const FLOOR = 0.12
-const LIFT = 0.45
-const FIT_CAMERA = new THREE.Vector3(-31.6944, 1.25, -2.814)
-const FIT_YAW = -2.87842
-const FIT_PITCH = 0.02421
-const FIT_ROLL = 0.02856
-const FIT_FOV = 31.2
-const SCALE = 0.7
-const SITE_ORIGIN = new THREE.Vector3(-24.517, FLOOR, 14.251)
-const WALL_ANGLE = 0.56333
-const CEILING = 7.38
-const CORNER = 10.1
-const LEFT_END = -14
-const BACK = 21
+const WORKSHOP_BACK = mainToFramePoint('garage', 0, 0, WORKSHOP.back)
+const CEILING = GAS_STATION_ROOM.ceiling
+const CORNER = GAS_STATION_ROOM.corner
+const LEFT_END = GAS_STATION_ROOM.left
+const BACK = WORKSHOP_BACK.z
 const FRAME_BLUE = '#123c9c'
 const PLASTER = '#d8cebd'
 const LEFT_WINDOW: Rect = { left: -13.2, right: -2.0, bottom: 1.16, top: 5.14 }
@@ -30,35 +23,8 @@ const DOOR: Rect = { left: 0, right: 2.7, bottom: 0, top: 4.35 }
 const RIGHT_WINDOW: Rect = { left: 4.66, right: 6.9, bottom: 0.5, top: 4.98 }
 const SITE_CAMERA = new THREE.Vector3(-10.6, 1.13, 15.18)
 
-const viewDirection = (): THREE.Vector3 => new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(FIT_PITCH, FIT_YAW, 0, 'YXZ'))
-
-const siteMatrix = (): THREE.Matrix4 => {
-  const normal = new THREE.Vector3(Math.cos(WALL_ANGLE), 0, Math.sin(WALL_ANGLE))
-  const tangent = new THREE.Vector3(-normal.z, 0, normal.x)
-  return new THREE.Matrix4().makeBasis(tangent, new THREE.Vector3(0, 1, 0), normal.negate()).setPosition(SITE_ORIGIN)
-}
-
-const worldMatrix = (): THREE.Matrix4 => {
-  const pivot = new THREE.Vector3(FIT_CAMERA.x, FLOOR, FIT_CAMERA.z)
-  const unroll = new THREE.Matrix4()
-    .makeTranslation(FIT_CAMERA.x, FIT_CAMERA.y, FIT_CAMERA.z)
-    .multiply(new THREE.Matrix4().makeRotationAxis(viewDirection(), -FIT_ROLL))
-    .multiply(new THREE.Matrix4().makeTranslation(-FIT_CAMERA.x, -FIT_CAMERA.y, -FIT_CAMERA.z))
-  const scale = new THREE.Matrix4()
-    .makeTranslation(pivot.x, pivot.y, pivot.z)
-    .multiply(new THREE.Matrix4().makeScale(SCALE, SCALE, SCALE))
-    .multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z))
-  return new THREE.Matrix4().makeTranslation(0, LIFT, 0).multiply(scale).multiply(unroll).multiply(siteMatrix())
-}
-
-const roomCamera = (): { position: [number, number, number]; target: [number, number, number]; fov: number } => {
-  const position = new THREE.Vector3(FIT_CAMERA.x, FLOOR + LIFT + (FIT_CAMERA.y - FLOOR) * SCALE, FIT_CAMERA.z)
-  const target = position.clone().add(viewDirection().multiplyScalar(20))
-  return { position: [position.x, position.y, position.z], target: [target.x, target.y, target.z], fov: FIT_FOV }
-}
-
-const footprint = (): [number, number][] => {
-  const matrix = worldMatrix()
+export const gasStationFootprint = (): [number, number][] => {
+  const matrix = pivotLayout('garage').frameToDoor
   return [
     [LEFT_END - 0.6, -0.8],
     [CORNER + 0.8, -0.8],
@@ -114,7 +80,7 @@ const brickLines = (): THREE.Texture =>
         line(x, row, x, height)
       }
     },
-    { repeat: true },
+    { repeat: true, key: 'garage-brick-lines' },
   )
 
 const plasterWall = (left: number, right: number, holes: Rect[]): THREE.Group => {
@@ -182,12 +148,12 @@ const entranceWall = (site: THREE.Group): void => {
   hit.position.set((DOOR.left + DOOR.right) / 2, (DOOR.top + DOOR.bottom) / 2, -0.05)
   door.add(hit)
   site.add(tagControl(door, 'GaraDoor_Door_Ctl', undefined, {}))
-  const sign = group('wall emblem', { x: 1.62, y: 5.8, z: 0.05, ry: -0.45 })
+  site.add(mesh(transform(cylinder(0.12, 0.46, 0.02, 24), { rx: Math.PI / 2 }), plastic('#e6dccb', { roughness: 0.4 }), { x: 1.62, y: 5.8 }, 'emblem mount'))
+  const sign = group('wall emblem', { x: 1.62, y: 5.8, z: 0.45, ry: -0.45 })
   sign.add(mesh(transform(cylinder(0.9, 0.2, 0.04, 64), { rx: Math.PI / 2 }), plastic('#e6dccb', { roughness: 0.4 })))
   sign.add(mesh(new THREE.CircleGeometry(0.84, 64), printed(emblemTexture(), { roughness: 0.3 }), { z: 0.205 }))
   site.add(sign)
   site.add(mesh(roundedBox(CORNER - LEFT_END, 0.3, 0.3, 0.03), paint('#bfa682', 0.8), { x: (CORNER + LEFT_END) / 2, y: 0.08, z: 0.08 }, 'skirting'))
-  site.add(desk())
 }
 
 const terminal = (): THREE.Group => {
@@ -259,9 +225,6 @@ const sideWall = (site: THREE.Group): void => {
   const left = group('left wall', { x: LEFT_END, z: BACK, ry: Math.PI / 2 })
   left.add(plasterWall(-0.5, BACK + 0.5, []))
   site.add(left)
-  const back = group('back wall', { x: CORNER, z: BACK, ry: Math.PI })
-  back.add(plasterWall(-0.5, CORNER - LEFT_END + 0.5, []))
-  site.add(back)
 }
 
 const ceiling = (site: THREE.Group): void => {
@@ -294,8 +257,6 @@ const ceiling = (site: THREE.Group): void => {
 }
 
 const floor = (site: THREE.Group): void => {
-  const width = CORNER - LEFT_END + 2
-  site.add(mesh(new THREE.PlaneGeometry(width, BACK + 12).rotateX(-Math.PI / 2), paint('#66625e', 0.7), { x: (CORNER + LEFT_END) / 2, y: 0, z: (BACK + 10) / 2 }, 'floor'))
   site.add(mesh(new THREE.CircleGeometry(1.5, 96), printed(emblemTexture(), { roughness: 0.45, clearcoat: 0, transparent: true }), { x: -6.68, y: 0.006, z: 13.32, rx: -Math.PI / 2, rz: 2.68, sx: -1 }, 'emblem'))
 }
 
@@ -349,12 +310,12 @@ const signPost = (name: string, direction: 'left' | 'right', at: THREE.Vector3, 
 
 const RAIL_HEIGHT = 0.65
 
-const foreground = (site: THREE.Group): void => {
-  site.add(balustrade([new THREE.Vector3(-7.75, 0, 10.1), new THREE.Vector3(-8.1, 0, 10.34), new THREE.Vector3(-8.9, 0, 10.8), new THREE.Vector3(-9.8, 0, 11.2)], RAIL_HEIGHT))
-  site.add(balustrade([new THREE.Vector3(-3.71, 0, 10.36), new THREE.Vector3(-1.0, 0, 12.0), new THREE.Vector3(2.0, 0, 13.85)], RAIL_HEIGHT))
-  site.add(signPost('left arrow', 'left', new THREE.Vector3(-8.1, RAIL_HEIGHT, 10.34), headingToCamera(-8.1, 10.34), 0.155, 0.48, RAIL_HEIGHT))
-  site.add(signPost('right arrow', 'right', new THREE.Vector3(-3.49, RAIL_HEIGHT, 10.5), headingToCamera(-3.49, 10.5), 0.166, 0.41, 0))
-}
+const foreground: Step<THREE.Group>[] = [
+  site => site.add(balustrade([new THREE.Vector3(-7.75, 0, 10.1), new THREE.Vector3(-8.1, 0, 10.34), new THREE.Vector3(-8.9, 0, 10.8), new THREE.Vector3(-9.8, 0, 11.2)], RAIL_HEIGHT)),
+  site => site.add(balustrade([new THREE.Vector3(-3.71, 0, 10.36), new THREE.Vector3(-1.0, 0, 12.0), new THREE.Vector3(2.0, 0, 13.85)], RAIL_HEIGHT)),
+  site => site.add(signPost('left arrow', 'left', new THREE.Vector3(-8.1, RAIL_HEIGHT, 10.34), headingToCamera(-8.1, 10.34), 0.19, 0.48, RAIL_HEIGHT)),
+  site => site.add(signPost('right arrow', 'right', new THREE.Vector3(-3.508, RAIL_HEIGHT, 10.463), headingToCamera(-3.508, 10.463), 0.166, 0.34, 0)),
+]
 
 const airPump = (): THREE.Group => {
   const result = group('air pump')
@@ -460,47 +421,96 @@ const props = (site: THREE.Group): void => {
   site.add(tireDisplay())
 }
 
-const INDOOR_LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_SUN_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0').replace('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0').replace('irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );', '')
-
-const shieldFromOutdoorLight = (room: THREE.Group): void => {
-  const shielded = new Set<THREE.Material>()
-  room.traverse(object => {
-    if (!(object instanceof THREE.Mesh) || !(object.material instanceof THREE.MeshStandardMaterial) || shielded.has(object.material)) {
-      return
-    }
-    const material = object.material
-    shielded.add(material)
-    const outdoor = (object.name === 'floor' ? 0.75 : 0.55).toFixed(2)
-    material.onBeforeCompile = shader => {
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <lights_fragment_begin>', INDOOR_LIGHTS)
-        .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\niblIrradiance = vec3(luminance(iblIrradiance)) * vec3(1.02, 0.98, 0.92) * ${outdoor};\nradiance = vec3(luminance(radiance)) * vec3(1.0, 0.94, 0.84) * ${outdoor} * 0.4;`)
-    }
-    material.customProgramCacheKey = () => `indoor${outdoor}`
-  })
-  room.userData.isolateMaterials = true
+const along = <T extends THREE.Object3D>(object: T, x: number, z: number, ry: number, scale = 1): T => {
+  object.position.set(x, 0, z)
+  object.rotation.y = ry
+  object.scale.setScalar(scale)
+  return object
 }
 
-export const buildGaraDoor = (): THREE.Group => {
-  const room = group('garadoor')
-  const site = group('site')
-  floor(site)
-  entranceWall(site)
-  sideWall(site)
-  ceiling(site)
-  foreground(site)
-  props(site)
-  site.add(new THREE.HemisphereLight('#f4ecdf', '#8d7f6a', 0.4))
-  site.add(spot('#fff3e0', 2.6, { x: 11.2, y: 7, z: -20 }, { x: -6.7, y: 0, z: 12 }, { angle: 22, penumbra: 0.25, decay: 0, shadow: true, mapSize: 2048, radius: 2, far: 60 }))
-  site.add(spot('#fff0dc', 16, { x: CORNER - 5, y: 5.0, z: 4.5 }, { x: CORNER, y: 5.4, z: 3.2 }, { angle: 40, penumbra: 1 }))
-  site.add(spot('#fff0dc', 16, { x: 1.2, y: 4.4, z: 4.2 }, { x: 0.6, y: 6.6, z: 0 }, { angle: 40, penumbra: 1 }))
-  site.add(spot('#fff8ec', 30, { x: -9, y: 6.5, z: 19 }, { x: 0, y: 1.5, z: 3 }, { angle: 45, penumbra: 1 }))
-  site.applyMatrix4(worldMatrix())
-  room.add(site)
-  shieldFromOutdoorLight(room)
-  room.userData.island = true
-  room.userData.hide = ['gas']
-  room.userData.footprint = footprint()
-  room.userData.camera = roomCamera()
-  return room
-}
+const STOCK_RIGHT = CORNER - 0.6
+const STOCK_LEFT = LEFT_END + 0.6
+
+const stock: Step<THREE.Group>[] = [
+  site => {
+    site.add(along(toolCabinet(), STOCK_RIGHT, 10.4, Math.PI / 2, 1.25))
+    site.add(along(canShelf(), STOCK_RIGHT + 0.15, 14.2, Math.PI / 2, 1.2))
+  },
+  site => {
+    site.add(along(lyingTires(4, 0.5, 0.4), STOCK_RIGHT - 0.2, 17.4, 0, 1.3))
+    site.add(along(crate(1.25, 0.78, 0.8), STOCK_RIGHT, 19.6, Math.PI / 2, 1.3))
+    const upper = along(crate(1.0, 0.6, 0.7), STOCK_RIGHT, 19.5, Math.PI / 2 + 0.2, 1.2)
+    upper.position.y = 1.0
+    site.add(upper)
+    site.add(along(canShelf(), STOCK_RIGHT + 0.15, 23.2, Math.PI / 2, 1.2))
+  },
+  site => {
+    for (const [z, y] of [
+      [11.8, 3.6],
+      [16.2, 3.4],
+      [21.2, 3.5],
+    ]) {
+      const rack = toolRack()
+      rack.position.set(CORNER - 0.02, y, z)
+      rack.rotation.y = -Math.PI / 2
+      rack.scale.setScalar(1.5)
+      site.add(rack)
+    }
+    const calendar = mesh(new THREE.PlaneGeometry(1.7, 2.0), printed(calendarTexture(), { roughness: 0.7, clearcoat: 0, emissive: 0.12 }), { x: CORNER - 0.02, y: 3.6, z: 8.6, ry: -Math.PI / 2 }, 'calendar')
+    site.add(calendar)
+  },
+  site => {
+    site.add(along(canShelf(), STOCK_LEFT - 0.15, 6.0, -Math.PI / 2, 1.2))
+    site.add(along(toolCabinet(), STOCK_LEFT, 9.6, -Math.PI / 2, 1.25))
+  },
+  site => {
+    site.add(along(lyingTires(3, 0.5, 0.4), STOCK_LEFT + 0.2, 12.6, 0, 1.3))
+    site.add(along(crate(1.25, 0.78, 0.8), STOCK_LEFT, 16.0, -Math.PI / 2, 1.3))
+    site.add(along(canShelf(), STOCK_LEFT - 0.15, 20.4, -Math.PI / 2, 1.2))
+    const fire = extinguisher()
+    fire.position.set(LEFT_END + 0.25, 1.2, 14.2)
+    fire.rotation.y = -Math.PI / 2
+    fire.scale.setScalar(1.3)
+    site.add(fire)
+  },
+  site => {
+    for (const [z, y, radius] of [
+      [8.2, 4.2, 0.55],
+      [11.0, 3.6, 0.45],
+      [18.2, 4.0, 0.5],
+    ]) {
+      const tire = knobbyTire(radius, radius * 0.7, { hub: false })
+      tire.position.set(LEFT_END + 0.4, y, z)
+      tire.rotation.y = Math.PI / 2
+      site.add(tire)
+    }
+  },
+  site => {
+    const sign = group('wall emblem', { x: LEFT_END + 0.05, y: 4.4, z: 14.4, ry: Math.PI / 2 })
+    sign.add(mesh(transform(cylinder(1.0, 0.1, 0.03, 64), { rx: Math.PI / 2 }), plastic('#e6dccb', { roughness: 0.4 })))
+    sign.add(mesh(new THREE.CircleGeometry(0.92, 64), printed(emblemTexture(), { roughness: 0.3 }), { z: 0.105 }))
+    site.add(sign)
+    site.add(along(canShelf(), -19.5, 0.75, Math.PI, 1.2))
+    site.add(along(lyingTires(2, 0.5, 0.4), -22.8, 1.2, 0, 1.3))
+  },
+]
+
+export const gasStationOffice = (): Promise<THREE.Group> =>
+  inSteps(group('gas station office'), [
+    floor,
+    entranceWall,
+    site => site.add(desk()),
+    sideWall,
+    ceiling,
+    foreground,
+    props,
+    stock,
+    site => {
+      site.add(new THREE.HemisphereLight('#f4ecdf', '#a39680', 0.62))
+      site.add(spot('#fff3e0', 2.6, { x: 11.2, y: 7, z: -20 }, { x: -6.7, y: 0, z: 12 }, { angle: 22, penumbra: 0.25, decay: 0, shadow: true, mapSize: 2048, radius: 2, far: 60 }))
+      site.add(spot('#fff0dc', 16, { x: CORNER - 5, y: 5.0, z: 4.5 }, { x: CORNER, y: 5.4, z: 3.2 }, { angle: 40, penumbra: 1 }))
+      site.add(spot('#fff0dc', 16, { x: 1.2, y: 4.4, z: 4.2 }, { x: 0.6, y: 6.6, z: 0 }, { angle: 40, penumbra: 1 }))
+      site.add(spot('#fff8ec', 30, { x: -9, y: 6.5, z: 19 }, { x: 0, y: 1.5, z: 3 }, { angle: 45, penumbra: 1 }))
+      site.applyMatrix4(pivotLayout('garage').frameToDoor)
+    },
+  ])

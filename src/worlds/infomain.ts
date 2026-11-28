@@ -64,6 +64,7 @@ import type { AudioAction, CharacterMovieAction, ImageAction, RunAnimationAction
 import type { Audio } from '../lib/assets/audio'
 import { createImageSprite, setImageSprite } from '../lib/assets/canvas-sprite'
 import { MovieSprite } from '../lib/assets/movie-sprite'
+import { cancelPreloads, preloadActions } from '../lib/assets/preload'
 import type { SpawnLocation } from '../lib/assets/spawn-location'
 import { setCursor } from '../lib/cursor.ts'
 import type { Composer } from '../lib/effect/composer'
@@ -77,7 +78,7 @@ import { radio } from '../lib/radio'
 import { type PlayerCharacter, PlayerCharacters } from '../lib/save-game'
 import { act1State, helicopterState, infocenterState, vehicleReturn } from '../lib/session-state.ts'
 import { getSettings } from '../lib/settings'
-import { discardCachedWorlds, discardWorld, getPreviousWorldName, rememberPreviousWorld, restorePreviousWorld, switchToPreviousWorld, switchWorld } from '../lib/switch-world'
+import { discardCachedWorlds, discardWorld, getPreviousWorldName, preloadWorld, rememberPreviousWorld, restorePreviousWorld, switchToPreviousWorld, switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
 import { registerShadowCaster } from '../lib/world/lighting.ts'
 import { Plants } from '../lib/world/plants'
@@ -209,6 +210,10 @@ export class InfoMain extends World {
     this._welcomeTimeout = null
     this._bigInfoBlink = null
     this._building.getControl('BigInfo_Ctl')?.draw()
+    this.hideQueryBricks()
+    if (infocenterState.state === 'exitQueried') {
+      infocenterState.state = 'notRegistered'
+    }
   }
 
   private playLine = (action: AudioAction): Promise<boolean> => {
@@ -315,7 +320,7 @@ export class InfoMain extends World {
     if (this._building.hasInterior) {
       await this.flyBook()
       if (generation === this._scriptGeneration && engine.currentWorld === this) {
-        void switchWorld('regbook', { transition: this._bookFlight == null ? 'fade' : 'seamless' })
+        void switchWorld('regbook', { transition: this._bookFlight == null ? 'mosaic' : 'seamless' })
       }
       return
     }
@@ -595,12 +600,16 @@ export class InfoMain extends World {
   }
 
   public override activate(composer: Composer, ending: 'bad' | 'good' | null = null): void {
+    const state = infocenterState.state
     this._building.activate(composer)
     super.activate(composer)
+    if (this._building.hasInterior && engine.currentSaveGame.act === 1) {
+      preloadWorld('regbook')
+    }
     this._walker.activate()
+    this.preloadLikelyActions()
     this.resetBookFlight()
     this.stopCurrentAction()
-    const state = infocenterState.state
     if (state === 'selectedSave') {
       if (engine.currentSaveGame.act === 2) {
         discardWorld('act2')
@@ -620,6 +629,7 @@ export class InfoMain extends World {
     if (entry === 'exitQuery' && ending === null) {
       void engine.switchBackgroundMusic(InformationCenter_Music)
       void this.playInfomainAnimation(iic043in_RunAnim)
+      infocenterState.state = 'exitQueried'
       return
     }
     if (ending !== null) {
@@ -666,6 +676,24 @@ export class InfoMain extends World {
     }
   }
 
+  private preloadLikelyActions(): void {
+    const act = engine.currentSaveGame.act
+    const tips: readonly RunAnimationAction[] = act === 1 ? ANIMATIONS : act23Tips
+    const character = engine.currentSaveGame.playerUnsafe
+    preloadActions([
+      iic043in_RunAnim,
+      iic007in_PlayWav,
+      iicx17in_RunAnim,
+      ...(character == null ? [] : [getSelectionAnimation(character)]),
+      ...tips,
+      ...(act === 1 ? [...mapAnnouncements.values()] : bricksterDialogues),
+      ...leaveDialogues[act],
+      iicb28in_RunAnim,
+      iic046in_RunAnim,
+      ...(act === 1 ? PlayerCharacters.map(getSelectionAnimation) : []),
+    ])
+  }
+
   private hideQueryBricks = (): void => {
     for (const name of ['2x4red', '2x4grn']) {
       const roi = this.findRoi(name)
@@ -691,11 +719,13 @@ export class InfoMain extends World {
   }
 
   public override deactivate(): void {
+    cancelPreloads()
     this._walker.deactivate()
+    const queried = infocenterState.state === 'exitQueried'
     this.stopCurrentAction()
     this._bookPresentation?.stop()
     this._bookWigMovie?.stop()
-    if (infocenterState.state === 'exitQueried') {
+    if (queried) {
       infocenterState.state = 'newState'
     }
     this._welcomeTimeout = null
@@ -711,6 +741,7 @@ export class InfoMain extends World {
       return
     }
     if (this._walker.pointerDown(event)) {
+      this.stopCurrentAction()
       return
     }
     await super.pointerDown(event)
@@ -740,6 +771,7 @@ export class InfoMain extends World {
             const leaving = destination.destination != null
             infocenterState.state = leaving ? 'selectedCharacterAndDestination' : 'notRegistered'
             if (leaving) {
+              engine.captureMouseAfterTeleport()
               engine.input.disable()
               engine.input.allowSpaceWhileDisabled = true
             }

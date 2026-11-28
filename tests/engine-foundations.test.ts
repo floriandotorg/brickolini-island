@@ -102,7 +102,7 @@ test('click and drag thresholds use content pixels and held input starts a drag'
 })
 
 test('transition schedules cover every column once and keep their final frame', () => {
-  const transition = new Transition({ type: 'mosaic' })
+  const transition = new Transition()
   assert.equal(new Set(transition.order).size, 64)
   assert.equal(transition.shifts.length, 48)
   assert.equal(transition.update(799), false)
@@ -110,7 +110,6 @@ test('transition schedules cover every column once and keep their final frame', 
   assert.equal(transition.ticks, 16)
   transition.update(9000)
   assert.equal(transition.ticks, 16)
-  assert.equal(new Transition({ type: 'dissolve' }).order.length, 640)
 })
 
 test('gamepad centers the dead zone, prefers keyboard input, and maps diagonal POV', () => {
@@ -134,14 +133,7 @@ test('gamepad is picked automatically from the first pad that is being used', ()
   assert.equal(input.getGamepad([{ ...active, connected: false }]), null)
 })
 
-test('transition durations match the scan line and no-animation modes', () => {
-  for (const type of ['wipeDown', 'windows'] as const) {
-    const transition = new Transition({ type })
-    assert.equal(transition.update(11999), false)
-    assert.equal(transition.update(12000), true)
-    assert.equal(transition.ticks, 240)
-  }
-  assert.equal(new Transition({ type: 'none' }).update(50), true)
+test('transition rejects a non-positive speed', () => {
   assert.throws(() => new Transition({ speedMs: 0 }))
 })
 

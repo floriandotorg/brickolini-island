@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { MeshBVH, SAH } from 'three-mesh-bvh'
+import { afterFrame, sliceDue, timeSlicer } from '../../time-slice.ts'
 
 export type TracedMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
 
@@ -46,16 +47,15 @@ export const collectStaticSurfaces = (scene: THREE.Object3D): TracedMesh[] => {
         if (mesh.geometry.boundingBox == null) {
           mesh.geometry.computeBoundingBox()
         }
-        if (mesh.geometry.boundingBox != null) {
-          bounds.union(box.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld))
+        if (mesh.geometry.boundingBox == null) {
+          continue
         }
-      }
-      if (bounds.isEmpty()) {
-        continue
-      }
-      bounds.getSize(extent)
-      if (Math.max(extent.x, extent.y, extent.z) >= minimumExtent) {
-        surfaces.push(...meshes)
+        bounds.union(box.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld))
+        bounds.getSize(extent)
+        if (Math.max(extent.x, extent.y, extent.z) >= minimumExtent) {
+          surfaces.push(...meshes)
+          break
+        }
       }
     }
   }
@@ -70,7 +70,9 @@ export const surfaceSignature = (meshes: readonly TracedMesh[]): number => {
   return hash
 }
 
-export const buildTracedGeometry = (meshes: readonly TracedMesh[], albedoOf: (mesh: TracedMesh) => THREE.Color): THREE.BufferGeometry => {
+const VERTICES_PER_STEP = 8192
+
+const tracedGeometryBuilder = (meshes: readonly TracedMesh[], albedoOf: (mesh: TracedMesh) => THREE.Color): { advance: () => boolean; finish: () => THREE.BufferGeometry } => {
   let vertexCount = 0
   let indexCount = 0
   for (const mesh of meshes) {
@@ -84,34 +86,60 @@ export const buildTracedGeometry = (meshes: readonly TracedMesh[], albedoOf: (me
   const vertex = new THREE.Vector3()
   let vertexOffset = 0
   let indexOffset = 0
-  for (const mesh of meshes) {
-    const position = mesh.geometry.getAttribute('position')
-    const index = mesh.geometry.index
-    const albedo = albedoOf(mesh)
-    const flipped = mesh.matrixWorld.determinant() < 0 !== (mesh.material.side === THREE.BackSide)
-    const doubleSided = mesh.material.side === THREE.DoubleSide ? 255 : 0
-    for (let n = 0; n < position.count; ++n) {
-      vertex
-        .fromBufferAttribute(position, n)
-        .applyMatrix4(mesh.matrixWorld)
-        .toArray(positions, (vertexOffset + n) * 3)
-      surface.set([Math.round(THREE.MathUtils.clamp(albedo.r, 0, 1) * 255), Math.round(THREE.MathUtils.clamp(albedo.g, 0, 1) * 255), Math.round(THREE.MathUtils.clamp(albedo.b, 0, 1) * 255), doubleSided], (vertexOffset + n) * 4)
+  let next = 0
+  const advance = (): boolean => {
+    let pending = 0
+    while (next < meshes.length && pending < VERTICES_PER_STEP) {
+      const mesh = meshes[next]
+      ++next
+      const position = mesh.geometry.getAttribute('position')
+      const index = mesh.geometry.index
+      const albedo = albedoOf(mesh)
+      const flipped = mesh.matrixWorld.determinant() < 0 !== (mesh.material.side === THREE.BackSide)
+      const doubleSided = mesh.material.side === THREE.DoubleSide ? 255 : 0
+      const red = Math.round(THREE.MathUtils.clamp(albedo.r, 0, 1) * 255)
+      const green = Math.round(THREE.MathUtils.clamp(albedo.g, 0, 1) * 255)
+      const blue = Math.round(THREE.MathUtils.clamp(albedo.b, 0, 1) * 255)
+      for (let n = 0; n < position.count; ++n) {
+        vertex
+          .fromBufferAttribute(position, n)
+          .applyMatrix4(mesh.matrixWorld)
+          .toArray(positions, (vertexOffset + n) * 3)
+        const texel = (vertexOffset + n) * 4
+        surface[texel] = red
+        surface[texel + 1] = green
+        surface[texel + 2] = blue
+        surface[texel + 3] = doubleSided
+      }
+      const count = index?.count ?? position.count
+      for (let n = 0; n + 2 < count; n += 3) {
+        const a = index?.getX(n) ?? n
+        const b = index?.getX(n + 1) ?? n + 1
+        const c = index?.getX(n + 2) ?? n + 2
+        indices[indexOffset + n] = vertexOffset + a
+        indices[indexOffset + n + 1] = vertexOffset + (flipped ? c : b)
+        indices[indexOffset + n + 2] = vertexOffset + (flipped ? b : c)
+      }
+      vertexOffset += position.count
+      indexOffset += count
+      pending += position.count
     }
-    const count = index?.count ?? position.count
-    for (let n = 0; n + 2 < count; n += 3) {
-      const a = index?.getX(n) ?? n
-      const b = index?.getX(n + 1) ?? n + 1
-      const c = index?.getX(n + 2) ?? n + 2
-      indices.set([vertexOffset + a, vertexOffset + (flipped ? c : b), vertexOffset + (flipped ? b : c)], indexOffset + n)
-    }
-    vertexOffset += position.count
-    indexOffset += count
+    return next < meshes.length
   }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-  geometry.setAttribute('surface', new THREE.BufferAttribute(surface, 4, true))
-  geometry.setIndex(new THREE.BufferAttribute(indices, 1))
-  return geometry
+  const finish = (): THREE.BufferGeometry => {
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    geometry.setAttribute('surface', new THREE.BufferAttribute(surface, 4, true))
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1))
+    return geometry
+  }
+  return { advance, finish }
+}
+
+export const buildTracedGeometry = (meshes: readonly TracedMesh[], albedoOf: (mesh: TracedMesh) => THREE.Color): THREE.BufferGeometry => {
+  const builder = tracedGeometryBuilder(meshes, albedoOf)
+  while (builder.advance()) {}
+  return builder.finish()
 }
 
 const averages = new WeakMap<THREE.Texture, THREE.Color>()
@@ -295,45 +323,88 @@ const createPackedTexture = (pixels: Float32Array): THREE.DataTexture => {
   return texture
 }
 
+type AlbedoRange = { mesh: TracedMesh; start: number; count: number; textured: boolean }
+
+export type TracedSource = { signature: number; ranges: AlbedoRange[]; positions: Float32Array; surface: Uint8Array; indices: Uint32Array }
+
+export type TracedBuffers = { positions: Float32Array; surface: Uint8Array; indices: Uint32Array; nodes: Float32Array; triangles: Float32Array; bounds: number[] }
+
+const surfaceAlbedo = (mesh: TracedMesh): { color: THREE.Color; settled: boolean } => {
+  const color = mesh.material.color.clone()
+  const map = mesh.material.map
+  if (map == null) {
+    return { color, settled: true }
+  }
+  const average = averageColor(map)
+  return average == null ? { color: color.multiplyScalar(0.5), settled: false } : { color: color.multiply(average), settled: true }
+}
+
+export const warmSurfaceAlbedo = async (scene: THREE.Object3D): Promise<void> => {
+  const breathe = timeSlicer(4)
+  for (const mesh of collectStaticSurfaces(scene)) {
+    const map = mesh.material.map
+    if (map != null && !averages.has(map)) {
+      averageColor(map)
+      await breathe()
+    }
+  }
+}
+
+export const traceSource = async (meshes: readonly TracedMesh[], signature: number): Promise<TracedSource> => {
+  const ranges: AlbedoRange[] = []
+  const colors = new Map<TracedMesh, THREE.Color>()
+  let start = 0
+  for (const mesh of meshes) {
+    if (sliceDue()) {
+      await afterFrame()
+    }
+    const count = mesh.geometry.getAttribute('position').count
+    const { color, settled } = surfaceAlbedo(mesh)
+    colors.set(mesh, color)
+    ranges.push({ mesh, start, count, textured: settled })
+    start += count
+  }
+  const builder = tracedGeometryBuilder(meshes, mesh => colors.get(mesh) ?? surfaceAlbedo(mesh).color)
+  while (builder.advance()) {
+    if (sliceDue()) {
+      await afterFrame()
+    }
+  }
+  const geometry = builder.finish()
+  const positions = geometry.getAttribute('position').array
+  const surface = geometry.getAttribute('surface').array
+  const indices = geometry.index?.array
+  if (!(positions instanceof Float32Array) || !(surface instanceof Uint8Array) || !(indices instanceof Uint32Array)) {
+    throw new Error('Traced geometry has unexpected buffers')
+  }
+  return { signature, ranges, positions, surface, indices }
+}
+
 export class TracedScene {
-  public readonly bvh: MeshBVH
   public readonly bounds = new THREE.Box3()
   public readonly signature: number
   public readonly triangles: number
   private readonly _geometry: THREE.BufferGeometry
-  private readonly _packed: PackedScene
+  private readonly _packedTriangles: Float32Array
   private readonly _nodes: THREE.DataTexture
   private readonly _triangles: THREE.DataTexture
-  private readonly _ranges: { mesh: TracedMesh; start: number; count: number; textured: boolean }[] = []
+  private readonly _ranges: AlbedoRange[]
   public readonly uniforms: { islandNodes: { value: THREE.Texture }; islandTriangles: { value: THREE.Texture } }
 
-  public constructor(meshes: readonly TracedMesh[]) {
-    this.signature = surfaceSignature(meshes)
-    let start = 0
-    for (const mesh of meshes) {
-      const count = mesh.geometry.getAttribute('position').count
-      const { settled } = this._albedo(mesh)
-      this._ranges.push({ mesh, start, count, textured: settled })
-      start += count
-    }
-    this._geometry = buildTracedGeometry(meshes, mesh => this._albedo(mesh).color)
-    this.triangles = (this._geometry.index?.count ?? 0) / 3
-    this.bvh = new MeshBVH(this._geometry, tracedBvhOptions)
-    this.bvh.getBoundingBox(this.bounds)
-    this._packed = packScene(this.bvh)
-    this._nodes = createPackedTexture(this._packed.nodes)
-    this._triangles = createPackedTexture(this._packed.triangles)
+  public constructor(source: TracedSource, buffers: TracedBuffers) {
+    this.signature = source.signature
+    this._ranges = source.ranges
+    this._geometry = new THREE.BufferGeometry()
+    this._geometry.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3))
+    this._geometry.setAttribute('surface', new THREE.BufferAttribute(buffers.surface, 4, true))
+    this._geometry.setIndex(new THREE.BufferAttribute(buffers.indices, 1))
+    this.triangles = buffers.indices.length / 3
+    this.bounds.min.fromArray(buffers.bounds, 0)
+    this.bounds.max.fromArray(buffers.bounds, 3)
+    this._packedTriangles = buffers.triangles
+    this._nodes = createPackedTexture(buffers.nodes)
+    this._triangles = createPackedTexture(buffers.triangles)
     this.uniforms = { islandNodes: { value: this._nodes }, islandTriangles: { value: this._triangles } }
-  }
-
-  private _albedo(mesh: TracedMesh): { color: THREE.Color; settled: boolean } {
-    const color = mesh.material.color.clone()
-    const map = mesh.material.map
-    if (map == null) {
-      return { color, settled: true }
-    }
-    const average = averageColor(map)
-    return average == null ? { color: color.multiplyScalar(0.5), settled: false } : { color: color.multiply(average), settled: true }
   }
 
   public get settled(): boolean {
@@ -347,7 +418,7 @@ export class TracedScene {
       if (range.textured) {
         continue
       }
-      const { color, settled } = this._albedo(range.mesh)
+      const { color, settled } = surfaceAlbedo(range.mesh)
       if (!settled) {
         continue
       }
@@ -358,7 +429,7 @@ export class TracedScene {
       }
     }
     if (changed) {
-      packTriangles(this._geometry, this._packed.triangles)
+      packTriangles(this._geometry, this._packedTriangles)
       this._triangles.needsUpdate = true
     }
   }

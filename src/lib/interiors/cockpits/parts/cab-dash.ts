@@ -30,6 +30,33 @@ export const iconTile = (options: TileOptions, t: Transform = {}): THREE.Group =
   return group('icon tile', t, [base, body, face])
 }
 
+export const tileMeter = (kind: InteriorMeter, options: Pick<TileOptions, 'radius' | 'height'>, outline: readonly (readonly [number, number])[]): THREE.Mesh => {
+  const height = options.height ?? options.radius * 0.28
+  const span = options.radius * 1.8
+  const shape = new THREE.Shape()
+  for (let n = 0; n < outline.length; ++n) {
+    const x = (outline[n][0] - 0.5) * span
+    const y = (0.5 - outline[n][1]) * span
+    if (n === 0) {
+      shape.moveTo(x, y)
+    } else {
+      shape.lineTo(x, y)
+    }
+  }
+  shape.closePath()
+  const color = kind === 'speed' ? SPEED_FILL : FUEL_FILL
+  const material = plastic(color, { roughness: 0.35, emissive: color, emissiveIntensity: 0.25 })
+  material.polygonOffset = true
+  material.polygonOffsetFactor = -2
+  material.polygonOffsetUnits = -2
+  const fill = mesh(new THREE.ShapeGeometry(shape), material, { z: height + 0.0008 }, `${kind} meter`)
+  fill.castShadow = false
+  fill.userData.noShadow = true
+  fill.userData.meter = kind
+  fill.userData.meterAxis = kind === 'speed' ? 'x' : 'y'
+  return fill
+}
+
 export interface FaceStyle {
   glyph: Color
   ring: Color

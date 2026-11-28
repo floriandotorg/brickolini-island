@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import type { IsleBase } from '../../worlds/isle-base'
 import { advanceClickState, clickAnimationId } from '../customization-rules'
 import { engine } from '../engine'
@@ -30,6 +31,30 @@ export const activeHouseVariant = (state: BuildingState): number => state.nextVa
 
 export const defaultBuildingState = (): BuildingState => ({ nextVariant: 0, entries: ISLAND_BUILDINGS.map(() => ({ sound: 4, move: 0, mood: 1, counter: -1 })) })
 
+const BANK_TRIM = { end: 1.5625, pillarEdge: 1.875, front: -2.5, bottom: 2.25, top: 2.375, tolerance: 0.001 }
+
+export const trimBankStripes = (bank: THREE.Object3D): void => {
+  const { end, pillarEdge, front, bottom, top, tolerance } = BANK_TRIM
+  bank.traverse(object => {
+    if (!(object instanceof THREE.Mesh) || !(object.geometry instanceof THREE.BufferGeometry)) {
+      return
+    }
+    const position = object.geometry.getAttribute('position')
+    let changed = false
+    for (let n = 0; n < position.count; ++n) {
+      const x = position.getX(n)
+      const y = position.getY(n)
+      if (Math.abs(Math.abs(x) - end) < tolerance && Math.abs(position.getZ(n) - front) < tolerance && y > bottom - tolerance && y < top + tolerance) {
+        position.setX(n, Math.sign(x) * pillarEdge)
+        changed = true
+      }
+    }
+    if (changed) {
+      position.needsUpdate = true
+    }
+  })
+}
+
 export class IslandBuildings {
   private readonly _animating = new Set<number>()
   constructor(private readonly _world: IsleBase) {}
@@ -55,6 +80,10 @@ export class IslandBuildings {
   }
 
   public attach(): void {
+    const bank = this._world.findRoi('bank')
+    if (bank != null) {
+      trimBankStripes(bank.model)
+    }
     this.refresh()
     for (let n = 9; n <= 14; ++n) {
       const names = n === 12 ? HOUSE_VARIANTS : [ISLAND_BUILDINGS[n].name]

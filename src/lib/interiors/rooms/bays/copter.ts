@@ -4,6 +4,7 @@ import { canvasTexture } from '../../kit/decals.ts'
 import { box, cylinder, extrude, lathe, merge, roundedBox, roundedRect, sweep, transform } from '../../kit/geometry.ts'
 import { plastic, printed, rubber } from '../../kit/materials.ts'
 import { spot } from '../../kit/room.ts'
+import { inSteps } from '../../kit/steps.ts'
 import { tagControl, tagImage } from '../../tags.ts'
 import { BRICK_COLORS, baseplate, brickWallTexture, decalTiles, facingCamera, infoSign, type PixelArea, pixelCanvas, type ReferenceView, screenMappedPlane, tileTexture, tuneEnvironment, visibleWithControl, wallMaterial, warningTriangle } from './common.ts'
 
@@ -350,7 +351,8 @@ const phoneStand = (room: THREE.Group): THREE.Group => {
 }
 
 const decalCard = (stand: THREE.Group): void => {
-  const card = group('decal card', { x: 0.0, y: 1.95, z: -0.55, rx: 0.12 })
+  const card = group('decal card', { x: 0.08, y: 1.95, z: -0.55, rx: 0.12 })
+  card.scale.setScalar(0.94)
   card.add(mesh(roundedBox(1.72, 0.98, 0.05, 0.03), plastic('#f0c000', { roughness: 0.35 }), { z: 0.03 }))
   card.add(mesh(roundedBox(1.62, 0.88, 0.03, 0.02), plastic('#5e6cc4', { roughness: 0.4 }), { z: 0.0 }))
   const add = (control: string, ids: number[]): void => {
@@ -476,54 +478,58 @@ const wideFill = (room: THREE.Group, wall: THREE.Group): void => {
   }
 }
 
-export const buildCopterBay = (): THREE.Group => {
+export const buildCopterBay = async (): Promise<THREE.Group> => {
   const room = group('helicopter bay')
   room.userData.hide = ['chptrbld_chflor']
   const wall = leaning('back wall', FLOOR, WALL)
   room.add(wall)
-  shell(room, wall)
-  floor(room)
-  crane(wall)
-  camera(wall)
-  desk(room)
-  scales(room)
-  dispenser(wall)
-  radioShelf(wall)
-  decalCard(phoneStand(room))
-  noEntry(room)
-  wideFill(room, wall)
-  const info = infoSign(0.37, { ring: '#2d2d35' })
-  info.position.set(5.38, 1.74, -0.06)
-  wall.add(info)
-  const exit = warningTriangle(
-    0.95,
-    (context, cx, cy, scale) => {
-      const size = 0.24 * scale
-      context.save()
-      context.translate(cx, cy)
-      context.fillStyle = '#f4f4f2'
-      context.beginPath()
-      context.moveTo(-size * 0.8, -size * 0.55)
-      context.lineTo(size * 0.8, -size * 0.55)
-      context.lineTo(size * 0.7, size * 0.25)
-      context.quadraticCurveTo(0, size * 0.95, -size * 0.7, size * 0.25)
-      context.closePath()
-      context.fill()
-      context.fillStyle = '#f2c200'
-      context.beginPath()
-      for (let n = 0; n < 10; ++n) {
-        const radius = n % 2 === 0 ? size * 0.42 : size * 0.18
-        const angle = -Math.PI / 2 + (n * Math.PI) / 5
-        context.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius + size * 0.02)
-      }
-      context.closePath()
-      context.fill()
-      context.restore()
+  await inSteps(room, [
+    () => shell(room, wall),
+    () => floor(room),
+    () => crane(wall),
+    () => camera(wall),
+    () => desk(room),
+    () => scales(room),
+    () => dispenser(wall),
+    () => radioShelf(wall),
+    () => decalCard(phoneStand(room)),
+    () => noEntry(room),
+    () => wideFill(room, wall),
+    () => {
+      const info = infoSign(0.37, { ring: '#2d2d35' })
+      info.position.set(5.38, 1.74, -0.06)
+      wall.add(info)
+      const exit = warningTriangle(
+        0.95,
+        (context, cx, cy, scale) => {
+          const size = 0.24 * scale
+          context.save()
+          context.translate(cx, cy)
+          context.fillStyle = '#f4f4f2'
+          context.beginPath()
+          context.moveTo(-size * 0.8, -size * 0.55)
+          context.lineTo(size * 0.8, -size * 0.55)
+          context.lineTo(size * 0.7, size * 0.25)
+          context.quadraticCurveTo(0, size * 0.95, -size * 0.7, size * 0.25)
+          context.closePath()
+          context.fill()
+          context.fillStyle = '#f2c200'
+          context.beginPath()
+          for (let n = 0; n < 10; ++n) {
+            const radius = n % 2 === 0 ? size * 0.42 : size * 0.18
+            const angle = -Math.PI / 2 + (n * Math.PI) / 5
+            context.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius + size * 0.02)
+          }
+          context.closePath()
+          context.fill()
+          context.restore()
+        },
+        { background: '#141416', border: '#d0141c' },
+      )
+      exit.position.set(8.05, 1.6, -0.05)
+      wall.add(tagControl(exit, 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
     },
-    { background: '#141416', border: '#d0141c' },
-  )
-  exit.position.set(8.05, 1.6, -0.05)
-  wall.add(tagControl(exit, 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
+  ])
 
   room.add(new THREE.HemisphereLight('#eef0ff', '#9a9ab0', 0.45))
   room.add(spot('#fffaf0', 820, { x: 10, y: 10, z: -6 }, { x: 1.5, y: -2, z: 4 }, { angle: 50, penumbra: 0.9, shadow: true, mapSize: 2048, radius: 5 }))

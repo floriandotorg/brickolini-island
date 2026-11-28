@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { cylinderProfile, extrude, lathe, merge, roundedBox, type Transform, transform } from './geometry.ts'
+import { cylinderProfile, extrude, lathe, merge, reusedGeometry, roundedBox, type Transform, transform } from './geometry.ts'
 
 export const STUD = 0.32
 export const PLATE = 0.128
@@ -13,7 +13,9 @@ export interface BrickScale {
   stud?: number
 }
 
-const studGeometry = (scale: number, hollow: boolean): THREE.BufferGeometry => {
+const studGeometry = (scale: number, hollow: boolean): THREE.BufferGeometry => reusedGeometry(`stud:${scale}:${hollow}`, () => buildStud(scale, hollow))
+
+const buildStud = (scale: number, hollow: boolean): THREE.BufferGeometry => {
   const radius = STUD_RADIUS * scale
   const height = STUD_HEIGHT * scale
   const bevel = radius * 0.12
@@ -52,49 +54,54 @@ export interface BrickOptions {
   hollowStuds?: boolean
 }
 
-export const brickGeometry = (columns: number, rows: number, plates: number, options: BrickOptions = {}): THREE.BufferGeometry => {
-  const scale = options.scale ?? 1
-  const width = columns * STUD * scale - GAP * 2 * scale
-  const depth = rows * STUD * scale - GAP * 2 * scale
-  const height = plates * PLATE * scale - GAP * scale
-  const body = transform(roundedBox(width, height, depth, BEVEL * scale, 2), { y: height / 2 })
-  return options.studs === false ? body : merge([body, ...studs(columns, rows, height, { scale, hollow: options.hollowStuds })])
-}
+const optionsKey = (options: BrickOptions): string => `${options.scale ?? 1}:${options.studs ?? true}:${options.hollowStuds ?? false}`
 
-export const roundBrickGeometry = (diameter: number, plates: number, options: BrickOptions = {}): THREE.BufferGeometry => {
-  const scale = options.scale ?? 1
-  const radius = (diameter * STUD * scale) / 2 - GAP * scale
-  const height = plates * PLATE * scale - GAP * scale
-  const body = lathe(cylinderProfile(radius, height, BEVEL * scale * 1.2), 48)
-  return options.studs === false ? body : merge([body, ...studs(1, 1, height, { scale, hollow: options.hollowStuds })])
-}
+export const brickGeometry = (columns: number, rows: number, plates: number, options: BrickOptions = {}): THREE.BufferGeometry =>
+  reusedGeometry(`brick:${columns}:${rows}:${plates}:${optionsKey(options)}`, () => {
+    const scale = options.scale ?? 1
+    const width = columns * STUD * scale - GAP * 2 * scale
+    const depth = rows * STUD * scale - GAP * 2 * scale
+    const height = plates * PLATE * scale - GAP * scale
+    const body = transform(roundedBox(width, height, depth, BEVEL * scale, 2), { y: height / 2 })
+    return options.studs === false ? body : merge([body, ...studs(columns, rows, height, { scale, hollow: options.hollowStuds })])
+  })
 
-export const slopeGeometry = (columns: number, rows: number, plates: number, options: BrickOptions & { flat?: number; lip?: number } = {}): THREE.BufferGeometry => {
-  const scale = options.scale ?? 1
-  const width = columns * STUD * scale - GAP * 2 * scale
-  const depth = rows * STUD * scale - GAP * 2 * scale
-  const height = plates * PLATE * scale - GAP * scale
-  const flat = (options.flat ?? 1) * STUD * scale - GAP * scale
-  const lip = Math.min((options.lip ?? 0.5) * PLATE * scale, height)
-  const shape = new THREE.Shape()
-  shape.moveTo(-depth / 2, 0)
-  shape.lineTo(depth / 2, 0)
-  shape.lineTo(depth / 2, height)
-  shape.lineTo(depth / 2 - flat, height)
-  shape.lineTo(-depth / 2, lip)
-  shape.closePath()
-  const body = extrude(shape, width, BEVEL * scale * 0.8, 4)
-  transform(body, { z: -width / 2 })
-  body.rotateY(Math.PI / 2)
-  const parts = [body]
-  if (options.studs !== false && (options.flat ?? 1) > 0) {
-    const flatRows = Math.round(options.flat ?? 1)
-    for (const stud of studs(columns, flatRows, height, { scale, hollow: options.hollowStuds })) {
-      parts.push(transform(stud, { z: depth / 2 - (flatRows * STUD * scale) / 2 }))
+export const roundBrickGeometry = (diameter: number, plates: number, options: BrickOptions = {}): THREE.BufferGeometry =>
+  reusedGeometry(`round-brick:${diameter}:${plates}:${optionsKey(options)}`, () => {
+    const scale = options.scale ?? 1
+    const radius = (diameter * STUD * scale) / 2 - GAP * scale
+    const height = plates * PLATE * scale - GAP * scale
+    const body = lathe(cylinderProfile(radius, height, BEVEL * scale * 1.2), 48)
+    return options.studs === false ? body : merge([body, ...studs(1, 1, height, { scale, hollow: options.hollowStuds })])
+  })
+
+export const slopeGeometry = (columns: number, rows: number, plates: number, options: BrickOptions & { flat?: number; lip?: number } = {}): THREE.BufferGeometry =>
+  reusedGeometry(`slope:${columns}:${rows}:${plates}:${optionsKey(options)}:${options.flat ?? 1}:${options.lip ?? 0.5}`, () => {
+    const scale = options.scale ?? 1
+    const width = columns * STUD * scale - GAP * 2 * scale
+    const depth = rows * STUD * scale - GAP * 2 * scale
+    const height = plates * PLATE * scale - GAP * scale
+    const flat = (options.flat ?? 1) * STUD * scale - GAP * scale
+    const lip = Math.min((options.lip ?? 0.5) * PLATE * scale, height)
+    const shape = new THREE.Shape()
+    shape.moveTo(-depth / 2, 0)
+    shape.lineTo(depth / 2, 0)
+    shape.lineTo(depth / 2, height)
+    shape.lineTo(depth / 2 - flat, height)
+    shape.lineTo(-depth / 2, lip)
+    shape.closePath()
+    const body = extrude(shape, width, BEVEL * scale * 0.8, 4)
+    transform(body, { z: -width / 2 })
+    body.rotateY(Math.PI / 2)
+    const parts = [body]
+    if (options.studs !== false && (options.flat ?? 1) > 0) {
+      const flatRows = Math.round(options.flat ?? 1)
+      for (const stud of studs(columns, flatRows, height, { scale, hollow: options.hollowStuds })) {
+        parts.push(transform(stud, { z: depth / 2 - (flatRows * STUD * scale) / 2 }))
+      }
     }
-  }
-  return merge(parts)
-}
+    return merge(parts)
+  })
 
 export const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material, t: Transform = {}, name = ''): THREE.Mesh => {
   const result = new THREE.Mesh(geometry, material)

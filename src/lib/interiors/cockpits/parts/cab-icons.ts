@@ -234,13 +234,29 @@ export const pizzaFace = (): THREE.Texture =>
     }
   })
 
+export const FUEL_TRACK: Points = [
+  [0.69, 0.2],
+  [0.78, 0.2],
+  [0.78, 0.82],
+  [0.69, 0.82],
+]
+
+export const SPEED_TRACK: Points = [
+  [0.1, 0.66],
+  [0.68, 0.66],
+  [0.68, 0.6],
+  [0.9, 0.7],
+  [0.68, 0.8],
+  [0.68, 0.74],
+  [0.1, 0.74],
+]
+
 export const fuelFace = (track = false): THREE.Texture =>
   canvasTexture(SIZE, SIZE, (context, size) => {
     drawFuel(context, size)
     if (track) {
       context.fillStyle = '#0b0b0c'
-      context.beginPath()
-      context.roundRect(size * 0.69, size * 0.2, size * 0.09, size * 0.62, size * 0.015)
+      trace(context, FUEL_TRACK, size)
       context.fill()
     }
   })
@@ -249,19 +265,7 @@ export const speedFace = (track = false): THREE.Texture =>
   canvasTexture(SIZE, SIZE, (context, size) => {
     drawSpeed(context, size)
     if (track) {
-      trace(
-        context,
-        [
-          [0.1, 0.66],
-          [0.68, 0.66],
-          [0.68, 0.6],
-          [0.9, 0.7],
-          [0.68, 0.8],
-          [0.68, 0.74],
-          [0.1, 0.74],
-        ],
-        size,
-      )
+      trace(context, SPEED_TRACK, size)
       context.fillStyle = '#0b0b0c'
       context.fill()
     }

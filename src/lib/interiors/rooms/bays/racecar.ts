@@ -4,6 +4,7 @@ import { canvasTexture } from '../../kit/decals.ts'
 import { box, cylinder, extrude, merge, roundedBox, sweep, transform } from '../../kit/geometry.ts'
 import { paint, plastic, printed, rubber } from '../../kit/materials.ts'
 import { spot } from '../../kit/room.ts'
+import { inSteps } from '../../kit/steps.ts'
 import { tagControl, tagImage } from '../../tags.ts'
 import { BRICK_COLORS, baseplate, brickWallTexture, decalTiles, facingCamera, infoSign, tileTexture, tireStack, tuneEnvironment, visibleWithControl, wallMaterial, warningTriangle } from './common.ts'
 
@@ -411,7 +412,8 @@ const roundSign = (room: THREE.Group): void => {
 }
 
 const decalBook = (stand: THREE.Group): void => {
-  const book = group('decal book', { x: 0.0, y: 1.5, z: -0.6, rx: 0.25 })
+  const book = group('decal book', { x: 0.14, y: 1.5, z: -0.6, rx: 0.25 })
+  book.scale.setScalar(0.86)
   book.add(mesh(roundedBox(1.95, 1.18, 0.05, 0.02), plastic('#b0101a', { roughness: 0.35 }), { z: 0.04 }))
   book.add(mesh(roundedBox(0.92, 1.08, 0.04, 0.01), plastic('#f5f5f2', { roughness: 0.5 }), { x: 0.47, ry: 0.08 }))
   book.add(mesh(roundedBox(0.92, 1.08, 0.04, 0.01), plastic('#f5f5f2', { roughness: 0.5 }), { x: -0.47, ry: -0.08 }))
@@ -423,7 +425,7 @@ const decalBook = (stand: THREE.Group): void => {
   for (const [control, ids, aspect] of sets) {
     const textures = ids.map(id => tileTexture(`/org/racecar/${id}.png`, { aspect, pad: 0.05, flipY: aspect > 1 }))
     const tiles = visibleWithControl(decalTiles({ control, states: [1, 2, 3, 4], textures, tileWidth: 0.72, tileHeight: 0.72 / aspect, columns: 2, gap: 0.14 }), control)
-    tiles.position.z = -0.04
+    tiles.position.z = -0.06
     book.add(tiles)
   }
   stand.add(visibleWithControl(book, 'Decals_Ctl|Decals_Ctl1|Decals_Ctl2'))
@@ -496,54 +498,66 @@ const wideFill = (room: THREE.Group): void => {
   room.add(chest)
 }
 
-export const buildRaceCarBay = (): THREE.Group => {
-  const room = group('race car bay')
-  room.userData.hide = ['bldrace_rctcovr0', 'bldrace_rcbcovr0']
-  shell(room)
-  gate(room)
-  runway(room)
-  booth(room)
-  crane(room)
-  podium(room)
-  brickPile(room)
-  flag(room)
-  paintBox(room)
-  decalBook(starter(room))
-  roundSign(room)
-  wideFill(room)
-  const info = infoSign(0.38, { ring: '#3a3a3e' })
-  info.position.set(3.94, 1.19, WALL - 0.06)
-  room.add(info)
-  const exit = warningTriangle(
-    0.66,
-    (context, cx, cy, scale) => {
-      const size = 0.07 * scale
-      context.save()
-      context.translate(cx, cy + size * 0.6)
-      for (const side of [-1, 1]) {
-        context.save()
-        context.rotate(side * 0.5)
-        for (let n = 0; n < 3; ++n) {
-          for (let m = 0; m < 3; ++m) {
-            context.fillStyle = (n + m) % 2 === 0 ? '#111111' : '#f4f4f2'
-            context.fillRect(side * size * 0.4 + (n - 1.5) * size * 0.55, -size * 1.4 + m * size * 0.55, size * 0.55, size * 0.55)
-          }
-        }
-        context.fillStyle = '#333333'
-        context.fillRect(side * size * 0.4 - size * 0.1, -size * 1.4, size * 0.08, size * 2.4)
-        context.restore()
-      }
-      context.restore()
+export const buildRaceCarBay = (): Promise<THREE.Group> =>
+  inSteps(group('race car bay'), [
+    room => {
+      room.userData.hide = ['bldrace_rctcovr0', 'bldrace_rcbcovr0']
     },
-    { background: '#f4d000', border: '#d0141c' },
-  )
-  exit.position.set(-4.86, 1.38, WALL - 0.05)
-  room.add(tagControl(exit, 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
-
-  room.add(new THREE.HemisphereLight('#eef2ff', '#5a5a50', 0.45))
-  room.add(spot('#fff6e6', 640, { x: 9, y: 9, z: -5 }, { x: 0, y: 0.5, z: 4 }, { angle: 50, penumbra: 0.9, shadow: true, mapSize: 2048, radius: 5 }))
-  room.add(spot('#e4ecff', 100, { x: -7, y: 6, z: -7 }, { x: -1, y: 0.5, z: 4 }, { angle: 45, penumbra: 1 }))
-  room.add(spot('#ffffff', 7, { x: -0.3, y: 2.8, z: 4.4 }, { x: -0.3, y: 0.3, z: 7.8 }, { angle: 70, penumbra: 1 }))
-  tuneEnvironment(room, 0.22)
-  return room
-}
+    shell,
+    gate,
+    runway,
+    booth,
+    crane,
+    podium,
+    brickPile,
+    flag,
+    paintBox,
+    room => {
+      starter(room)
+    },
+    room => {
+      const stand = room.getObjectByName('display stand')
+      if (stand instanceof THREE.Group) {
+        decalBook(stand)
+      }
+    },
+    roundSign,
+    wideFill,
+    room => {
+      const info = infoSign(0.38, { ring: '#3a3a3e' })
+      info.position.set(3.94, 1.19, WALL - 0.06)
+      room.add(info)
+      const exit = warningTriangle(
+        0.66,
+        (context, cx, cy, scale) => {
+          const size = 0.07 * scale
+          context.save()
+          context.translate(cx, cy + size * 0.6)
+          for (const side of [-1, 1]) {
+            context.save()
+            context.rotate(side * 0.5)
+            for (let n = 0; n < 3; ++n) {
+              for (let m = 0; m < 3; ++m) {
+                context.fillStyle = (n + m) % 2 === 0 ? '#111111' : '#f4f4f2'
+                context.fillRect(side * size * 0.4 + (n - 1.5) * size * 0.55, -size * 1.4 + m * size * 0.55, size * 0.55, size * 0.55)
+              }
+            }
+            context.fillStyle = '#333333'
+            context.fillRect(side * size * 0.4 - size * 0.1, -size * 1.4, size * 0.08, size * 2.4)
+            context.restore()
+          }
+          context.restore()
+        },
+        { background: '#f4d000', border: '#d0141c' },
+      )
+      exit.position.set(-4.86, 1.38, WALL - 0.05)
+      room.add(tagControl(exit, 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
+    },
+    room => {
+      room.add(new THREE.HemisphereLight('#eef2ff', '#5a5a50', 0.45))
+      room.add(spot('#fff6e6', 640, { x: 9, y: 9, z: -5 }, { x: 0, y: 0.5, z: 4 }, { angle: 50, penumbra: 0.9, shadow: true, mapSize: 2048, radius: 5 }))
+      room.add(spot('#e4ecff', 100, { x: -7, y: 6, z: -7 }, { x: -1, y: 0.5, z: 4 }, { angle: 45, penumbra: 1 }))
+      room.add(spot('#ffffff', 7, { x: -0.3, y: 2.8, z: 4.4 }, { x: -0.3, y: 0.3, z: 7.8 }, { angle: 70, penumbra: 1 }))
+      tuneEnvironment(room, 0.22)
+    },
+  ])

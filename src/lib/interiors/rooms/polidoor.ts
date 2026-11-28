@@ -3,27 +3,26 @@ import { group, mesh } from '../kit/bricks.ts'
 import { box, cylinder, merge, roundedBox, sphere, transform } from '../kit/geometry.ts'
 import { decal, glass, paint, plastic, rubber } from '../kit/materials.ts'
 import { spot, windowGobo } from '../kit/room.ts'
+import { inSteps, type Step } from '../kit/steps.ts'
 import { tagControl } from '../tags.ts'
-import { arrowPost, corkboard, downlight, floorBadge, trashBin, YELLOW } from './police/props.ts'
+import { mainToFramePoint, POLICE_DESK, POLICE_LOBBY_ROOM, pivotLayout } from './pivot.ts'
+import { arrowPost, bench, corkboard, downlight, floorBadge, locker, redPlate, trashBin, WALL, waterCooler, YELLOW } from './police/props.ts'
 import { frostedStripesTexture } from './police/textures.ts'
 
-const CAMERA_POSITION: [number, number, number] = [-73.7014, 2.25, -88.9132]
-const CAMERA_YAW = THREE.MathUtils.degToRad(16)
-const CAMERA_PITCH = THREE.MathUtils.degToRad(-0.31)
-const CAMERA_ROLL = THREE.MathUtils.degToRad(-2.565)
-const CAMERA_FOV = 38.25
-const CORNER = { x: -62.9, y: 1.19, z: -86.59 }
-const CEILING = 4.4
-const FLOOR_RAISE = 0.08
+const FRAME = pivotLayout('police').frameToDoor
+const DESK_CORNER = mainToFramePoint('police', POLICE_DESK.leftWall, 0, POLICE_DESK.end)
+const CEILING = POLICE_LOBBY_ROOM.ceiling
+const FLOOR_RAISE = POLICE_LOBBY_ROOM.floor
 const STRIPE = 1.97
-const DOOR_WALL_END = 14
-const WINDOW_WALL_END = 9
+const DOOR_WALL_END = DESK_CORNER.z
+const WINDOW_WALL_END = DESK_CORNER.x
 const OPENING_NEAR = 1.45
 const OPENING_FAR = 3.17
 const OPENING_TOP = 3.5
 const VESTIBULE = -1.59
 const VESTIBULE_TOP = 3.91
-const WALL = '#a9b8ee'
+
+const WINDOW = { left: 1.55, right: 4.94, sill: 0.09, head: 3.19 } as const
 
 const wallMaterial = (): THREE.MeshStandardMaterial => paint(WALL, 0.6)
 
@@ -39,25 +38,27 @@ const quad = (from: [number, number], to: [number, number], bottom: number, top:
 
 const doubleSided = (color: string): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color, roughness: 0.55, side: THREE.DoubleSide })
 
+const frostedBand = (emblem: boolean): THREE.Material => {
+  const material = decal(frostedStripesTexture(emblem), { roughness: 0.4 })
+  material.depthWrite = true
+  material.alphaTest = 0.5
+  return material
+}
+
 const shell = (room: THREE.Group): void => {
-  room.add(block(-3, WINDOW_WALL_END + 1, -0.2, FLOOR_RAISE, -3, DOOR_WALL_END + 1, paint('#4d4438', 0.8), 'floor'))
+  room.add(block(-3, WINDOW_WALL_END + 1, -0.2, FLOOR_RAISE, -3, DOOR_WALL_END + 1, paint('#4c4745', 0.82), 'floor'))
   room.add(block(-3, WINDOW_WALL_END + 1, CEILING, CEILING + 0.2, -3, DOOR_WALL_END + 1, paint('#8e909a', 0.85), 'ceiling'))
-  room.add(block(WINDOW_WALL_END, WINDOW_WALL_END + 0.3, 0, CEILING, -0.3, DOOR_WALL_END, wallMaterial(), 'right wall'))
-  room.add(block(0, WINDOW_WALL_END, 0, CEILING, DOOR_WALL_END, DOOR_WALL_END + 0.3, wallMaterial(), 'front wall'))
 }
 
 const windowWall = (room: THREE.Group): void => {
   const material = wallMaterial()
-  const left = 1.33
-  const right = 4.94
-  const sill = 0.09
-  const head = 3.19
+  const { left, right, sill, head } = WINDOW
   room.add(block(-0.3, left, 0, CEILING, -0.3, 0, material, 'window wall'))
   room.add(block(right, WINDOW_WALL_END, 0, CEILING, -0.3, 0, material, 'window wall'))
   room.add(block(left, right, head, CEILING, -0.3, 0, material, 'window head'))
   room.add(block(left, right, 0, sill, -0.3, 0, material, 'window sill'))
   const bars: [number, number, number, number][] = [
-    [left, 1.53, sill, head],
+    [left, left + 0.2, sill, head],
     [4.82, right, sill, head],
     [2.97, 3.33, sill, head],
     [left, right, sill, 0.23],
@@ -68,10 +69,10 @@ const windowWall = (room: THREE.Group): void => {
   room.add(mesh(merge(bars.map(([x0, x1, y0, y1]) => transform(roundedBox(x1 - x0, y1 - y0, 0.16, 0.015), { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }))), plastic('#121316', { roughness: 0.35 }), { z: -0.08 }, 'window frame'))
   room.add(mesh(new THREE.PlaneGeometry(right - left, head - sill), glass('#e4eefc', 0.1), { x: (left + right) / 2, y: (head + sill) / 2, z: -0.1 }, 'window glass'))
   for (const [x0, x1, emblem] of [
-    [1.53, 2.97, true],
+    [WINDOW.left + 0.2, 2.97, true],
     [3.33, 4.82, false],
   ] as const) {
-    const frosted = mesh(new THREE.PlaneGeometry(x1 - x0, 0.81), decal(frostedStripesTexture(emblem), { roughness: 0.4 }), { x: (x0 + x1) / 2, y: 0.635, z: -0.09 }, 'frosted')
+    const frosted = mesh(new THREE.PlaneGeometry(x1 - x0, 0.81), frostedBand(emblem), { x: (x0 + x1) / 2, y: 0.635, z: -0.09 }, 'frosted')
     frosted.castShadow = false
     room.add(frosted)
   }
@@ -91,7 +92,7 @@ const doorWall = (room: THREE.Group): void => {
   room.add(block(0, 0.02, STRIPE - 0.03, STRIPE + 0.03, OPENING_FAR, DOOR_WALL_END, yellow, 'stripe'))
   room.add(mesh(roundedBox(0.5, CEILING - 3.75, DOOR_WALL_END, 0.04), material, { x: 0.25, y: (CEILING + 3.75) / 2, z: DOOR_WALL_END / 2 }, 'door soffit'))
   room.add(mesh(roundedBox(1.4, CEILING - 3.32, 1.0, 0.04), paint('#b4c3f0', 0.55), { x: 0.7, y: (CEILING + 3.32) / 2, z: 0.5 }, 'corner box'))
-  room.add(mesh(roundedBox(0.3, CEILING, 0.3, 0.03), paint('#f2f5ff', 0.45), { x: 0.15, y: CEILING / 2, z: 0.15 }, 'pillar'))
+  room.add(mesh(roundedBox(0.3, CEILING, 0.3, 0.03), paint('#f2f5ff', 0.45), { x: 0.3, y: CEILING / 2, z: 0.15 }, 'pillar'))
   const board = corkboard({
     width: 2.0,
     height: 1.64,
@@ -139,7 +140,7 @@ const vestibule = (room: THREE.Group): void => {
   const glassLeft = left + 0.1
   const glassRight = right - 0.27
   door.add(mesh(new THREE.PlaneGeometry(glassRight - glassLeft, top - bar - 0.06), glass('#e4eefc', 0.1), { x: (glassLeft + glassRight) / 2, y: (top - bar + 0.06) / 2, z: 0.05 }, 'door glass'))
-  const frosted = mesh(new THREE.PlaneGeometry(glassRight - glassLeft, 0.7), decal(frostedStripesTexture(true), { roughness: 0.4 }), { x: (glassLeft + glassRight) / 2, y: 1.32, z: 0.07 }, 'frosted')
+  const frosted = mesh(new THREE.PlaneGeometry(glassRight - glassLeft, 0.7), frostedBand(true), { x: (glassLeft + glassRight) / 2, y: 1.32, z: 0.07 }, 'frosted')
   frosted.castShadow = false
   door.add(frosted)
   tagControl(door, 'PoliDoor_Door_Ctl', undefined, {})
@@ -185,8 +186,12 @@ const furniture = (room: THREE.Group): void => {
   const wood = plastic('#9a4a22', { roughness: 0.45 })
   rack.add(mesh(roundedBox(0.5, 0.06, 0.5, 0.02), wood, { y: 0.03 }))
   rack.add(mesh(cylinder(0.035, 2.45, 0.008, 16), wood, { y: 0.06 }))
-  for (let n = 0; n < 3; ++n) {
-    rack.add(mesh(transform(cylinder(0.018, 0.45, 0.005, 12), { rz: 0.9 }), wood, { y: 2.05 - n * 0.35, ry: (n * Math.PI * 2) / 3 }))
+  for (const [y, ry] of [
+    [1.8, Math.PI],
+    [1.57, Math.PI - 0.25],
+    [1.35, 0],
+  ]) {
+    rack.add(mesh(transform(cylinder(0.018, 0.45, 0.005, 12), { rz: 0.9 }), wood, { y, ry }))
   }
   const helmet = group('helmet', { x: -0.18, y: 1.55, z: 0.05, rx: -1.2 })
   helmet.add(mesh(transform(sphere(0.2, 32, 16), { sy: 0.85 }), plastic('#152c9e', { roughness: 0.2, clearcoat: 0.8 })))
@@ -206,13 +211,92 @@ const furniture = (room: THREE.Group): void => {
   room.add(bin)
 }
 
+const alongWall = <T extends THREE.Object3D>(object: T, x: number, z: number, ry: number): T => {
+  object.position.set(x, 0, z)
+  object.rotation.y = ry
+  return object
+}
+
+const sideWalls: Step<THREE.Group>[] = [
+  room => {
+    for (const z of [8.2, 8.78, 9.36, 9.94]) {
+      room.add(alongWall(locker(), 0.28, z, Math.PI))
+    }
+  },
+  room => {
+    const duty = corkboard({
+      width: 2.4,
+      height: 1.6,
+      columns: 10,
+      rows: 7,
+      posters: [
+        [41, -0.7, 0.2],
+        [42, 0.05, -0.15],
+        [43, 0.7, 0.25],
+      ],
+    })
+    duty.position.set(0.02, 2.1, 12.6)
+    duty.rotation.y = Math.PI / 2
+    room.add(duty)
+  },
+  room => {
+    room.add(alongWall(bench(), 0.34, 12.6, -Math.PI / 2))
+    room.add(alongWall(waterCooler(), 0.3, 14.4, -Math.PI / 2))
+    room.add(alongWall(trashBin(0.42, 0.4, 0.66), 0.32, 15.2, 0))
+  },
+  room => {
+    const cases = corkboard({
+      width: 1.8,
+      height: 1.4,
+      columns: 8,
+      rows: 6,
+      posters: [
+        [44, -0.4, 0.1],
+        [45, 0.4, -0.1],
+      ],
+    })
+    cases.position.set(0.02, 2.1, 17.4)
+    cases.rotation.y = Math.PI / 2
+    room.add(cases)
+  },
+  room => {
+    for (const z of [19.2, 19.78, 20.36]) {
+      room.add(alongWall(locker(), 0.28, z, Math.PI))
+    }
+    const plate = redPlate(6, 4)
+    plate.position.set(1.3, 0, 16.4)
+    room.add(plate)
+  },
+  room => {
+    const patrols = corkboard({
+      width: 2.6,
+      height: 1.6,
+      columns: 11,
+      rows: 7,
+      posters: [
+        [46, -0.8, 0.2],
+        [47, 0.0, -0.1],
+        [48, 0.8, 0.15],
+      ],
+    })
+    patrols.position.set(8.2, 2.1, 0.02)
+    room.add(patrols)
+  },
+  room => {
+    room.add(alongWall(bench(), 8.2, 0.34, Math.PI))
+    for (const x of [10.6, 11.18, 11.76]) {
+      room.add(alongWall(locker(), x, 0.28, Math.PI / 2))
+    }
+  },
+]
+
 const posts = (room: THREE.Group): void => {
-  const left = arrowPost({ direction: 'left', control: 'PoliDoor_LeftArrow_Ctl', railYaw: (-3 * Math.PI) / 4, railShift: 0.4, postHeight: 0.16 })
-  left.position.set(2.45, 0, 6.05)
+  const left = arrowPost({ direction: 'left', control: 'PoliDoor_LeftArrow_Ctl', railYaw: (-3 * Math.PI) / 4, railShift: 0.4, height: 0.4, postHeight: 0.27 })
+  left.position.set(2.5, 0, 6.02)
   left.rotation.y = Math.PI / 4
   room.add(left)
-  const right = arrowPost({ direction: 'right', control: 'PoliDoor_RightArrow_Ctl', railShift: 0.38, postHeight: 0.16 })
-  right.position.set(5.0, 0, 3.6)
+  const right = arrowPost({ direction: 'right', control: 'PoliDoor_RightArrow_Ctl', railShift: 0.38, height: 0.4, postHeight: 0.26 })
+  right.position.set(5.08, 0, 3.555)
   right.rotation.y = Math.PI / 4
   room.add(right)
 }
@@ -222,7 +306,6 @@ const details = (room: THREE.Group): void => {
   if (badge.material instanceof THREE.MeshPhysicalMaterial) {
     badge.material.clearcoat = 0
     badge.material.roughness = 0.9
-    badge.material.envMapIntensity = 0.2
   }
   const holder = group('badge holder', { x: 6.23, y: 0.003, z: 6.83, ry: 0.328 })
   holder.add(badge)
@@ -245,44 +328,22 @@ const lights = (room: THREE.Group): void => {
   room.add(spot('#eef2ff', 25, { x: 4.5, y: 0.6, z: 7.5 }, { x: 1.5, y: CEILING, z: 1.5 }, { angle: 50, penumbra: 1 }))
 }
 
-const SUNLESS_LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0')
-
-const shieldFromSun = (root: THREE.Object3D): void => {
-  root.traverse(object => {
-    if (!(object instanceof THREE.Mesh)) {
-      return
-    }
-    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-      if (material instanceof THREE.MeshStandardMaterial && material.userData.sunless !== true) {
-        material.userData.sunless = true
-        material.onBeforeCompile = shader => {
-          shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', SUNLESS_LIGHTS)
-        }
-        material.customProgramCacheKey = () => 'sunless'
-      }
-    }
-  })
-}
-
-export const buildPoliDoor = (): THREE.Group => {
-  const root = group('polidoor')
-  const room = group('polidoor room', { x: CORNER.x, y: CORNER.y, z: CORNER.z, ry: (-3 * Math.PI) / 4 })
-  shell(room)
-  windowWall(room)
-  doorWall(room)
-  vestibule(room)
-  const standing = group('standing', { y: FLOOR_RAISE })
-  furniture(standing)
-  posts(standing)
-  details(standing)
-  room.add(standing)
+export const policeLobby = async (): Promise<THREE.Group> => {
+  const room = group('police lobby')
+  FRAME.decompose(room.position, room.quaternion, room.scale)
+  await inSteps(room, [shell, windowWall, doorWall, vestibule])
+  room.add(await inSteps(group('standing', { y: FLOOR_RAISE }), [furniture, sideWalls, posts, details]))
   lights(room)
-  root.add(room)
-  shieldFromSun(room)
-  const direction = new THREE.Vector3(Math.cos(CAMERA_YAW) * Math.cos(CAMERA_PITCH), Math.sin(CAMERA_PITCH), Math.sin(CAMERA_YAW) * Math.cos(CAMERA_PITCH))
-  root.userData.camera = { position: CAMERA_POSITION, target: new THREE.Vector3(...CAMERA_POSITION).add(direction.multiplyScalar(10)).toArray(), fov: CAMERA_FOV, roll: CAMERA_ROLL }
-  root.userData.island = true
-  root.userData.isolateMaterials = true
-  root.userData.hide = ['policsta', 'motobk']
-  return root
+  return room
 }
+
+export const policeFootprint = (): [number, number][] =>
+  [
+    [-0.3, -0.3],
+    [WINDOW_WALL_END + 0.3, -0.3],
+    [WINDOW_WALL_END + 0.3, DOOR_WALL_END + 0.3],
+    [-0.3, DOOR_WALL_END + 0.3],
+  ].map(([x, z]) => {
+    const point = new THREE.Vector3(x, 0, z).applyMatrix4(FRAME)
+    return [point.x, point.z]
+  })

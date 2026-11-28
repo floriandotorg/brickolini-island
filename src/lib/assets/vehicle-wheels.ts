@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { breathe } from '../time-slice.ts'
 import { type DetailedWheel, replaceWheel, splitRubber } from './tire-geometry'
 import { WDB } from './wdb'
 
@@ -47,7 +48,7 @@ const findRoi = (rois: readonly WDB.Roi[], name: string): WDB.Roi | null => {
 }
 
 const detailedWheels = (wdb: WDB.File, set: WheelSet, hubColor: WDB.Color | null): DetailedWheel[] => {
-  const world = wdb.worlds.find(world => world.name.toLowerCase() === set.world)
+  const world = wdb.world(set.world)
   const quaternion = new THREE.Quaternion(...set.quaternion).normalize()
   return set.wheels.flatMap(({ part, position }) => {
     const roi = findRoi(world?.models.map(model => model.roi) ?? [], part)
@@ -91,10 +92,17 @@ export const prepareVehicleLods = async (name: string, lods: readonly WDB.Lod[] 
   const set = DETAILED_WHEELS[name]
   const hubColor = lods.at(-1)?.meshes.find(mesh => mesh.materialName.toLowerCase() === set?.hub)?.color ?? null
   const wheels = set == null ? [] : detailedWheels(await getWdb(), set, hubColor)
-  const prepared = lods.map((lod, n) => {
-    const meshes = n === lods.length - 1 ? wheels.reduce<readonly WDB.Mesh[]>((current, wheel) => replaceWheel(current, wheel) ?? current, lod.meshesBeforeOffset) : lod.meshesBeforeOffset
-    return withRubber(lod, meshes)
-  })
+  const last = lods.at(-1)
+  let detailed = last?.meshesBeforeOffset ?? []
+  for (const wheel of wheels) {
+    await breathe()
+    detailed = replaceWheel(detailed, wheel) ?? detailed
+  }
+  const prepared: WDB.Lod[] = []
+  for (const lod of lods) {
+    await breathe()
+    prepared.push(withRubber(lod, lod === last ? detailed : lod.meshesBeforeOffset))
+  }
   preparedLods.set(lods, prepared)
   return prepared
 }

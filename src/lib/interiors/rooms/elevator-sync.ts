@@ -18,6 +18,10 @@ const needleAngle = (height: number): number => {
 
 export const syncRideCabin = (model: THREE.Object3D, cameraHeight: number): void => {
   model.position.y = cameraHeight - RIDE_BASE_HEIGHT
+  showCabinHeight(model, cameraHeight)
+}
+
+export const showCabinHeight = (model: THREE.Object3D, cameraHeight: number): void => {
   const needle = model.getObjectByName(NEEDLE_NAME)
   if (needle != null) {
     needle.rotation.z = needleAngle(cameraHeight)

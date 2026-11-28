@@ -4,6 +4,7 @@ import { canvasTexture, imageTexture } from '../kit/decals.ts'
 import { box, cylinder, extrude, polygon, roundedBox } from '../kit/geometry.ts'
 import { paint, plastic } from '../kit/materials.ts'
 import { spot } from '../kit/room.ts'
+import { inSteps } from '../kit/steps.ts'
 import { tagControl, tagPressed, tagSurface } from '../tags.ts'
 import { lookAtPose, type PixelFrame, pixelFrame, type RoomCamera, verticalFovFromHorizontal } from './books/frame.ts'
 
@@ -518,18 +519,17 @@ export const buildJukebox = async (): Promise<THREE.Group> => {
   const root = group('jukebox')
   root.userData.camera = CAMERA
   const frame = pixelFrame(lookAtPose(CAMERA), DEPTH)
-  frame.group.add(room(frame))
-  frame.group.add(cabinet(frame))
+  await inSteps(frame.group, [target => target.add(room(frame)), target => target.add(cabinet(frame))])
   frame.group.add(await cover(frame))
-  frame.group.add(column(frame, 100))
-  frame.group.add(column(frame, 545))
-  frame.group.add(consoleBody(frame))
-  frame.group.add(speakerTower(frame, -150))
-  frame.group.add(speakerTower(frame, 790))
-  for (const spec of BUTTONS) {
-    frame.group.add(button(frame, spec))
-  }
-  frame.group.add(lights(frame))
+  await inSteps(frame.group, [
+    target => target.add(column(frame, 100)),
+    target => target.add(column(frame, 545)),
+    target => target.add(consoleBody(frame)),
+    target => target.add(speakerTower(frame, -150)),
+    target => target.add(speakerTower(frame, 790)),
+    ...BUTTONS.map(spec => (target: THREE.Group) => target.add(button(frame, spec))),
+    target => target.add(lights(frame)),
+  ])
   root.add(frame.group)
   return root
 }

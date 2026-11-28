@@ -24,7 +24,7 @@ export type BoundaryGraph = Map<Boundary, BoundaryGraphNode>
 
 export class BoundaryManager {
   private _boundaries: Boundary[] = []
-  private _meshToBoundary = new Map<THREE.Mesh, { boundary: Boundary; debugMesh: THREE.Mesh }>()
+  private _meshToBoundary = new Map<THREE.Mesh, { boundary: Boundary; debugMesh: THREE.Mesh | null }>()
   private _wallGroup = new THREE.Group()
   private _boundaryGroup = new THREE.Group()
   private _boundaryIndex = new BoundaryRaycastIndex([])
@@ -43,17 +43,11 @@ export class BoundaryManager {
 
     for (const boundary of this._boundaries) {
       const mesh = boundary.createMesh()
-      const debugMesh = mesh.clone()
-      debugMesh.position.y += 0.01
-      this._world.debugDrawDebugMesh(debugMesh, flagsColor(boundary))
       this._boundaryGroup.add(mesh)
-      this._meshToBoundary.set(mesh, { boundary, debugMesh })
-
-      this._world.debugDrawText(boundary.edges[0].pointA.clone().add(new THREE.Vector3(1, 1, 1)), boundary.name, 'white')
+      this._meshToBoundary.set(mesh, { boundary, debugMesh: null })
 
       for (let n = 0; n < boundary.edges.length; ++n) {
         const edge = boundary.edges[n]
-        this._world.debugDrawArrow(edge.pointA, edge.pointB, flagsColor(edge))
 
         if (!(edge.flags & 0x03)) {
           const p0 = edge.pointA.clone().sub(new THREE.Vector3(0, 1, 0))
@@ -73,6 +67,18 @@ export class BoundaryManager {
       }
     }
     this._boundaryIndex = new BoundaryRaycastIndex(this._boundaryGroup.children.filter(child => child instanceof THREE.Mesh))
+    this._world.whenDebugging(() => {
+      for (const [mesh, entry] of this._meshToBoundary) {
+        const debugMesh = mesh.clone()
+        debugMesh.position.y += 0.01
+        this._world.debugDrawDebugMesh(debugMesh, flagsColor(entry.boundary))
+        entry.debugMesh = debugMesh
+        this._world.debugDrawText(entry.boundary.edges[0].pointA.clone().add(new THREE.Vector3(1, 1, 1)), entry.boundary.name, 'white')
+        for (const edge of entry.boundary.edges) {
+          this._world.debugDrawArrow(edge.pointA, edge.pointB, flagsColor(edge))
+        }
+      }
+    })
   }
 
   public get boundaries(): readonly Boundary[] {
@@ -168,8 +174,10 @@ export class BoundaryManager {
       const { boundary, debugMesh } = this._meshToBoundary.get(hit.object) ?? {}
       this._currentBoundary = boundary ?? null
       if (engine.debugMode && debugMesh != null) {
-        for (const { debugMesh } of this._meshToBoundary.values()) {
-          debugMesh.visible = false
+        for (const other of this._meshToBoundary.values()) {
+          if (other.debugMesh != null) {
+            other.debugMesh.visible = false
+          }
         }
         debugMesh.visible = true
       }

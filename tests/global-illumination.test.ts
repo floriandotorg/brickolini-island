@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as THREE from 'three'
 import { MeshBVH } from 'three-mesh-bvh'
+import { bakeScene } from '../src/lib/world/gi/bake.ts'
 import { octahedralDecode, octahedralEncode, sphericalFibonacci, texelDirection, wrapBorderTexel } from '../src/lib/world/gi/probe-math.ts'
 import { placeProbe } from '../src/lib/world/gi/probe-placement.ts'
 import { buildTracedGeometry, collectStaticSurfaces, type PackedScene, packedWidth, packScene, tracedBvhOptions } from '../src/lib/world/gi/traced-scene.ts'
@@ -245,4 +246,32 @@ test('packed scene traversal agrees with the reference raycaster on hits, distan
   assert.ok(hits > 50)
   assert.equal(tracePacked(packed, new THREE.Vector3(Number.NaN, 0, 0), new THREE.Vector3(0, 1, 0), 1000), null)
   assert.equal(tracePacked(packed, new THREE.Vector3(0, 0, 0), new THREE.Vector3(Number.NaN, Number.NaN, Number.NaN), 1000), null)
+})
+
+test('a background bake packs the same scene and probes as the direct path', () => {
+  const room = new THREE.Mesh(new THREE.BoxGeometry(20, 8, 20), new THREE.MeshStandardMaterial({ side: THREE.BackSide }))
+  room.updateMatrixWorld(true)
+  const reference = buildTracedGeometry([room], () => new THREE.Color(0.5, 0.5, 0.5))
+  const expected = packScene(new MeshBVH(reference, tracedBvhOptions))
+  const geometry = buildTracedGeometry([room], () => new THREE.Color(0.5, 0.5, 0.5))
+  const positions = geometry.getAttribute('position').array
+  const surface = geometry.getAttribute('surface').array
+  const indices = geometry.index?.array
+  assert.ok(positions instanceof Float32Array && surface instanceof Uint8Array && indices instanceof Uint32Array)
+  const baked = bakeScene({ positions, surface, indices, spacing: [6, 4, 6], dataWidth: 256, atlasColumns: 128 })
+  assert.deepEqual(baked.nodes, expected.nodes)
+  assert.deepEqual(baked.triangles, expected.triangles)
+  assert.deepEqual(baked.indices, reference.index?.array)
+  assert.equal(baked.size[0], 6)
+  assert.equal(baked.size[2], 6)
+  assert.equal(baked.count, baked.size[0] * baked.size[1] * baked.size[2])
+  assert.ok(baked.active > 0 && baked.active <= baked.count)
+  assert.equal(baked.dataPixels.length, 256 * 4)
+  assert.equal(baked.slotPixels.length, 128 * Math.ceil(baked.active / 128) * 4)
+  let slots = 0
+  for (let n = 0; n < baked.count; ++n) {
+    slots += baked.dataPixels[n * 4 + 3] >= 0 ? 1 : 0
+  }
+  assert.equal(slots, baked.active)
+  assert.equal(baked.slotPixels[(baked.active - 1) * 4 + 3], 1)
 })

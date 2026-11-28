@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mesh } from '../../kit/bricks.ts'
-import { merge, transform } from '../../kit/geometry.ts'
+import { merge, reusedGeometry, transform } from '../../kit/geometry.ts'
 
 export interface Rect {
   left: number
@@ -9,18 +9,19 @@ export interface Rect {
   top: number
 }
 
-const chamferedBlock = (width: number, height: number, depth: number, bevel: number): THREE.BufferGeometry => {
-  const b = Math.min(bevel, width * 0.3, height * 0.3)
-  const shape = new THREE.Shape()
-  shape.moveTo(-width / 2, -height / 2)
-  shape.lineTo(width / 2, -height / 2)
-  shape.lineTo(width / 2, height / 2)
-  shape.lineTo(-width / 2, height / 2)
-  shape.closePath()
-  const geometry = new THREE.ExtrudeGeometry(shape, { depth: Math.max(1e-3, depth - b * 2), bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 1 })
-  geometry.translate(0, 0, b)
-  return geometry
-}
+const chamferedBlock = (width: number, height: number, depth: number, bevel: number): THREE.BufferGeometry =>
+  reusedGeometry(`chamfered-block:${width}:${height}:${depth}:${bevel}`, () => {
+    const b = Math.min(bevel, width * 0.3, height * 0.3)
+    const shape = new THREE.Shape()
+    shape.moveTo(-width / 2, -height / 2)
+    shape.lineTo(width / 2, -height / 2)
+    shape.lineTo(width / 2, height / 2)
+    shape.lineTo(-width / 2, height / 2)
+    shape.closePath()
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: Math.max(1e-3, depth - b * 2), bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 1 })
+    geometry.translate(0, 0, b)
+    return geometry
+  })
 
 const subtract = (piece: Rect, hole: Rect): Rect[] => {
   if (piece.right <= hole.left || piece.left >= hole.right || piece.top <= hole.bottom || piece.bottom >= hole.top) {

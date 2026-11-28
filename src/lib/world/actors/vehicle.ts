@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import { BikeHorn_Sound, DuneCarHorn_Sound } from '../../../actions/isle'
 import { BeachBlvd_Music, GarageArea_Music, InformationCenter_Music, Jail_Music, JetskiRace_Music, PoliceStation_Music } from '../../../actions/jukebox'
+import type { IsleBase } from '../../../worlds/isle-base'
 import { act1State } from '../../act1-state'
 import type { AudioAction, RunAnimationAction } from '../../action-types'
+import type { Roi3D } from '../../assets/model'
 import { engine } from '../../engine'
 import { vehicleReturn } from '../../session-state.ts'
 import { switchWorld } from '../../switch-world'
@@ -20,6 +22,11 @@ const uprightQuaternion = (camera: THREE.Camera, up: THREE.Vector3): THREE.Quate
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, forward.negate()))
 }
 
+const PREPARE_INTERVAL = 0.5
+const PREPARE_DISTANCE = 45
+const cameraPosition = new THREE.Vector3()
+const vehiclePosition = new THREE.Vector3()
+
 export abstract class Vehicle extends Actor {
   public abstract readonly type: VehicleType
   protected abstract readonly dashboard: DashboardVehicle
@@ -28,6 +35,24 @@ export abstract class Vehicle extends Actor {
 
   protected hideOnExit = false
   protected persistPlacement = true
+
+  private _watch = 0
+
+  constructor(roi: Roi3D, isle: IsleBase) {
+    super(roi, isle)
+    isle.onUpdate(delta => this.prepareWhenNear(delta))
+  }
+
+  private prepareWhenNear(delta: number): void {
+    this._watch -= delta
+    if (this._watch > 0) {
+      return
+    }
+    this._watch = PREPARE_INTERVAL
+    if (this.roi.model.visible && this._isle.currentVehicle !== this && this._isle.camera.getWorldPosition(cameraPosition).distanceTo(this.roi.model.getWorldPosition(vehiclePosition)) < PREPARE_DISTANCE) {
+      this._isle.dashboard.prepare(this.dashboard)
+    }
+  }
 
   public get fuel(): number {
     return 0

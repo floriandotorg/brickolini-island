@@ -46,7 +46,7 @@ export const point = (color: THREE.ColorRepresentation, intensity: number, at: T
 export const compensateLightScale = (root: THREE.Object3D, scale: number): void => {
   root.traverse(object => {
     if (object instanceof THREE.SpotLight || object instanceof THREE.PointLight) {
-      object.intensity *= scale * scale
+      object.intensity *= scale ** object.decay
       object.distance *= scale
       object.shadow.camera.near *= scale
       object.shadow.camera.far *= scale

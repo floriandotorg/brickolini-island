@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { accelerateRaycasts } from '../raycast-mesh.ts'
 import type { WorldName } from '../world/world'
 import { buildRoom, hasRoom, type RoomContext } from './rooms/index.ts'
 import { disposeObject, isControlTag, isImageTag, isPressMotion } from './tags.ts'
@@ -46,6 +47,11 @@ export class BuildingInterior {
       return null
     }
     model.traverse(object => {
+      if (object instanceof THREE.Mesh) {
+        for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+          material.userData.interior = true
+        }
+      }
       if (object instanceof THREE.Mesh && !Array.isArray(object.material) && ((object.material.transparent && object.material.opacity < 0.6) || object.material instanceof THREE.MeshBasicMaterial)) {
         object.castShadow = false
       }
@@ -83,6 +89,7 @@ export class BuildingInterior {
         object.visible = !image.visibleWhenShown
       }
     })
+    accelerateRaycasts(model)
     this._model = model
     return model
   }
@@ -91,6 +98,7 @@ export class BuildingInterior {
     if (this._model == null) {
       return null
     }
+    this._raycaster.layers.enableAll()
     this._raycaster.setFromCamera(this._pointer.set(ndcX, ndcY), camera)
     for (const hit of this._raycaster.intersectObject(this._model, true)) {
       if (!isShown(hit.object, this._model) || hit.object.userData.pickThrough === true) {
@@ -105,6 +113,10 @@ export class BuildingInterior {
       return null
     }
     return null
+  }
+
+  public controlObject(name: string): THREE.Object3D | null {
+    return this._controls.get(name)?.[0]?.object ?? null
   }
 
   public hasControl(name: string): boolean {

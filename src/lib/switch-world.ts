@@ -2,10 +2,11 @@ import type { IsleParam } from '../worlds/isle-base'
 import { getSpawnLocation } from './assets/spawn-location'
 import { setCursor } from './cursor.ts'
 import { engine } from './engine'
-import { hasRoom, roomWorld } from './interiors/rooms/index.ts'
+import { roomWorld } from './interiors/rooms/index.ts'
 import { radio } from './radio.ts'
 import { onSessionReset } from './session-state.ts'
 import { getSettings } from './settings.ts'
+import { loadingUrgently, quietly } from './warm-up.ts'
 import type { ElevatorEntrance, NormalWorld, World, WorldName, WorldSpawn } from './world/world'
 
 const worlds = new Map<WorldName, World>()
@@ -74,7 +75,7 @@ onSessionReset(() => {
   savedPreviousWorld = previous
 })
 
-export type WorldTransition = 'mosaic' | 'fade' | 'seamless'
+export type WorldTransition = 'mosaic' | 'seamless'
 
 export interface SwitchOptions {
   transition?: WorldTransition
@@ -121,6 +122,7 @@ const switchWorldInner = async (normalizedSpawn: WorldSpawnInner, options: Switc
     return
   }
   switching = true
+  loadingUrgently(true)
   setCursor('busy')
   try {
     await loadWorld(normalizedSpawn, options)
@@ -129,17 +131,16 @@ const switchWorldInner = async (normalizedSpawn: WorldSpawnInner, options: Switc
     throw error
   } finally {
     switching = false
+    loadingUrgently(false)
   }
 }
 
-const defaultTransition = (from: WorldName | null, to: WorldName): WorldTransition => (getSettings().interiors3d && ((from != null && hasRoom(from)) || hasRoom(to)) ? 'fade' : 'mosaic')
-
-const startTransition = (mode: WorldTransition): Promise<void> => {
+const startTransition = (mode: 'mosaic' | 'seamless'): Promise<void> => {
   if (mode === 'seamless') {
     engine.holdInput()
     return Promise.resolve()
   }
-  return mode === 'fade' ? engine.fade() : engine.transition()
+  return engine.transition()
 }
 
 const creating = new Map<WorldName, Promise<World>>()
@@ -193,12 +194,60 @@ export const cachedWorld = (name: WorldName): World | null => {
   return world?.initialized === true && initializing.get(name) == null ? world : null
 }
 
+const PRELOAD_POLL_MS = 40
+const precompiled = new WeakSet<World>()
+const warmedUp = new WeakSet<World>()
+
+export const isWarmedUp = (name: WorldName): boolean => {
+  const world = cachedWorld(name)
+  return world != null && warmedUp.has(world)
+}
+
+const idle = (): Promise<void> => new Promise(resolve => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => resolve(), { timeout: 300 }) : setTimeout(resolve, 16)))
+
+let preloading: Promise<void> = Promise.resolve()
+
+export const whenPreloaded = async (spawn: WorldSpawn | NormalWorld, timeoutMs: number): Promise<boolean> => {
+  const name = normalize(spawn).name
+  const deadline = performance.now() + timeoutMs
+  const ready = (): boolean => {
+    const world = cachedWorld(name)
+    return world != null && precompiled.has(world)
+  }
+  while (!ready() && performance.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, PRELOAD_POLL_MS))
+  }
+  return ready()
+}
+
 export const preloadWorld = (spawn: WorldSpawn | NormalWorld): void => {
   const normalizedSpawn = normalize(spawn)
-  if (worlds.get(normalizedSpawn.name)?.initialized === true) {
-    return
-  }
-  void ensureWorld(normalizedSpawn, engine.hasWorld ? engine.currentWorld.name : null).catch(error => console.warn(`Preloading ${normalizedSpawn.name} failed`, error))
+  preloading = preloading.then(() =>
+    quietly(async () => {
+      await idle()
+      if (currentWorld?.name === normalizedSpawn.name) {
+        return
+      }
+      try {
+        const world = await ensureWorld(normalizedSpawn, engine.hasWorld ? engine.currentWorld.name : null)
+        await idle()
+        if (currentWorld?.name !== normalizedSpawn.name) {
+          await world.precompile()
+          precompiled.add(world)
+          await idle()
+          const stillIdle = (): boolean => currentWorld?.name !== normalizedSpawn.name && !switching
+          if (stillIdle()) {
+            await world.warmUp(stillIdle)
+            if (stillIdle()) {
+              warmedUp.add(world)
+            }
+          }
+        }
+      } catch (error) {
+        console.warn(`Preloading ${normalizedSpawn.name} failed`, error)
+      }
+    }),
+  )
 }
 
 const createWorld = (normalizedSpawn: WorldSpawnInner): Promise<World> =>
@@ -267,11 +316,15 @@ const createWorld = (normalizedSpawn: WorldSpawnInner): Promise<World> =>
 
 const loadWorld = async (normalizedSpawn: WorldSpawnInner, options: SwitchOptions) => {
   const previousName = engine.hasWorld ? engine.currentWorld.name : null
-  const transition = engine.hasWorld ? startTransition(options.transition ?? defaultTransition(previousName, normalizedSpawn.name)) : Promise.resolve()
+  const seamless = engine.hasWorld && options.transition === 'seamless' && cachedWorld(normalizedSpawn.name) != null
+  const transition = engine.hasWorld ? startTransition(seamless ? 'seamless' : 'mosaic') : Promise.resolve()
   const world = await ensureWorld(normalizedSpawn, previousName)
   currentWorld = normalizedSpawn
 
-  await Promise.all([transition, world.precompile()])
+  if (!seamless || !precompiled.has(world)) {
+    await Promise.all([transition, world.precompile()])
+    precompiled.add(world)
+  }
 
   const param = (() => {
     switch (normalizedSpawn.name) {
@@ -286,7 +339,8 @@ const loadWorld = async (normalizedSpawn: WorldSpawnInner, options: SwitchOption
     }
   })()
 
-  await engine.setWorld(world, param)
+  await engine.setWorld(world, param, seamless)
+  warmedUp.add(world)
   if (staleActiveWorld != null && staleActiveWorld !== world) {
     const stale = staleActiveWorld
     staleActiveWorld = null

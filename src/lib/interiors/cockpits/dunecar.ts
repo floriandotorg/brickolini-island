@@ -2,11 +2,12 @@ import * as THREE from 'three'
 import { group, mesh } from '../kit/bricks.ts'
 import { cylinder, extrude, lathe, merge, polygon, roundedBox } from '../kit/geometry.ts'
 import { plastic, rubber } from '../kit/materials.ts'
+import { inParts } from '../kit/steps.ts'
 import { archTile } from './parts/arch-tile.ts'
 import { dashButton } from './parts/dash-button.ts'
 import { fuelFaceTexture, grilleArchTexture, hornFaceTexture, infoArchTexture, speedFaceTexture } from './parts/dash-icons.ts'
 import { arrowShape, barShape, dashMeter } from './parts/dash-meter.ts'
-import { handlebarRig, steeringGroup } from './parts/handlebar-rig.ts'
+import { handlebarRigInParts, steeringGroup } from './parts/handlebar-rig.ts'
 import { slabOnPlane } from './parts/plane-slab.ts'
 import { pixelSpan, screenPoint, slopePlane } from './parts/screen-space.ts'
 
@@ -196,8 +197,8 @@ const tiles = (): THREE.Group[] => {
   return [info, grille]
 }
 
-export const buildDuneCar = (): THREE.Group => {
-  const rig = handlebarRig({ centerY: 311, endY: 331, color: RED, centerDepth: 0.96, endDepth: 0.81 })
-  const steering = steeringGroup(screenPoint(320, 370, 1.0), STEER_ANGLE, [rig.bar, bracket(), hub(), ...rig.arms], STEER_AXIS)
-  return group('dune car cockpit', {}, [steering, body(), dashConsole(), ...gauges(), ...tiles()])
+export const buildDuneCar = async (): Promise<THREE.Group> => {
+  const rig = await handlebarRigInParts({ centerY: 311, endY: 331, color: RED, centerDepth: 0.96, endDepth: 0.81 })
+  const parts = await inParts<THREE.Object3D>([() => steeringGroup(screenPoint(320, 370, 1.0), STEER_ANGLE, [rig.bar, bracket(), hub(), ...rig.arms], STEER_AXIS), body, dashConsole, gauges, tiles])
+  return group('dune car cockpit', {}, parts)
 }

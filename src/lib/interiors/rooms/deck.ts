@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { group, mesh } from '../kit/bricks.ts'
 import { chamferedProfile, cylinder, extrude, merge, profileSweep, roundedBox, sphere, transform } from '../kit/geometry.ts'
 import { chrome, decal, glass, paint, plastic } from '../kit/materials.ts'
+import { inSteps } from '../kit/steps.ts'
 import { cabinet } from './deck/cabinet.ts'
 import { CEILING, deckLighting, LAMP_GLASS, LAMPS } from './deck/daylight.ts'
 import { deckElevator } from './deck/housing.ts'
@@ -159,11 +160,19 @@ const bench = (): THREE.Group => {
   return result
 }
 
-export const buildObserve = (): THREE.Group => {
+export const buildObserve = async (): Promise<THREE.Group> => {
   const root = group('deck')
   const deck = group(DECK_STRUCTURE, { x: DECK_ORIGIN.x, y: DECK_ORIGIN.y, z: DECK_ORIGIN.z })
-  const station = group('cabinet station', { x: CABINET_X, ry: Math.PI / 2, s: CABINET_SCALE }, [cabinet(CABINET_VIEW)])
-  deck.add(floor(), railing(), canopy(), telescope(), bench(), station, deckElevator(ELEVATOR_AXIS_Z), monkey())
+  await inSteps(deck, [
+    target => target.add(floor()),
+    target => target.add(railing()),
+    target => target.add(canopy()),
+    target => target.add(telescope()),
+    target => target.add(bench()),
+    target => target.add(group('cabinet station', { x: CABINET_X, ry: Math.PI / 2, s: CABINET_SCALE }, [cabinet(CABINET_VIEW)])),
+    target => target.add(deckElevator(ELEVATOR_AXIS_Z)),
+    target => target.add(monkey()),
+  ])
   deck.traverse(object => {
     if (object instanceof THREE.Mesh && object.name !== 'window glass') {
       const transparent = !Array.isArray(object.material) && object.material.transparent

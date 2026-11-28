@@ -1,10 +1,14 @@
 import * as THREE from 'three'
 import { Render, type Render3D } from '../effect/composer.ts'
+import { programSkips, skippingUnusedPrograms, withoutLinkWaits } from '../effect/deferred-programs.ts'
 import { getEnvironmentGenerator } from '../effect/environment.ts'
 import { WorldShadingEffect, type WorldShadingOptions } from '../effect/world-shading.ts'
 import { getSettings } from '../settings.ts'
 import type { VehicleType } from '../vehicle-types.ts'
+import { frameBreak, programsLinked, pumpPrograms, quietly, warmPrograms, warmTextures } from '../warm-up.ts'
 import { COCKPIT_FOV, configureInteriorCamera, type InteriorOptions, VehicleInterior, WORLD_SHADOW_CASCADES } from './vehicle-interior.ts'
+
+const WARM_MESHES = 6
 
 const createSkyEnvironment = (renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget => {
   const scene = new THREE.Scene()
@@ -53,6 +57,10 @@ export class InteriorRender extends Render {
   private readonly _clearColor = new THREE.Color()
   private readonly _shading = new WorldShadingEffect(this.camera, this._depth, interiorShading())
   private _skyEnvironment: THREE.WebGLRenderTarget | null = null
+  private readonly _spares = new THREE.Group()
+  private _warmTarget: THREE.WebGLRenderTarget | null = null
+  private _warming: Promise<void> = Promise.resolve()
+  private readonly _warmed = new WeakSet<THREE.Object3D>()
 
   public constructor() {
     super()
@@ -66,6 +74,8 @@ export class InteriorRender extends Render {
     this._sun.shadow.camera.far = 12
     this._sun.shadow.bias = -0.0001
     this._sun.shadow.normalBias = 0.002
+    this._spares.visible = false
+    this.camera.add(this._spares)
     this.scene.add(this.camera, this._sun, this._sun.target, this._fill)
     this.addEffect(this._shading)
   }
@@ -96,17 +106,106 @@ export class InteriorRender extends Render {
     lighting.worldShadowCount.value = count
   }
 
-  public async show(type: VehicleType, enabled: boolean, options?: InteriorOptions): Promise<boolean> {
+  private _hook(model: THREE.Object3D): void {
+    model.traverse(object => {
+      if (object instanceof THREE.Mesh) {
+        for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+          if (material instanceof THREE.MeshStandardMaterial) {
+            this._world?.irradiance?.hook(material, false)
+          }
+        }
+      }
+    })
+  }
+
+  public async show(type: VehicleType, enabled: boolean, options?: InteriorOptions, renderer?: THREE.WebGLRenderer): Promise<boolean> {
+    if (enabled && renderer != null) {
+      this.interior.clear()
+      const generation = this.interior.generation
+      const spare = this.interior.spareModel(type, options)
+      if (spare == null || !this._warmed.has(spare)) {
+        this.prepare(renderer, type, options)
+        await this._warming
+      }
+      if (generation !== this.interior.generation) {
+        return false
+      }
+    }
     const shown = await this.interior.show(type, enabled, options)
     const model = this.interior.model
     if (shown && model != null) {
       this.camera.add(model)
-      for (const material of this.interior.materials) {
-        this._world?.irradiance?.hook(material, false)
-      }
+      this._hook(model)
+      this._warmed.add(model)
       configureInteriorCamera(this.camera, this._width, this._height, this.interior.frameWidth)
     }
     return shown
+  }
+
+  public prepare(renderer: THREE.WebGLRenderer, type: VehicleType, options?: InteriorOptions): void {
+    this._warming = this._warming
+      .then(() =>
+        quietly(async () => {
+          const model = (await this.interior.prepare(type, options)) ?? this.interior.spareModel(type, options)
+          if (model != null && !this._warmed.has(model)) {
+            await this._warm(renderer, model)
+          }
+        }),
+      )
+      .catch(error => console.warn(`Preparing the ${type} interior failed`, error))
+  }
+
+  private async _warm(renderer: THREE.WebGLRenderer, model: THREE.Group): Promise<void> {
+    const waiting = (): boolean => this.interior.isSpare(model) && model.parent === this._spares
+    this._spares.add(model)
+    this._hook(model)
+    await frameBreak(renderer)
+    await warmTextures(renderer, model)
+    const meshes: THREE.Mesh[] = []
+    const variants: { object: THREE.Object3D; visible: boolean }[] = []
+    model.traverse(object => {
+      if (object instanceof THREE.Mesh) {
+        meshes.push(object)
+      }
+      if (typeof object.userData.variant === 'string') {
+        variants.push({ object, visible: object.visible })
+      }
+    })
+    this._warmTarget ??= new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16, THREE.UnsignedIntType), stencilBuffer: false, samples: 4 })
+    const masks = meshes.map(mesh => mesh.layers.mask)
+    for (let next = 0; next < meshes.length && waiting(); next += WARM_MESHES) {
+      const culled = meshes.map(mesh => mesh.frustumCulled)
+      try {
+        meshes.forEach((mesh, n) => {
+          mesh.layers.mask = n >= next && n < next + WARM_MESHES ? masks[n] : 0
+          mesh.frustumCulled = false
+        })
+        this._spares.visible = true
+        for (const { object } of variants) {
+          object.visible = true
+        }
+        this._update(renderer)
+        this._draw(renderer, this._warmTarget, () => withoutLinkWaits(() => renderer.render(this.scene, this.camera)))
+      } finally {
+        this._spares.visible = false
+        for (const { object, visible } of variants) {
+          object.visible = visible
+        }
+        meshes.forEach((mesh, n) => {
+          mesh.layers.mask = masks[n]
+          mesh.frustumCulled = culled[n]
+        })
+      }
+      await frameBreak(renderer)
+    }
+    await programsLinked(renderer)
+    await warmPrograms(renderer)
+    if (waiting()) {
+      this._warmed.add(model)
+    }
+    if (model.parent === this._spares) {
+      model.removeFromParent()
+    }
   }
 
   public override get empty(): boolean {
@@ -124,7 +223,7 @@ export class InteriorRender extends Render {
     configureInteriorCamera(this.camera, width, height, this.interior.frameWidth)
   }
 
-  public render(renderer: THREE.WebGLRenderer): void {
+  private _update(renderer: THREE.WebGLRenderer): void {
     const worldScene = this._world?.scene ?? null
     if (this._world != null) {
       this._world.camera.updateMatrixWorld()
@@ -151,6 +250,9 @@ export class InteriorRender extends Render {
     this.scene.environment = worldEnvironment ?? this._skyEnvironment?.texture ?? null
     this.scene.environmentIntensity = worldEnvironment == null ? 0.5 : Math.max(0.3, (worldScene?.environmentIntensity ?? 0.4) * 1.1)
     this.scene.environmentRotation.copy(worldScene?.environmentRotation ?? this.scene.environmentRotation)
+  }
+
+  private _draw(renderer: THREE.WebGLRenderer, into: THREE.WebGLRenderTarget, draw: () => void): void {
     const target = renderer.getRenderTarget()
     const shadows = renderer.shadowMap.enabled
     const autoUpdate = renderer.shadowMap.autoUpdate
@@ -162,11 +264,8 @@ export class InteriorRender extends Render {
       renderer.shadowMap.autoUpdate = true
       renderer.localClippingEnabled = true
       renderer.setClearColor(0x000000, 0)
-      renderer.setRenderTarget(this._target)
-      renderer.render(this.scene, this.camera)
-      this._shading.updateSun(this.scene)
-      this._shading.configure(interiorShading())
-      this._shading.exposureTexture = this._world?.exposureTexture ?? null
+      renderer.setRenderTarget(into)
+      draw()
     } finally {
       renderer.setRenderTarget(target)
       renderer.setClearColor(this._clearColor, alpha)
@@ -176,8 +275,24 @@ export class InteriorRender extends Render {
     }
   }
 
+  public render(renderer: THREE.WebGLRenderer): void {
+    this._update(renderer)
+    this._draw(renderer, this._target, () => {
+      const skips = programSkips()
+      skippingUnusedPrograms('scene', () => renderer.render(this.scene, this.camera))
+      if (programSkips() !== skips) {
+        pumpPrograms(renderer)
+      }
+      this._shading.updateSun(this.scene)
+      this._shading.configure(interiorShading())
+      this._shading.exposureTexture = this._world?.exposureTexture ?? null
+    })
+  }
+
   public override dispose(): void {
-    this.interior.clear()
+    this.interior.dispose()
+    this._warmTarget?.depthTexture?.dispose()
+    this._warmTarget?.dispose()
     this._sun.shadow.dispose()
     this._skyEnvironment?.dispose()
     this._target.dispose()

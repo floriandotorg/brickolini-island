@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import { Water } from 'three/addons/objects/Water.js'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { compilePasses } from './compile-passes.ts'
 
 const bounds = new THREE.Sphere()
+const waterBounds = new THREE.Box3()
 
 const historyFragment = `
 uniform sampler2D tColor;
@@ -67,7 +69,26 @@ export class WaterDepth {
   }
 
   private _waters: Water[] = []
+  private readonly _visibleWaters: Water[] = []
+  private _level = 0
   private _frame = 0
+  private readonly _reflectedView = new THREE.Matrix4()
+  private readonly _reflectedViewProjection = new THREE.Matrix4()
+  private readonly _reflectionValid = { value: 0 }
+  private readonly _waterUniforms = {
+    islandSceneDepth: { value: this._depth },
+    islandViewport: { value: this._size },
+    islandCameraRange: { value: this._range },
+    islandHistory: { value: this._history.texture },
+    islandHistoryView: { value: this._reflectedView },
+    islandHistoryViewProjection: { value: this._reflectedViewProjection },
+    islandHistoryValid: this._reflectionValid,
+  }
+  private readonly _hideAbove = (object: THREE.Object3D): void => {
+    if ((object instanceof THREE.Mesh || object instanceof THREE.BatchedMesh) && !reachesBelow(object, this._level)) {
+      this._hidden.push(object)
+    }
+  }
 
   public render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, previousColor: THREE.Texture, previousDepth: THREE.DepthTexture): void {
     if (this._frame++ % 60 === 0) {
@@ -77,27 +98,33 @@ export class WaterDepth {
           this._waters.push(object)
         }
       })
+      this._level = Math.max(...this._waters.map(water => waterBounds.setFromObject(water).max.y)) + 0.5
     }
-    const waters = this._waters.filter(water => water.visible && water.parent != null)
+    const waters = this._visibleWaters
+    waters.length = 0
+    for (const water of this._waters) {
+      if (water.visible && water.parent != null) {
+        waters.push(water)
+      }
+    }
     if (waters.length === 0) {
       this._historyValid.value = 0
       return
     }
     const target = renderer.getRenderTarget()
-    const reflections = { islandHistory: { value: this._history.texture }, islandHistoryView: { value: this._historyView.clone() }, islandHistoryViewProjection: { value: this._historyViewProjection.clone() }, islandHistoryValid: { value: this._historyValid.value > 1 ? 1 : 0 } }
+    this._reflectedView.copy(this._historyView)
+    this._reflectedViewProjection.copy(this._historyViewProjection)
+    this._reflectionValid.value = this._historyValid.value > 1 ? 1 : 0
     this._captureHistory(renderer, previousColor, previousDepth, camera)
     this._historyValid.value = Math.min(this._historyValid.value + 1, 2)
-    const level = Math.max(...waters.map(water => new THREE.Box3().setFromObject(water).max.y)) + 0.5
     this._range.set(camera.near, camera.far)
     for (const water of waters) {
       water.visible = false
-      Object.assign(water.material.uniforms, { islandSceneDepth: { value: this._depth }, islandViewport: { value: this._size }, islandCameraRange: { value: this._range }, ...reflections })
-    }
-    scene.traverseVisible(object => {
-      if ((object instanceof THREE.Mesh || object instanceof THREE.BatchedMesh) && !reachesBelow(object, level)) {
-        this._hidden.push(object)
+      if (water.material.uniforms.islandSceneDepth !== this._waterUniforms.islandSceneDepth) {
+        Object.assign(water.material.uniforms, this._waterUniforms)
       }
-    })
+    }
+    scene.traverseVisible(this._hideAbove)
     for (const object of this._hidden) {
       object.visible = false
     }
@@ -120,6 +147,10 @@ export class WaterDepth {
       }
       this._hidden.length = 0
     }
+  }
+
+  public compile(renderer: THREE.WebGLRenderer): void {
+    compilePasses(renderer, this._history, [this._historyMaterial])
   }
 
   public dispose(): void {

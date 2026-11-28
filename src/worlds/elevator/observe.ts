@@ -25,7 +25,7 @@ import { takeDeckArrival } from '../../lib/interiors/arrivals.ts'
 import { type DeckSky, deckDaylight } from '../../lib/interiors/rooms/deck/daylight.ts'
 import { MonkeyAct, monkeyStage } from '../../lib/interiors/rooms/deck/monkey.ts'
 import { changeSkyLightness, cycleSkyHue } from '../../lib/sky-color.ts'
-import { preloadWorld, switchWorld } from '../../lib/switch-world'
+import { cachedWorld, preloadWorld, switchWorld } from '../../lib/switch-world'
 import { Building } from '../../lib/world/building'
 import { DeckWalker } from '../../lib/world/deck-walker'
 import { ElevatorEntrance } from '../../lib/world/world'
@@ -144,7 +144,10 @@ export class Observe extends Isle {
       this._daylight = room == null ? null : deckDaylight(room)
       const stage = room == null ? null : monkeyStage(room)
       this._monkeyAct = stage == null ? null : new MonkeyAct(stage)
-      this._walker.onEnterElevator = () => void switchWorld({ floor: ElevatorEntrance.Third })
+      this._walker.onEnterElevator = () => {
+        cachedWorld('elevride')?.continueView(this)
+        void switchWorld({ floor: ElevatorEntrance.Third }, { transition: 'seamless' })
+      }
       for (const name of ['Observe_LeftArrow_Ctl', 'Observe_RightArrow_Ctl']) {
         const control = this._building.getControl(name)
         if (control != null) {

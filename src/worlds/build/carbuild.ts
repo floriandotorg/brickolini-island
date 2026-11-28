@@ -13,6 +13,7 @@ import { engine, type NormalizedMouseEvent } from '../../lib/engine'
 import { VehicleTextureSlots } from '../../lib/save-game'
 import { getSettings } from '../../lib/settings'
 import { switchWorld } from '../../lib/switch-world'
+import { intersectVisible } from '../../lib/visible-raycast.ts'
 import type { Building } from '../../lib/world/building'
 import type { VehicleType } from '../../lib/world/dashboard'
 import type { BuiltAnimation, NormalWorld, World, WorldSpawn } from '../../lib/world/world'
@@ -63,9 +64,13 @@ export class RayClick {
     return this.pointerDown(normalizedX, normalizedY, objects, obj => obj)
   }
 
-  public pointerDown<T>(normalizedX: number, normalizedY: number, objects: T[], map: (t: T) => THREE.Object3D): T | undefined {
+  public pointerDown<T>(normalizedX: number, normalizedY: number, objects: T[], map: (t: T) => THREE.Object3D, occluder: THREE.Object3D | null = null): T | undefined {
     this._raycaster.setFromCamera(new THREE.Vector2(normalizedX, normalizedY), this.camera)
+    const reach = occluder == null ? Number.POSITIVE_INFINITY : (intersectVisible(this._raycaster, [occluder]).find(hit => hit.object.userData.pickThrough !== true)?.distance ?? Number.POSITIVE_INFINITY)
     for (const intersection of this._raycaster.intersectObjects(objects.map(map))) {
+      if (intersection.distance > reach) {
+        break
+      }
       let hit: THREE.Object3D | null = intersection.object
       while (hit != null) {
         const matchedObject = objects.find(object => map(object) === hit)
@@ -784,9 +789,10 @@ export class Carbuild {
     const [normalizedX, normalizedY] = this.pointerCoordinates(event)
     this._introPlaying = false
     this._startMouse.set(normalizedX, normalizedY)
-    let part = this._rayclick.pointerDown(normalizedX, normalizedY, this._parts, part => part.clone)
+    const room = this._building.interior.model
+    let part = this._rayclick.pointerDown(normalizedX, normalizedY, this._parts, part => part.clone, room)
     if (part == null) {
-      part = this._rayclick.pointerDown(normalizedX, normalizedY, this._parts, part => part.shelfPart.model)
+      part = this._rayclick.pointerDown(normalizedX, normalizedY, this._parts, part => part.shelfPart.model, room)
       // The shelf part may be visible, but not the group
       if (part != null && !part.shelfGroup.visible) {
         return

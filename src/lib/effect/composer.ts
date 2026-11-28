@@ -1,21 +1,96 @@
 import * as THREE from 'three'
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { type LetterboxAnchor, letterboxBounds, RESOLUTION_RATIO } from '../engine'
 import { getSettings } from '../settings.ts'
+import { timeSlicer } from '../time-slice.ts'
+import { frameBreak, inBackground, markFrameEnd, programsLinked, pumpPrograms, warmPrograms, warmProgramsBeforeFrame, warmTextures } from '../warm-up.ts'
 import { CascadedShadows } from '../world/cascaded-shadows.ts'
+import { warmSurfaceAlbedo } from '../world/gi/traced-scene.ts'
 import { IrradianceGrid } from '../world/irradiance-grid.ts'
 import { isShadowCaster, updateFocusedShadow } from '../world/lighting.ts'
 import { ReflectionProbes } from '../world/reflection-probes.ts'
+import { ignoreRoomLamps } from '../world/room-lamps.ts'
 import { Bloom, BloomEffect } from './bloom.ts'
+import { deferProgramUse, programSkips, resetSkippedPrograms, skippedPrograms, skippingUnusedPrograms, waitingForPrograms, withoutLinkWaits } from './deferred-programs.ts'
 import { DepthOfField } from './depth-of-field.ts'
 import type { Effect } from './effect.ts'
 import { MotionBlur } from './motion-blur.ts'
-import { RenderBatches } from './render-batches.ts'
+import { RenderBatches, warmMaterialSignatures } from './render-batches.ts'
 import effectFrag from './shader/effect.glsl'
 import { compileFragmentShader } from './shader-pipeline.ts'
+import { TemporalAntiAliasing } from './temporal-anti-aliasing.ts'
 import { WaterDepth } from './water-depth.ts'
 import { WorldShadingEffect, type WorldShadingOptions } from './world-shading.ts'
 
 export { Effect } from './effect.ts'
+
+const COMPILE_SLICE_SIZE = 48
+const COMPILE_SLICE_BUDGET = 6
+const COMPILE_BACKGROUND_CHUNK = 8
+const COMPILE_BACKGROUND_PROGRAMS = 1
+const POP_IN_PROGRAMS = 12
+const SETTLE_FRAMES = 3
+const MAX_HELD_FRAMES = 60
+const WARM_SLICE_SIZE = 96
+const WARM_SLICE_LIMIT = 1024
+const WARM_SLICES = 16
+const WARM_FRESH_MATERIALS = 4
+const WARM_SLOW_BREAK = 40
+const WARM_SLOW_SLICE = 16
+const WARM_FULL_RENDERS = 6
+
+const isDrawable = (object: THREE.Object3D): boolean => object instanceof THREE.Mesh || object instanceof THREE.Points || object instanceof THREE.Line || object instanceof THREE.Sprite
+
+class CompileSlice extends THREE.Object3D {
+  public drawables: THREE.Object3D[] = []
+
+  public override traverse(callback: (object: THREE.Object3D) => void): void {
+    for (const drawable of this.drawables) {
+      callback(drawable)
+    }
+  }
+
+  public override traverseVisible(): void {}
+}
+
+type VideoSurface = THREE.MeshBasicMaterial | THREE.MeshLambertMaterial | THREE.MeshStandardMaterial
+
+const videoSurface = (material: unknown): VideoSurface | null =>
+  (material instanceof THREE.MeshBasicMaterial || material instanceof THREE.MeshLambertMaterial || material instanceof THREE.MeshStandardMaterial) && material.userData.playsVideo === true && material.map != null && !(material.map instanceof THREE.VideoTexture) ? material : null
+
+const materialsOf = (object: THREE.Object3D): THREE.Material[] => {
+  if (!('material' in object)) {
+    return []
+  }
+  const materials: unknown[] = Array.isArray(object.material) ? object.material : [object.material]
+  return materials.filter(material => material instanceof THREE.Material)
+}
+
+const revealHidden = (object: THREE.Object3D, concealed: boolean, changed: { object: THREE.Object3D; visible: boolean }[]): void => {
+  const hidden = concealed || !object.visible
+  if (object instanceof THREE.Light) {
+    if (hidden && object.visible) {
+      changed.push({ object, visible: true })
+      object.visible = false
+    }
+  } else if (!object.visible) {
+    changed.push({ object, visible: false })
+    object.visible = true
+  }
+  for (const child of object.children) {
+    revealHidden(child, hidden, changed)
+  }
+}
+
+const collectDrawables = (scene: THREE.Scene): THREE.Object3D[] => {
+  const drawables: THREE.Object3D[] = []
+  scene.traverse(object => {
+    if (isDrawable(object)) {
+      drawables.push(object)
+    }
+  })
+  return drawables
+}
 
 export abstract class Render {
   private _effects: Effect[] = []
@@ -86,6 +161,11 @@ export class Render3D extends Render {
   private readonly _motionBlur = new MotionBlur(this._depth)
   private _processed: THREE.Texture | null = null
   private _bloom: { bloom: Bloom; effect: BloomEffect } | null = null
+  private _temporal: TemporalAntiAliasing | null = null
+  private _worldEffects: Effect[] = []
+  private _shadeMaterial: THREE.ShaderMaterial | null = null
+  private readonly _shaded = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false })
+  private readonly _shadeQuad = new FullScreenQuad()
   private _width = 1
   private _height = 1
 
@@ -105,9 +185,18 @@ export class Render3D extends Render {
     this._motionBlur.enabled = value && this._motionBlurAllowed
   }
 
+  public set autoExposure(value: boolean) {
+    if (this._autoExposure !== value) {
+      this._autoExposure = value
+      this.applyGraphicsSettings()
+    }
+  }
+
+  private _autoExposure = true
   private _motionBlurRequested = false
   private _motionBlurAllowed = false
   private _probesAvailable = false
+  private _probesCompiled = false
   private _globalIllumination = false
 
   public set cinematic(value: boolean) {
@@ -138,10 +227,60 @@ export class Render3D extends Render {
     this._applyGlobalIllumination(graphics.globalIllumination)
     this._applyDepthOfField(graphics.depthOfField)
     const bloomChanged = this._applyBloom(graphics.bloom)
-    const shadingChanged = this._applyWorldShading({ ambientOcclusion: graphics.ambientOcclusion, toneMapping: graphics.toneMapping === 'filmic', plasticEdges: graphics.plasticEdges, contactShadows: graphics.shadows && graphics.screenSpaceShadows, autoExposure: graphics.toneMapping === 'filmic' && graphics.sun })
-    if (bloomChanged || shadingChanged) {
-      this.setEffects([this._bloom?.effect, this._worldShading].filter(effect => effect != null))
+    const shadingChanged = this._applyWorldShading({
+      ambientOcclusion: graphics.ambientOcclusion,
+      toneMapping: graphics.toneMapping === 'filmic',
+      plasticEdges: graphics.plasticEdges,
+      contactShadows: graphics.shadows && graphics.screenSpaceShadows,
+      autoExposure: this._autoExposure && graphics.toneMapping === 'filmic' && graphics.sun,
+    })
+    const temporalChanged = this._applyTemporalAntiAliasing(graphics.temporalAntiAliasing)
+    if (bloomChanged || shadingChanged || temporalChanged) {
+      this._worldEffects = [this._bloom?.effect, this._worldShading].filter(effect => effect != null)
+      this._shadeMaterial?.dispose()
+      this._shadeMaterial = null
+      this.setEffects(this._temporal == null ? this._worldEffects : [])
     }
+  }
+
+  private _applyTemporalAntiAliasing(enabled: boolean): boolean {
+    if (enabled === (this._temporal != null)) {
+      return false
+    }
+    this._temporal?.dispose()
+    this._temporal = null
+    this._renderTarget.samples = enabled ? 2 : 4
+    this._renderTarget.dispose()
+    if (enabled) {
+      this._temporal = new TemporalAntiAliasing(this._depth)
+      this._temporal.resize(this._width, this._height)
+      this._shaded.setSize(this._width, this._height)
+    }
+    return true
+  }
+
+  private _shade(renderer: THREE.WebGLRenderer, source: THREE.Texture): THREE.Texture {
+    if (this._worldEffects.length === 0) {
+      return source
+    }
+    if (this._shadeMaterial == null) {
+      this._shadeMaterial = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        fragmentShader: compileFragmentShader(effectFrag, this._worldEffects),
+        uniforms: { tDiffuse: { value: source }, uTime: { value: 0 } },
+        depthTest: false,
+        depthWrite: false,
+      })
+      for (const effect of this._worldEffects) {
+        effect.material = this._shadeMaterial
+        Object.assign(this._shadeMaterial.uniforms, effect.uniforms)
+      }
+    }
+    this._shadeMaterial.uniforms.tDiffuse.value = source
+    this._shadeQuad.material = this._shadeMaterial
+    renderer.setRenderTarget(this._shaded)
+    this._shadeQuad.render(renderer)
+    return this._shaded.texture
   }
 
   private _applyGlobalIllumination(enabled: boolean): void {
@@ -242,6 +381,12 @@ export class Render3D extends Render {
     return this._worldShading?.exposureTexture ?? null
   }
 
+  public adoptExposure(renderer: THREE.WebGLRenderer, source: Render3D): void {
+    if (source._worldShading != null) {
+      this._worldShading?.adoptExposure(renderer, source._worldShading)
+    }
+  }
+
   public get shadowLights(): readonly THREE.DirectionalLight[] {
     if (this._cascades != null) {
       return this._cascades.lights
@@ -265,6 +410,10 @@ export class Render3D extends Render {
     this._waterDepth.resize(width, height)
     this._dof?.resize(width, height)
     this._motionBlur.resize(width, height)
+    this._temporal?.resize(width, height)
+    if (this._temporal != null) {
+      this._shaded.setSize(width, height)
+    }
     this._bloom?.bloom.setSize(width, height)
     this._worldShading?.resize(width, height)
     this._probes?.irradiance.resize(width, height)
@@ -274,29 +423,42 @@ export class Render3D extends Render {
 
   private _preparedMaterials = new WeakSet<THREE.Material>()
 
+  private _hookMaterial(material: unknown): void {
+    if (!(material instanceof THREE.Material) || this._preparedMaterials.has(material)) {
+      return
+    }
+    this._preparedMaterials.add(material)
+    if (material.userData.isolatedFromWorld === true) {
+      return
+    }
+    this._cascades?.setupMaterial(material)
+    if (material instanceof THREE.MeshStandardMaterial && material.userData.isolatedFromProbes !== true) {
+      this._probes?.irradiance.hook(material)
+      this._probes?.reflections.hook(material)
+      if (this._probes != null && material.userData.interior !== true) {
+        ignoreRoomLamps(material)
+      }
+    }
+  }
+
+  private readonly _hookObject = (object: THREE.Object3D): void => {
+    if (!(object instanceof THREE.Mesh)) {
+      return
+    }
+    if (!Array.isArray(object.material)) {
+      this._hookMaterial(object.material)
+      return
+    }
+    for (const material of object.material) {
+      this._hookMaterial(material)
+    }
+  }
+
   private _hookMaterials(): void {
     if (this._cascades == null && this._probes == null) {
       return
     }
-    this.scene.traverse(object => {
-      if (!(object instanceof THREE.Mesh)) {
-        return
-      }
-      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-        if (!(material instanceof THREE.Material) || this._preparedMaterials.has(material)) {
-          continue
-        }
-        this._preparedMaterials.add(material)
-        if (material.userData.isolatedFromWorld === true) {
-          continue
-        }
-        this._cascades?.setupMaterial(material)
-        if (material instanceof THREE.MeshStandardMaterial && material.userData.isolatedFromProbes !== true) {
-          this._probes?.irradiance.hook(material)
-          this._probes?.reflections.hook(material)
-        }
-      }
-    })
+    this.scene.traverse(this._hookObject)
   }
 
   private _hookFrame = 0
@@ -316,20 +478,266 @@ export class Render3D extends Render {
   }
 
   public async precompile(renderer: THREE.WebGLRenderer): Promise<void> {
-    this._prepareMaterials()
-    this._hookMaterials()
-    const batching = renderer.extensions.has('WEBGL_multi_draw')
-    if (batching && this._batches.prepare(this.scene)) {
-      this._hookMaterials()
+    const breathe = timeSlicer()
+    if (this._globalIllumination) {
+      await warmSurfaceAlbedo(this.scene)
     }
-    const target = renderer.getRenderTarget()
-    renderer.setRenderTarget(this._renderTarget)
+    this._prepareMaterials()
+    await breathe()
+    this._hookMaterials()
+    await breathe()
+    const batching = renderer.extensions.has('WEBGL_multi_draw')
+    if (batching) {
+      await warmMaterialSignatures(this.scene, breathe)
+    }
+    const slice = new CompileSlice()
+    let drawables: THREE.Object3D[] = []
+    if (batching) {
+      await this._batches.prepareInSteps(this.scene, breathe)
+    }
     try {
-      const compiled = renderer.compileAsync(this.scene, this.camera)
+      if (batching && this._batches.prepare(this.scene)) {
+        this._hookMaterials()
+      }
+      drawables = collectDrawables(this.scene)
+    } finally {
+      this._batches.restore()
+    }
+    let next = 0
+    while (next < drawables.length) {
+      await breathe()
+      const target = renderer.getRenderTarget()
+      const started = performance.now()
+      const background = inBackground()
+      const chunk = background ? COMPILE_BACKGROUND_CHUNK : COMPILE_SLICE_SIZE
+      let created = 0
+      try {
+        if (batching && this._batches.prepare(this.scene)) {
+          this._hookMaterials()
+        }
+        renderer.setRenderTarget(this._renderTarget)
+        while (next < drawables.length && performance.now() - started < COMPILE_SLICE_BUDGET && (!background || created < COMPILE_BACKGROUND_PROGRAMS)) {
+          const programs = renderer.info.programs?.length ?? 0
+          slice.drawables = drawables.slice(next, next + chunk)
+          next += chunk
+          renderer.compile(slice, this.camera, this.scene)
+          created += (renderer.info.programs?.length ?? 0) - programs
+        }
+      } finally {
+        renderer.setRenderTarget(target)
+        this._batches.restore()
+      }
+      if (background && created > 0) {
+        await frameBreak(renderer)
+      }
+    }
+    await breathe()
+    this._compileVideoVariants(renderer, drawables)
+    this._waterDepth.compile(renderer)
+    if (this._globalIllumination && !this._probesCompiled) {
+      await breathe()
+      this._probes?.irradiance.compile(renderer)
+      this._probesCompiled = true
+    }
+    await programsLinked(renderer)
+    await warmTextures(renderer, this.scene)
+    await this._warmSlices(renderer)
+    await programsLinked(renderer)
+  }
+
+  private _warmTarget: THREE.WebGLRenderTarget | null = null
+  private readonly _warmMaterials = new WeakSet<THREE.Material>()
+
+  private _warmSlice(renderer: THREE.WebGLRenderer, start: number, size: number, fresh: number): { total: number; next: number } {
+    this._prepareMaterials()
+    if (this._warmTarget == null || this._warmTarget.samples !== this._renderTarget.samples) {
+      this._warmTarget?.depthTexture?.dispose()
+      this._warmTarget?.dispose()
+      this._warmTarget = new THREE.WebGLRenderTarget(16, 16, { format: THREE.RGBAFormat, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16, THREE.UnsignedIntType), stencilBuffer: false, samples: this._renderTarget.samples })
+    }
+    const masked: { object: THREE.Object3D; mask: number; culled: boolean }[] = []
+    const revealed: { object: THREE.Object3D; visible: boolean }[] = []
+    const target = renderer.getRenderTarget()
+    let total = 0
+    let next = start
+    let unseen = 0
+    try {
+      revealHidden(this.scene, false, revealed)
+      if (renderer.extensions.has('WEBGL_multi_draw') && this._batches.prepare(this.scene)) {
+        this._hookMaterials()
+      }
+      this.scene.traverseVisible(object => {
+        if (!isDrawable(object)) {
+          return
+        }
+        const index = total++
+        masked.push({ object, mask: object.layers.mask, culled: object.frustumCulled })
+        if (index === next && index < start + size && unseen <= fresh) {
+          for (const material of materialsOf(object)) {
+            if (!this._warmMaterials.has(material)) {
+              this._warmMaterials.add(material)
+              ++unseen
+            }
+          }
+          ++next
+          object.frustumCulled = false
+        } else {
+          object.layers.mask = 0
+        }
+      })
+      renderer.setRenderTarget(this._warmTarget)
+      withoutLinkWaits(() => renderer.render(this.scene, this.camera))
+    } finally {
+      for (const { object, mask, culled } of masked) {
+        object.layers.mask = mask
+        object.frustumCulled = culled
+      }
       renderer.setRenderTarget(target)
-      await compiled
+      this._batches.restore()
+      for (const { object, visible } of revealed) {
+        object.visible = visible
+      }
+    }
+    return { total, next }
+  }
+
+  private async _warmSlices(renderer: THREE.WebGLRenderer): Promise<void> {
+    let start = 0
+    let total = 1
+    let size = WARM_SLICE_SIZE
+    let fresh = WARM_FRESH_MATERIALS
+    while (start < total) {
+      const background = inBackground()
+      const began = performance.now()
+      const slice = this._warmSlice(renderer, start, size, background ? fresh : Number.POSITIVE_INFINITY)
+      const drawn = performance.now()
+      total = slice.total
+      start = slice.next
+      await frameBreak(renderer)
+      if (background) {
+        fresh = performance.now() - drawn > WARM_SLOW_BREAK ? Math.max(WARM_FRESH_MATERIALS, fresh / 2) : Math.min(WARM_SLICE_LIMIT, fresh * 2)
+        size = drawn - began > WARM_SLOW_SLICE ? Math.max(WARM_SLICE_SIZE, size / 2) : Math.min(WARM_SLICE_LIMIT, size * 2)
+      } else {
+        size = Math.max(WARM_SLICE_SIZE, Math.ceil(total / WARM_SLICES))
+      }
+    }
+    this._refreshShadows()
+  }
+
+  public async warmUp(renderer: THREE.WebGLRenderer, wanted: () => boolean): Promise<void> {
+    for (let n = 0; n < WARM_FULL_RENDERS && wanted(); ++n) {
+      this.render(renderer)
+      const complete = !this.incomplete
+      this.incomplete = false
+      this._held = 0
+      await programsLinked(renderer)
+      await warmPrograms(renderer)
+      await frameBreak(renderer)
+      if (complete && this._probes?.reflections.capturing !== true) {
+        break
+      }
+    }
+  }
+
+  public incomplete = false
+  private _settle = SETTLE_FRAMES
+  private _held = 0
+
+  public settle(): void {
+    this._settle = SETTLE_FRAMES
+    this._held = 0
+  }
+
+  private _passes(renderer: THREE.WebGLRenderer, probes: { irradiance: IrradianceGrid; reflections: ReflectionProbes } | null): void {
+    if (probes != null) {
+      const before = programSkips()
+      skippingUnusedPrograms('pass', () => probes.reflections.capture(renderer, this.scene))
+      if (programSkips() !== before) {
+        probes.reflections.repeat()
+      }
+      waitingForPrograms(() => probes.irradiance.update(renderer, this.scene))
+    }
+    this._temporal?.jitter(this.camera)
+    skippingUnusedPrograms('pass', () => this._waterDepth.render(renderer, this.scene, this.camera, this._renderTarget.texture, this._depth))
+    renderer.setRenderTarget(this._renderTarget)
+    if (this._focusedShadows && this._cascades == null) {
+      if (renderer.extensions.has('WEBGL_multi_draw')) {
+        for (const light of this._batches.directionalLights) {
+          if (light.castShadow) {
+            updateFocusedShadow(light, this.camera)
+          }
+        }
+      } else {
+        this.scene.traverse(object => {
+          if (object instanceof THREE.DirectionalLight && object.castShadow) {
+            updateFocusedShadow(object, this.camera)
+          }
+        })
+      }
+    }
+    skippingUnusedPrograms('scene', () => renderer.render(this.scene, this.camera))
+    waitingForPrograms(() => probes?.irradiance.gather(renderer, this._depth, this.camera))
+    this._worldShading?.measureExposure(renderer, this._renderTarget.texture)
+    this._worldShading?.updateSun(this.scene)
+    this._worldShading?.renderScreenSpace(renderer)
+    this._bloom?.bloom.render(renderer, this._renderTarget.texture)
+    const focused = this._dof?.render(renderer, this._renderTarget.texture, this._temporal != null) ?? null
+    this._processed = this._motionBlur.render(renderer, focused ?? this._renderTarget.texture, this.camera) ?? focused
+    if (this._temporal != null) {
+      this._processed = this._temporal.resolve(renderer, this._shade(renderer, this.texture), this.camera)
+    }
+    if (this.material.uniforms.tDiffuse) {
+      this.material.uniforms.tDiffuse.value = this.texture
+    }
+  }
+
+  private _refreshShadows(): void {
+    this.scene.traverse(object => {
+      if (object instanceof THREE.DirectionalLight || object instanceof THREE.SpotLight || object instanceof THREE.PointLight) {
+        object.shadow.needsUpdate = true
+      }
+    })
+  }
+
+  private _compileVideoVariants(renderer: THREE.WebGLRenderer, drawables: readonly THREE.Object3D[]): void {
+    const screens = drawables.filter(object => object instanceof THREE.Mesh && videoSurface(object.material) != null)
+    if (screens.length === 0) {
+      return
+    }
+    const placeholder = new THREE.VideoTexture(document.createElement('video'))
+    placeholder.colorSpace = THREE.SRGBColorSpace
+    const restored = new Map<VideoSurface, THREE.Texture | null>()
+    for (const screen of screens) {
+      const material = screen instanceof THREE.Mesh ? videoSurface(screen.material) : null
+      if (material != null && !restored.has(material)) {
+        restored.set(material, material.map)
+        material.map = placeholder
+        material.needsUpdate = true
+      }
+    }
+    const slice = new CompileSlice()
+    slice.drawables = screens
+    const target = renderer.getRenderTarget()
+    try {
+      renderer.setRenderTarget(this._renderTarget)
+      renderer.compile(slice, this.camera, this.scene)
     } finally {
       renderer.setRenderTarget(target)
+      for (const [material, map] of restored) {
+        material.map = map
+        material.needsUpdate = true
+      }
+      placeholder.dispose()
+    }
+  }
+
+  public batched<T>(renderer: THREE.WebGLRenderer, draw: () => T): T {
+    try {
+      if (renderer.extensions.has('WEBGL_multi_draw') && this._batches.prepare(this.scene)) {
+        this._hookMaterials()
+      }
+      return draw()
+    } finally {
       this._batches.restore()
     }
   }
@@ -337,46 +745,37 @@ export class Render3D extends Render {
   public render(renderer: THREE.WebGLRenderer): void {
     this._prepareMaterials()
     const probes = this._globalIllumination ? this._probes : null
-    const batching = renderer.extensions.has('WEBGL_multi_draw')
+    const strict = this._held >= MAX_HELD_FRAMES
+    resetSkippedPrograms()
     try {
-      if (batching && this._batches.prepare(this.scene)) {
+      if (renderer.extensions.has('WEBGL_multi_draw') && this._batches.prepare(this.scene)) {
         this._hookMaterials()
       }
-      if (probes != null) {
-        probes.reflections.capture(renderer, this.scene)
-        probes.irradiance.update(renderer, this.scene)
-      }
-      this._waterDepth.render(renderer, this.scene, this.camera, this._renderTarget.texture, this._depth)
-      renderer.setRenderTarget(this._renderTarget)
-      if (this._focusedShadows && this._cascades == null) {
-        if (batching) {
-          for (const light of this._batches.directionalLights) {
-            if (light.castShadow) {
-              updateFocusedShadow(light, this.camera)
-            }
-          }
-        } else {
-          this.scene.traverse(object => {
-            if (object instanceof THREE.DirectionalLight && object.castShadow) {
-              updateFocusedShadow(object, this.camera)
-            }
-          })
-        }
-      }
-      renderer.render(this.scene, this.camera)
-      probes?.irradiance.gather(renderer, this._depth, this.camera)
-      this._worldShading?.measureExposure(renderer, this._renderTarget.texture)
-      this._worldShading?.updateSun(this.scene)
-      this._worldShading?.renderScreenSpace(renderer)
-      this._bloom?.bloom.render(renderer, this._renderTarget.texture)
-      const focused = this._dof?.render(renderer, this._renderTarget.texture, this.camera) ?? null
-      this._processed = this._motionBlur.render(renderer, focused ?? this._renderTarget.texture, this.camera) ?? focused
-      if (this.material.uniforms.tDiffuse) {
-        this.material.uniforms.tDiffuse.value = this.texture
+      if (strict) {
+        waitingForPrograms(() => this._passes(renderer, probes))
+      } else {
+        skippingUnusedPrograms('pass', () => this._passes(renderer, probes))
       }
     } finally {
+      this._temporal?.restore(this.camera)
       this._batches.restore()
       renderer.setRenderTarget(null)
+    }
+    const scene = skippedPrograms('scene')
+    const passes = skippedPrograms('pass')
+    const shadows = skippedPrograms('shadow')
+    if (shadows > 0) {
+      this._refreshShadows()
+    }
+    if (scene + passes + shadows > 0) {
+      pumpPrograms(renderer)
+    }
+    this.incomplete = passes > 0 || scene > (this._settle > 0 ? 0 : POP_IN_PROGRAMS)
+    if (this.incomplete) {
+      ++this._held
+    } else {
+      this._held = 0
+      this._settle = Math.max(0, this._settle - 1)
     }
   }
 
@@ -388,10 +787,16 @@ export class Render3D extends Render {
     this._waterDepth.dispose()
     this._dof?.dispose()
     this._motionBlur.dispose()
+    this._temporal?.dispose()
+    this._shadeMaterial?.dispose()
+    this._shaded.dispose()
+    this._shadeQuad.dispose()
     this._probes?.reflections.dispose()
     this._probes?.irradiance.dispose()
     this._batches.dispose()
     this._renderTarget.dispose()
+    this._warmTarget?.depthTexture?.dispose()
+    this._warmTarget?.dispose()
     this._depth.dispose()
   }
 }
@@ -483,6 +888,7 @@ export class Composer {
 
   constructor(canvas: HTMLCanvasElement, renderer: THREE.WebGLRenderer) {
     this._renderer = renderer
+    deferProgramUse(renderer)
     this._width = canvas.width
     this._height = canvas.height
 
@@ -499,12 +905,21 @@ export class Composer {
     this._postScene.add(this._postMesh)
   }
 
+  public heldFrames = 0
+
   public render(time: number, frozen = false): void {
+    warmProgramsBeforeFrame(this._renderer)
+    this._compose(time, frozen)
+    markFrameEnd(this._renderer)
+  }
+
+  private _compose(time: number, frozen: boolean): void {
     this._postMaterial.uniforms.uTime.value = time
 
     if (!frozen) {
       let single: Render | null = null
       let active = 0
+      let held = false
       for (const render of this._pipeline) {
         const layer = this._layers.get(render)
         if (this._revisions.get(render) !== render.effectsRevision) {
@@ -521,6 +936,11 @@ export class Composer {
         ++active
         render.material.uniforms.uTime.value = time
         render.render(this._renderer)
+        held ||= render instanceof Render3D && render.incomplete
+      }
+      if (held) {
+        ++this.heldFrames
+        return
       }
 
       if (this._directCompositionEnabled && active === 1 && single instanceof Render3D) {
@@ -539,16 +959,44 @@ export class Composer {
     this._renderer.render(this._postScene, this._postCamera)
   }
 
+  private _directShader(render: Render3D): string {
+    return compileFragmentShader(effectFrag, [...render.effects, ...this._effects], render.effects.length).replace('fragColor = outputColor;', 'fragColor = linearToOutputTexel(outputColor);')
+  }
+
+  private readonly _precompiled = new Map<string, THREE.ShaderMaterial>()
+
+  public precompile(render: Render): void {
+    if (!(render instanceof Render3D) || !this._directCompositionEnabled) {
+      return
+    }
+    const fragmentShader = this._directShader(render)
+    if (this._precompiled.has(fragmentShader)) {
+      return
+    }
+    const material = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, fragmentShader })
+    this._precompiled.set(fragmentShader, material)
+    const target = this._renderer.getRenderTarget()
+    this._renderer.setRenderTarget(null)
+    this._postMesh.material = material
+    try {
+      this._renderer.compile(this._postScene, this._postCamera)
+    } finally {
+      this._postMesh.material = this._postMaterial
+      this._renderer.setRenderTarget(target)
+    }
+  }
+
   private _renderDirect(render: Render3D): void {
     let material = this._fused.get(render)
     if (material == null) {
       material = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
-        fragmentShader: compileFragmentShader(effectFrag, [...render.effects, ...this._effects], render.effects.length).replace('fragColor = outputColor;', 'fragColor = linearToOutputTexel(outputColor);'),
+        fragmentShader: this._directShader(render),
         uniforms: { ...render.material.uniforms, ...this._postMaterial.uniforms, tDiffuse: { value: render.texture } },
       })
       this._fused.set(render, material)
     }
+    material.uniforms.tDiffuse.value = render.texture
     this._renderer.setRenderTarget(null)
     this._postMesh.material = material
     try {
@@ -589,6 +1037,9 @@ export class Composer {
 
   public add(render: Render, order = 0): void {
     render.resize(this._width, this._height)
+    if (render instanceof Render3D) {
+      render.settle()
+    }
     this._pipeline.push(render)
     this._bindRender(render)
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), render.material)

@@ -263,7 +263,7 @@ export const decalTiles = (options: { control: string | ((state: number) => stri
     const y = ((rows - 1) / 2 - row) * (options.tileHeight + options.gap)
     const tile = group(`decal ${state}`, { x: -x, y })
     tile.add(mesh(extrude(roundedRect(options.tileWidth, options.tileHeight, options.tileHeight * 0.08), 0.03, 0.008), frame, { z: 0.03, ry: facingCamera }))
-    tile.add(mesh(new THREE.PlaneGeometry(options.tileWidth * 0.92, options.tileHeight * 0.88), printed(options.textures[n], { roughness: 0.3 }), { z: -0.002, ry: facingCamera }))
+    tile.add(mesh(new THREE.PlaneGeometry(options.tileWidth * 0.92, options.tileHeight * 0.88), printed(options.textures[n], { roughness: 0.9, clearcoat: 0 }), { z: -0.002, ry: facingCamera }))
     const control = typeof options.control === 'string' ? options.control : options.control(state)
     tagControl(tile, control, options.grid === false ? undefined : state, { offset: [0, 0, 0.02] })
     result.add(tile)

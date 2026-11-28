@@ -15,6 +15,7 @@ uniform sampler2D tExposure;
 uniform bool uExposed;
 uniform mat4 uCameraWorld;
 uniform bool uAtmosphere;
+uniform float uIndoorReach;
 uniform vec3 uFogColor;
 uniform vec3 uFogSun;
 uniform vec3 uSunView;
@@ -83,8 +84,9 @@ float plasticBevel(vec3 position, vec3 normal) {
 }
 
 vec3 atmosphere(vec3 color, vec3 viewPoint, bool sky) {
-  float span = length(viewPoint);
-  vec3 viewDirection = viewPoint / span;
+  float reach = length(viewPoint);
+  vec3 viewDirection = viewPoint / reach;
+  float span = max(reach - uIndoorReach, 0.0);
   float climb = dot(vec3(uCameraWorld[0].y, uCameraWorld[1].y, uCameraWorld[2].y), viewDirection);
   float density = fogDensity * exp(-fogFalloff * max(uCameraWorld[3].y, 0.0));
   float slope = fogFalloff * climb;

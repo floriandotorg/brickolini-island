@@ -1,14 +1,17 @@
-import * as THREE from 'three'
 import { GaraDoor as GaraDoor_StartUp } from '../actions/isle'
 import { JBMusic2 } from '../actions/jukebox'
 import type { Composer } from '../lib/effect/composer'
 import type { NormalizedMouseEvent } from '../lib/engine'
 import { switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
+import { clearRoomFootprint, FootprintGuard } from '../lib/world/room-footprint.ts'
+import { ViewPivot } from '../lib/world/view-pivot.ts'
 import { Isle } from './isle'
 
 export class GarDoor extends Isle {
   private readonly _building = new Building()
+  private readonly _guard = new FootprintGuard(this)
+  private readonly _pivot = new ViewPivot(this, 'garage', 'door')
 
   constructor() {
     super('garadoor', true)
@@ -24,11 +27,17 @@ export class GarDoor extends Isle {
       exitSpawnPoint: { spawn: 'garageExited' },
     })
 
+    if (this._building.hasInterior) {
+      this._pivot.enable(this._building.interior.model)
+    }
+
     this._building.onButtonClicked = buttonName => {
       switch (buttonName) {
         case 'GaraDoor_LeftArrow_Ctl':
         case 'GaraDoor_RightArrow_Ctl':
-          void switchWorld('garage')
+          if (!this._pivot.turn(buttonName === 'GaraDoor_LeftArrow_Ctl' ? 'left' : 'right')) {
+            void switchWorld('garage')
+          }
           return true
       }
       return false
@@ -41,67 +50,26 @@ export class GarDoor extends Isle {
 
   public override async activate(composer: Composer): Promise<void> {
     await super.activate(composer)
-    this.clearRoomFootprint()
+    clearRoomFootprint(this, this._building.interior.model)
+    this._guard.watch(this._building.interior.model)
     this._building.activate(composer)
+    this._pivot.activate()
   }
 
-  private clearRoomFootprint(): void {
-    const model = this._building.interior.model
-    if (model == null) {
-      return
-    }
-    const hide: unknown = model.userData.hide
-    for (const name of Array.isArray(hide) ? hide : []) {
-      const roi = typeof name === 'string' ? this.findRoi(name) : null
-      if (roi != null) {
-        roi.visible = false
-      }
-    }
-    const outline: unknown = model.userData.footprint
-    if (!Array.isArray(outline)) {
-      return
-    }
-    const footprint = outline.filter((point): point is [number, number] => Array.isArray(point) && point.length === 2 && point.every(value => typeof value === 'number'))
-    const inside = (x: number, z: number): boolean => {
-      let result = false
-      for (let n = 0, previous = footprint.length - 1; n < footprint.length; previous = n++) {
-        const [xn, zn] = footprint[n]
-        const [xp, zp] = footprint[previous]
-        if (zn > z !== zp > z && x < ((xp - xn) * (z - zn)) / (zp - zn) + xn) {
-          result = !result
-        }
-      }
-      return result
-    }
-    const matrix = new THREE.Matrix4()
-    const position = new THREE.Vector3()
-    const collapsed = new THREE.Matrix4().makeScale(0, 0, 0)
-    const owned = new Set<THREE.Object3D>()
-    model.traverse(object => owned.add(object))
-    this.scene.traverse(object => {
-      if (owned.has(object)) {
-        return
-      }
-      if (object instanceof THREE.InstancedMesh && object.name === 'grass-chunk') {
-        for (let n = 0; n < object.count; ++n) {
-          object.getMatrixAt(n, matrix)
-          position.setFromMatrixPosition(matrix)
-          if (inside(position.x, position.z)) {
-            object.setMatrixAt(n, collapsed)
-          }
-        }
-        object.instanceMatrix.needsUpdate = true
-      } else if (object.parent?.name === 'plants') {
-        object.getWorldPosition(position)
-        if (inside(position.x, position.z)) {
-          object.visible = false
-        }
-      }
-    })
+  public override update(delta: number): void {
+    super.update(delta)
+    this._guard.update(delta)
+    this._pivot.update(delta)
+  }
+
+  public override deactivate(): void {
+    this._pivot.deactivate()
+    this._guard.release()
+    super.deactivate()
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._building.pointerDown(event)) {
+    if (this._pivot.busy || this._building.pointerDown(event)) {
       return
     }
     await super.pointerDown(event)

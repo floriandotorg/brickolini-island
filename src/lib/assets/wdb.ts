@@ -1,3 +1,5 @@
+import type { BufferGeometry } from 'three'
+import { timeSlicer } from '../time-slice.ts'
 import { BinaryReader } from './binary-reader'
 
 export namespace WDB {
@@ -8,7 +10,6 @@ export namespace WDB {
   }
 
   export type Vertex = [number, number, number]
-  export type Gif = { title: string; width: number; height: number; image: Uint8Array }
   export type Color = { red: number; green: number; blue: number; alpha: number }
   export type Mesh = {
     vertices: Vertex[]
@@ -20,6 +21,7 @@ export namespace WDB {
     textureName: string
     materialName: string
     shading: Shading
+    geometry?: BufferGeometry
   }
   export type Model = { roi: Roi; animation: Animation.Animation; position: [number, number, number]; rotation: [number, number, number]; up: [number, number, number]; visible: boolean }
   export interface Lods {
@@ -183,28 +185,16 @@ export namespace WDB {
     public models: Model[] = []
   }
 
-  export const readModel = (reader: BinaryReader): { roi: Roi; animation: Animation.Animation; textures: Gif[] } => {
+  export const readModel = (reader: BinaryReader): { roi: Roi; animation: Animation.Animation } => {
     const offset = reader.position
     const version = reader.readUint32()
     if (version !== 19) {
       throw new Error('invalid version')
     }
-    const textureInfoOffset = reader.readUint32()
-    const _numRois = reader.readUint32()
+    reader.skip(8)
     const animation = Animation.readAnimation(reader, false)
     const roi = readRoi(reader, offset)
-    reader.seek(offset + textureInfoOffset)
-    const numTextures = reader.readUint32()
-    const _skipTextures = reader.readUint32()
-    const textures: Gif[] = []
-    for (let i = 0; i < numTextures; i += 1) {
-      const texture = readGif(reader)
-      textures.push(texture)
-      if (texture.title.startsWith('^')) {
-        textures.push(readGif(reader, texture.title.slice(1)))
-      }
-    }
-    return { roi, animation, textures }
+    return { roi, animation }
   }
 
   const readRoi = (reader: BinaryReader, offset: number): Roi => {
@@ -318,70 +308,44 @@ export namespace WDB {
 
   const readVertices = (reader: BinaryReader, count: number): Vertex[] => Array.from({ length: count }, () => reader.readVector3())
 
-  const readGif = (reader: BinaryReader, maybeTitle?: string): Gif => {
-    const title = maybeTitle ?? reader.readString()
+  const skipGif = (reader: BinaryReader): void => {
+    reader.readString()
     const width = reader.readUint32()
     const height = reader.readUint32()
     const numColors = reader.readUint32()
-    const colors: Uint8Array[] = []
-    for (let i = 0; i < numColors; i += 1) {
-      const r = reader.readUint8()
-      const g = reader.readUint8()
-      const b = reader.readUint8()
-      colors.push(Uint8Array.of(r, g, b))
-    }
-    const image = new Uint8Array(width * height * 3)
-    let pos = 0
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const pix = reader.readUint8()
-        image.set(colors[pix], pos)
-        pos += 3
-      }
-    }
-    return { title, width, height, image }
+    reader.skip(numColors * 3 + width * height)
+  }
+
+  interface WorldEntry {
+    name: string
+    partsOffsets: number[]
+    modelsOffsets: { offset: number; position: [number, number, number]; rotation: [number, number, number]; up: [number, number, number]; visible: boolean }[]
+    world: World | null
   }
 
   export class File {
     private _reader: BinaryReader
-    private _images: Gif[] = []
-    private _textures: Gif[] = []
-    private _modelTextures: Gif[] = []
-    private _globalParts: Part[] = []
-    private _worlds: World[] = []
+    private readonly _entries = new Map<string, WorldEntry>()
+    private readonly _globalPartsOffset: number
+    private _globalParts: Part[] | null = null
 
     constructor(buffer: ArrayBuffer) {
       this._reader = new BinaryReader(buffer)
       const numWorlds = this._reader.readUint32()
-      const worlds = new Map<
-        string,
-        {
-          name: string
-          partsOffsets: number[]
-          modelsOffsets: {
-            offset: number
-            position: [number, number, number]
-            rotation: [number, number, number]
-            up: [number, number, number]
-            visible: boolean
-          }[]
-        }
-      >()
       for (let n = 0; n < numWorlds; ++n) {
         const worldName = this._reader.readString()
         const numParts = this._reader.readUint32()
         const partsOffsets = []
         for (let m = 0; m < numParts; ++m) {
           this._reader.readString()
-          const _itemSize = this._reader.readUint32()
-          const offset = this._reader.readUint32()
-          partsOffsets.push(offset)
+          this._reader.skip(4)
+          partsOffsets.push(this._reader.readUint32())
         }
         const numModels = this._reader.readUint32()
         const modelsOffsets = []
         for (let m = 0; m < numModels; ++m) {
           this._reader.readString()
-          const _size = this._reader.readUint32()
+          this._reader.skip(4)
           const offset = this._reader.readUint32()
           this._reader.readString()
           const position = this._reader.readVector3()
@@ -390,79 +354,86 @@ export namespace WDB {
           const visible = this._reader.readInt8() !== 0
           modelsOffsets.push({ position, rotation, up, offset, visible })
         }
-        worlds.set(worldName, { name: worldName, partsOffsets, modelsOffsets })
+        this._entries.set(worldName.toLowerCase(), { name: worldName, partsOffsets, modelsOffsets, world: null })
       }
-      const _gifChunkSize = this._reader.readUint32()
+      this._reader.skip(4)
       const numFrames = this._reader.readUint32()
       for (let n = 0; n < numFrames; ++n) {
-        this._images.push(this._readGif())
+        skipGif(this._reader)
       }
-      const _modelChunkSize = this._reader.readUint32()
-      this._globalParts = this._readParts(this._reader.position)
-      for (const [worldName, { partsOffsets, modelsOffsets }] of worlds) {
-        const world = new World()
-        world.name = worldName
-        for (const offset of partsOffsets) {
-          this._reader.seek(offset)
-          world.parts.push(...this._readParts(offset))
-        }
-        for (const { offset, position, rotation, up, visible } of modelsOffsets) {
-          this._reader.seek(offset)
-          const { roi, animation, textures } = readModel(this._reader)
-          world.models.push({ roi, animation, position, rotation, up, visible })
-          this._modelTextures.push(...textures)
-        }
-        this._worlds.push(world)
-      }
+      this._reader.skip(4)
+      this._globalPartsOffset = this._reader.position
     }
 
-    get images(): Gif[] {
-      return this._images
+    public world(name: string): World | null {
+      const entry = this._entries.get(name.toLowerCase())
+      if (entry == null) {
+        return null
+      }
+      if (entry.world == null) {
+        const world = new World()
+        world.name = entry.name
+        for (const offset of entry.partsOffsets) {
+          world.parts.push(...this._readParts(offset))
+        }
+        for (const { offset, position, rotation, up, visible } of entry.modelsOffsets) {
+          this._reader.seek(offset)
+          const { roi, animation } = readModel(this._reader)
+          world.models.push({ roi, animation, position, rotation, up, visible })
+        }
+        entry.world = world
+      }
+      return entry.world
     }
-    get textures(): Gif[] {
-      return this._textures
+
+    private readonly _loading = new Map<WorldEntry, Promise<World>>()
+
+    public loadWorld(name: string): Promise<World | null> {
+      const entry = this._entries.get(name.toLowerCase())
+      if (entry == null) {
+        return Promise.resolve(null)
+      }
+      if (entry.world != null) {
+        return Promise.resolve(entry.world)
+      }
+      const loading =
+        this._loading.get(entry) ??
+        (async () => {
+          const breathe = timeSlicer(6)
+          const world = new World()
+          world.name = entry.name
+          for (const offset of entry.partsOffsets) {
+            world.parts.push(...this._readParts(offset))
+            await breathe()
+          }
+          for (const { offset, position, rotation, up, visible } of entry.modelsOffsets) {
+            this._reader.seek(offset)
+            const { roi, animation } = readModel(this._reader)
+            world.models.push({ roi, animation, position, rotation, up, visible })
+            await breathe()
+          }
+          entry.world ??= world
+          this._loading.delete(entry)
+          return entry.world
+        })()
+      this._loading.set(entry, loading)
+      return loading
     }
-    get modelTextures(): Gif[] {
-      return this._modelTextures
-    }
-    get worlds(): World[] {
-      return this._worlds
-    }
+
     get globalParts(): Part[] {
+      this._globalParts ??= this._readParts(this._globalPartsOffset)
       return this._globalParts
     }
 
-    textureByName = (name: string, source: 'model' | 'part' | 'image'): Gif => {
-      const textures = (() => {
-        switch (source) {
-          case 'model':
-            return this._modelTextures
-          case 'part':
-            return this._textures
-          case 'image':
-            return this._images
-        }
-      })()
-      const tex = textures.find(t => t.title.toLowerCase() === name.toLowerCase())
-      if (!tex) {
-        throw new Error(`texture '${name}' in ${source} not found`)
-      }
-      return tex
-    }
-
-    private _readGif = (maybeTitle?: string): Gif => readGif(this._reader, maybeTitle)
-
     private _readParts = (offset: number): Part[] => {
+      this._reader.seek(offset)
       const parts: Part[] = []
-      const textureInfoOffset = this._reader.readUint32()
+      this._reader.skip(4)
       const numRois = this._reader.readUint32()
-
       for (let i = 0; i < numRois; ++i) {
         const roiName = this._reader.readString()
-
         const numLods = this._reader.readUint32()
-        const _roiInfoOffset = this._reader.readUint32()
-
+        this._reader.skip(4)
         const lods: Lod[] = []
         for (let n = 0; n < numLods; ++n) {
           const lod = readLod(this._reader)
@@ -470,18 +441,7 @@ export namespace WDB {
             lods.push(lod)
           }
         }
-
         parts.push({ name: roiName, lods })
-      }
-
-      this._reader.seek(offset + textureInfoOffset)
-      const numTextures = this._reader.readUint32()
-      for (let t = 0; t < numTextures; ++t) {
-        const texture = this._readGif()
-        this._textures.push(texture)
-        if (texture.title.startsWith('^')) {
-          this._textures.push(this._readGif(texture.title.slice(1)))
-        }
       }
       return parts
     }

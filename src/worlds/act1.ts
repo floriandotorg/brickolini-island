@@ -959,8 +959,9 @@ export class Act1 extends Isle {
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
     const ambulance = this.pickupAmbulance
     if (ambulance != null) {
-      this._dashboard.pointerDown(event)
-      this.pickupClickAction(ambulance, event)?.()
+      if (!this._dashboard.pointerDown(event)) {
+        this.pickupClickAction(ambulance, event)?.()
+      }
       return
     }
     await super.pointerDown(event)

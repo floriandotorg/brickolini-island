@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { group, mesh } from '../kit/bricks.ts'
 import { cylinder, extrude, polygon, roundedBox, sphere, transform } from '../kit/geometry.ts'
 import { glass, plastic, printed } from '../kit/materials.ts'
+import { inParts } from '../kit/steps.ts'
 import { block } from './parts/cab-bricks.ts'
 import { flipper, GREEN_FACE, infoButton, RED_FACE } from './parts/cab-dash.ts'
 import { grip, limb, minifigHand, sleeveArm, wrist } from './parts/cab-hands.ts'
@@ -24,6 +25,7 @@ const DESK_THICKNESS = 0.06
 const DESK_LENGTH = 0.9
 const STICK_DEPTH = 1.9
 const FLOOR = -1.2
+const SIDE_REACH = 3
 
 const white = () => plastic('#f4f5f3', { roughness: 0.3, clearcoat: 0.35 })
 const red = () => plastic('#d4141c', { roughness: 0.28, clearcoat: 0.5 })
@@ -44,8 +46,8 @@ const consoles = (): THREE.Group => {
   const panel = mesh(block({ left: LEFT_OUTER, right: LEFT_INNER, top: PANEL_TOP, bottom: LEFT_DESK - 0.2, front: CONSOLE, back: CONSOLE + 0.3 }, 0.035), white(), {}, 'arrow panel')
   const leftDesk = desk(LEFT_OUTER, LEFT_INNER, LEFT_DESK, 'left desk')
   const rightDesk = desk(RIGHT_INNER, RIGHT_OUTER, RIGHT_DESK, 'right desk')
-  const leftBody = mesh(block({ left: LEFT_OUTER - 0.9, right: LEFT_OUTER + 0.02, top: -0.68, bottom: FLOOR, front: 0.5, back: CONSOLE + 0.3 }, 0.05), white(), {}, 'left side')
-  const rightBody = mesh(block({ left: RIGHT_OUTER - 0.02, right: RIGHT_OUTER + 0.9, top: -0.68, bottom: FLOOR, front: 0.5, back: CONSOLE + 0.3 }, 0.05), white(), {}, 'right side')
+  const leftBody = mesh(block({ left: LEFT_OUTER - SIDE_REACH, right: LEFT_OUTER + 0.02, top: -0.68, bottom: FLOOR, front: 0.5, back: CONSOLE + 0.3 }, 0.05), white(), {}, 'left side')
+  const rightBody = mesh(block({ left: RIGHT_OUTER - 0.02, right: RIGHT_OUTER + SIDE_REACH, top: -0.68, bottom: FLOOR, front: 0.5, back: CONSOLE + 0.3 }, 0.05), white(), {}, 'right side')
   const lip = mesh(block({ left: RIGHT_INNER, right: RIGHT_OUTER - 0.02, top: LIP_TOP, bottom: RIGHT_DESK - 0.05, front: CONSOLE - 0.012, back: CONSOLE + 0.2 }, 0.012), white(), {}, 'dot strip')
   const dots = indicatorDots()
   const act3 = group('act 3 strip', {}, [lip, dots])
@@ -211,8 +213,8 @@ const pilot = (): THREE.Group =>
     }),
   ])
 
-export const buildHelicopter = (): THREE.Group => {
+export const buildHelicopter = async (): Promise<THREE.Group> => {
   const root = new THREE.Group()
-  root.add(view.space('helicopter cockpit', [consoles(), arrowButton([161, 356.5], 1, 'takeoff'), arrowButton([161, 392.5], -1, 'land'), info(), pizza(), donut(), pilot()]))
+  root.add(view.space('helicopter cockpit', await inParts<THREE.Object3D>([consoles, () => arrowButton([161, 356.5], 1, 'takeoff'), () => arrowButton([161, 392.5], -1, 'land'), info, pizza, donut, pilot])))
   return root
 }

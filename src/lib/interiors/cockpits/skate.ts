@@ -3,6 +3,7 @@ import { group, mesh } from '../kit/bricks.ts'
 import { canvasTexture, circle } from '../kit/decals.ts'
 import { cylinder } from '../kit/geometry.ts'
 import { plastic, printed } from '../kit/materials.ts'
+import { inParts } from '../kit/steps.ts'
 import { minifigArm } from './parts/minifig-arm.ts'
 import { pixelSpan, placeOnPlane, screenPoint } from './parts/screen-space.ts'
 
@@ -100,4 +101,4 @@ const arm = (): THREE.Group => {
   })
 }
 
-export const buildSkate = (): THREE.Group => group('skate cockpit', {}, [arm(), pizza()])
+export const buildSkate = async (): Promise<THREE.Group> => group('skate cockpit', {}, await inParts<THREE.Object3D>([arm, pizza]))

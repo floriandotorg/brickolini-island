@@ -3,8 +3,9 @@ import { group, mesh } from '../../kit/bricks.ts'
 import { canvasTexture } from '../../kit/decals.ts'
 import { box, cylinder, extrude, lathe, merge, polygon, roundedBox, sphere, sweep, transform, tube } from '../../kit/geometry.ts'
 import { paint, plastic, printed } from '../../kit/materials.ts'
-import { spot } from '../../kit/room.ts'
-import { tagControl, tagImage } from '../../tags.ts'
+import { compensateLightScale, spot } from '../../kit/room.ts'
+import { inSteps } from '../../kit/steps.ts'
+import { tagControl, tagImage, tagSurface } from '../../tags.ts'
 import { BRICK_COLORS, baseplate, facingCamera, infoSign, tileTexture, tuneEnvironment, visibleWithControl, warningTriangle } from './common.ts'
 
 const FLOOR = -2.31
@@ -20,6 +21,10 @@ const COLOR_BOOK = 'jetski.65'
 const STUD_ORIGIN = [0.042, 0.178] as const
 const CAMERA = { x: 1.3762, y: -0.1366, z: -9.33 }
 const DECAL_FRAME = 'jetski.94'
+const GROUND = -2.63
+const PARTS_PORTHOLE = 0.95
+const PARTS_MOVIE_RECT = [21, 30, 117, 123] as const
+const GROUND_SCALE = (CAMERA.y - GROUND) / (CAMERA.y - FLOOR)
 
 const leftInner = (y: number): number => 4.02 + (y - 1.34) * 0.1526
 const rightInner = (y: number): number => -1.34 - (y - 1.34) * 0.161
@@ -350,7 +355,7 @@ const paddle = (room: THREE.Group): void => {
 }
 
 const decalFrame = (room: THREE.Group): void => {
-  const pull = 0.78
+  const pull = 0.66
   const panel = group('decal panel', { x: CAMERA.x * (1 - pull), y: CAMERA.y * (1 - pull), z: CAMERA.z * (1 - pull), s: pull })
   room.add(panel)
   const frame = group('decal frame', { x: -1.96, y: -1.06, z: 2.5 })
@@ -439,50 +444,61 @@ const wideFill = (room: THREE.Group): void => {
   room.add(anchor)
 }
 
-export const buildJetskiBay = (): THREE.Group => {
+export const buildJetskiBay = async (): Promise<THREE.Group> => {
   const room = group('jetski bay')
   room.userData.hide = ['jetbld_jsfloor']
-  windowWall(room)
-  floor(room)
-  railing(room, 4.05, 14, 0.2)
-  railing(room, -0.82, -14, 0.2)
-  room.add(porthole([5.19, 0.5], 0.95, printed(portholeTexture('#16b48e', '#0a6f62'), { roughness: 0.1, clearcoat: 1, emissive: 0.2 })))
-  paintPorthole(room)
-  helm(room)
-  pod(room)
-  paddle(room)
-  decalFrame(room)
-  wideFill(room)
-  const info = infoSign(0.37, { ring: '#3c3c40' })
-  info.position.set(4.55, -0.85, WALL - 0.06)
-  room.add(info)
-  const exit = warningTriangle(
-    0.78,
-    (context, cx, cy, scale) => {
-      const r = 0.14 * scale
-      context.save()
-      context.translate(cx, cy + r * 0.2)
-      context.lineWidth = r * 0.55
-      context.strokeStyle = '#f4f4f2'
-      context.beginPath()
-      context.arc(0, 0, r, 0, Math.PI * 2)
-      context.stroke()
-      context.strokeStyle = '#d0141c'
-      context.setLineDash([r * 0.5, r * 1.07])
-      context.beginPath()
-      context.arc(0, 0, r, Math.PI / 4, Math.PI * 2 + Math.PI / 4)
-      context.stroke()
-      context.restore()
+  await inSteps(room, [
+    () => windowWall(room),
+    () => floor(room),
+    () => railing(room, 4.05, 14, 0.2),
+    () => railing(room, -0.82, -14, 0.2),
+    () => {
+      const partsPorthole = porthole([5.19, 0.5], PARTS_PORTHOLE, printed(portholeTexture('#16b48e', '#0a6f62'), { roughness: 0.1, clearcoat: 1, emissive: 0.2 }))
+      partsPorthole.add(tagSurface(mesh(new THREE.CircleGeometry(PARTS_PORTHOLE * 0.74, 64), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 }), { z: -0.035, ry: facingCamera }), PARTS_MOVIE_RECT))
+      room.add(partsPorthole)
     },
-    { background: '#1d3fae', border: '#d0141c' },
-  )
-  exit.position.set(-3.02, -1.06, WALL - 0.05)
-  room.add(tagControl(exit, 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
+    () => paintPorthole(room),
+    () => helm(room),
+    () => pod(room),
+    () => paddle(room),
+    () => decalFrame(room),
+    () => wideFill(room),
+    () => {
+      const info = infoSign(0.37, { ring: '#3c3c40' })
+      info.position.set(4.55, -0.85, WALL - 0.06)
+      room.add(info)
+      const exit = warningTriangle(
+        0.78,
+        (context, cx, cy, scale) => {
+          const r = 0.14 * scale
+          context.save()
+          context.translate(cx, cy + r * 0.2)
+          context.lineWidth = r * 0.55
+          context.strokeStyle = '#f4f4f2'
+          context.beginPath()
+          context.arc(0, 0, r, 0, Math.PI * 2)
+          context.stroke()
+          context.strokeStyle = '#d0141c'
+          context.setLineDash([r * 0.5, r * 1.07])
+          context.beginPath()
+          context.arc(0, 0, r, Math.PI / 4, Math.PI * 2 + Math.PI / 4)
+          context.stroke()
+          context.restore()
+        },
+        { background: '#1d3fae', border: '#d0141c' },
+      )
+      exit.position.set(-3.02, -1.06, WALL - 0.05)
+      room.add(tagControl(exit, 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
+    },
+  ])
 
   room.add(new THREE.HemisphereLight('#d6f0ff', '#3a4640', 0.3))
   room.add(spot('#fff6e8', 520, { x: 8, y: 6, z: -6 }, { x: 1.5, y: -1.8, z: 1.5 }, { angle: 60, penumbra: 0.9, shadow: true, mapSize: 2048, radius: 5 }))
   room.add(spot('#e8f0ff', 90, { x: -6, y: 5, z: -7 }, { x: -1, y: -1.5, z: 3 }, { angle: 40, penumbra: 1 }))
   room.add(spot('#7dffd2', 60, { x: 1.4, y: 3, z: 8.5 }, { x: 1.4, y: -1, z: 3 }, { angle: 50, penumbra: 1 }))
   tuneEnvironment(room, 0.2)
+  room.scale.setScalar(GROUND_SCALE)
+  room.position.set(CAMERA.x, CAMERA.y, CAMERA.z).multiplyScalar(1 - GROUND_SCALE)
+  compensateLightScale(room, GROUND_SCALE)
   return room
 }

@@ -4,6 +4,7 @@ import { canvasTexture } from '../../kit/decals.ts'
 import { box, cylinder, extrude, lathe, merge, roundedBox, roundedRect, sweep, transform, tube } from '../../kit/geometry.ts'
 import { paint, plastic, rubber } from '../../kit/materials.ts'
 import { spot } from '../../kit/room.ts'
+import { inSteps } from '../../kit/steps.ts'
 import { tagControl, tagImage } from '../../tags.ts'
 import { BRICK_COLORS, baseplate, brickWallTexture, decalTiles, facingCamera, infoSign, lidGeometry, potGeometry, tileTexture, tireStack, tuneEnvironment, visibleWithControl, wallMaterial, warningTriangle } from './common.ts'
 
@@ -13,6 +14,7 @@ const OPEN_LEFT = 3.9
 const OPEN_RIGHT = -1.2
 const OPEN_TOP = 0.08
 const RECESS_BACK = 8.6
+const WEDGE_PROUD = 0.02
 const CURB_TOP = -2.11
 const CURB_INNER_LEFT = 3.265
 const CURB_INNER_RIGHT = -0.505
@@ -53,7 +55,7 @@ const shell = (room: THREE.Group): void => {
   wedge.closePath()
   const wedgeGeometry = extrude(wedge, 0.24, 0.02)
   wedgeGeometry.rotateY(-Math.PI / 2)
-  const wedgeMesh = mesh(wedgeGeometry, frameRed, { x: OPEN_RIGHT }, 'door wedge')
+  const wedgeMesh = mesh(wedgeGeometry, frameRed, { x: OPEN_RIGHT + WEDGE_PROUD }, 'door wedge')
   wedgeMesh.receiveShadow = false
   room.add(wedgeMesh)
 }
@@ -414,61 +416,65 @@ const decalBook = (cartGroup: THREE.Group): void => {
   cartGroup.add(visibleWithControl(open, 'Decals_Ctl'))
 }
 
-export const buildDuneCarBay = (): THREE.Group => {
+export const buildDuneCarBay = async (): Promise<THREE.Group> => {
   const room = group('dune car bay')
   room.userData.hide = ['dunebld_dbflor', 'dunebld_dbcover']
-  shell(room)
-  runway(room)
-  drum(room)
-  monitor(room)
-  toolRack(room)
-  barrels(room)
-  oilCan(room)
-  pump(room)
-  jack(room)
-  lever(room)
-  toolShelf(room)
-  decalBook(cart(room))
-
-  room.add(place(infoSign(0.42), { x: 6.4, y: -0.74, z: WALL - 0.06 }))
-  const exit = warningTriangle(0.86, (context, cx, cy, scale) => {
-    const r = 0.17 * scale
-    context.save()
-    context.translate(cx, cy + r * 0.25)
-    context.fillStyle = '#c8141c'
-    context.beginPath()
-    context.arc(0, 0, r, 0, Math.PI * 2)
-    context.fill()
-    context.fillStyle = '#0f7a34'
-    context.beginPath()
-    context.arc(0, 0, r, Math.PI * 0.5, Math.PI * 1.5)
-    context.fill()
-    context.fillStyle = '#f7f6f1'
-    context.beginPath()
-    context.moveTo(-r, 0)
-    context.bezierCurveTo(-r * 0.4, -r * 0.9, r * 0.2, r * 0.6, r, -r * 0.1)
-    context.lineTo(r, r * 0.15)
-    context.bezierCurveTo(r * 0.2, r * 0.9, -r * 0.4, -r * 0.5, -r, r * 0.25)
-    context.closePath()
-    context.fill()
-    context.restore()
-  })
-  room.add(tagControl(place(exit, { x: 4.45, y: -0.4, z: WALL - 0.05 }), 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
-
-  room.add(mesh(roundedBox(0.3, 0.2, 0.3, 0.03), plastic('#1c48b0'), { x: -1.13, y: FLOOR + 0.1, z: -1.0, ry: 0.4 }, 'blue brick'))
-  room.add(place(tireStack(5), { x: 9.4, y: FLOOR, z: 3.7 }))
-  room.add(place(tireStack(3), { x: 10.4, y: FLOOR, z: 3.4 }))
-  for (const [x, z] of [
-    [-5.2, 3.85],
-    [-5.76, 3.85],
-    [-5.48, 3.35],
-  ]) {
-    const drum = group('oil drum', { x, y: FLOOR, z })
-    drum.add(mesh(cylinder(0.27, 0.95, 0.02, 40), plastic('#b5121b', { roughness: 0.35 })))
-    drum.add(mesh(cylinder(0.29, 0.06, 0.015, 40), plastic('#f0b800'), { y: 0.3 }))
-    drum.add(mesh(cylinder(0.29, 0.06, 0.015, 40), plastic('#f0b800'), { y: 0.65 }))
-    room.add(drum)
-  }
+  await inSteps(room, [
+    () => shell(room),
+    () => runway(room),
+    () => drum(room),
+    () => monitor(room),
+    () => toolRack(room),
+    () => barrels(room),
+    () => oilCan(room),
+    () => pump(room),
+    () => jack(room),
+    () => lever(room),
+    () => toolShelf(room),
+    () => decalBook(cart(room)),
+    () => {
+      room.add(place(infoSign(0.42), { x: 6.4, y: -0.74, z: WALL - 0.06 }))
+      const exit = warningTriangle(0.86, (context, cx, cy, scale) => {
+        const r = 0.17 * scale
+        context.save()
+        context.translate(cx, cy + r * 0.25)
+        context.fillStyle = '#c8141c'
+        context.beginPath()
+        context.arc(0, 0, r, 0, Math.PI * 2)
+        context.fill()
+        context.fillStyle = '#0f7a34'
+        context.beginPath()
+        context.arc(0, 0, r, Math.PI * 0.5, Math.PI * 1.5)
+        context.fill()
+        context.fillStyle = '#f7f6f1'
+        context.beginPath()
+        context.moveTo(-r, 0)
+        context.bezierCurveTo(-r * 0.4, -r * 0.9, r * 0.2, r * 0.6, r, -r * 0.1)
+        context.lineTo(r, r * 0.15)
+        context.bezierCurveTo(r * 0.2, r * 0.9, -r * 0.4, -r * 0.5, -r, r * 0.25)
+        context.closePath()
+        context.fill()
+        context.restore()
+      })
+      room.add(tagControl(place(exit, { x: 4.45, y: -0.4, z: WALL - 0.05 }), 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
+    },
+    () => {
+      room.add(mesh(roundedBox(0.3, 0.2, 0.3, 0.03), plastic('#1c48b0'), { x: -1.13, y: FLOOR + 0.1, z: -1.0, ry: 0.4 }, 'blue brick'))
+      room.add(place(tireStack(5), { x: 9.4, y: FLOOR, z: 3.7 }))
+      room.add(place(tireStack(3), { x: 10.4, y: FLOOR, z: 3.4 }))
+      for (const [x, z] of [
+        [-5.2, 3.85],
+        [-5.76, 3.85],
+        [-5.48, 3.35],
+      ]) {
+        const drum = group('oil drum', { x, y: FLOOR, z })
+        drum.add(mesh(cylinder(0.27, 0.95, 0.02, 40), plastic('#b5121b', { roughness: 0.35 })))
+        drum.add(mesh(cylinder(0.29, 0.06, 0.015, 40), plastic('#f0b800'), { y: 0.3 }))
+        drum.add(mesh(cylinder(0.29, 0.06, 0.015, 40), plastic('#f0b800'), { y: 0.65 }))
+        room.add(drum)
+      }
+    },
+  ])
 
   room.add(new THREE.HemisphereLight('#d6dcf0', '#4a4440', 0.3))
   room.add(spot('#fff0d6', 1500, { x: 14, y: 6, z: -3 }, { x: 1.5, y: -1, z: 4.2 }, { angle: 50, penumbra: 0.85, shadow: true, mapSize: 2048, radius: 4 }))

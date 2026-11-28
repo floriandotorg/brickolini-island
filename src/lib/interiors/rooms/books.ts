@@ -10,7 +10,7 @@ import { type CameraPose, lookAtPose, type PixelFrame, pixelFrame, roomCameraFro
 import { GLYPH_BACK, GLYPH_CHECK, GLYPH_CHECK_GREEN, GLYPH_INFO, glyphOf, letterTile, STUD_HEIGHT, scoreBox, setGlyph, type TileKit, tileFace, tileKit } from './books/tiles.ts'
 import type { RoomContext } from './index.ts'
 import { REG_BOOK_BODY } from './rotunda/infomain.ts'
-import { buildRotundaView } from './rotunda.ts'
+import { buildRotundaView, prepareInfoCenter } from './rotunda.ts'
 
 const REGBOOK_CAMERA: CameraPose = { position: [1.5946, 0.8307, -11.5418], quaternion: [0.00001, 0.99908, 0.04298, -0.00016], verticalFov: verticalFovFromHorizontal(63) }
 const HISTBOOK_CAMERA = roomCameraFrom({ position: [2.479, -0.492, -10.937], quaternion: [-0.00031, 0.99935, 0.00874, 0.03508], verticalFov: verticalFovFromHorizontal(40) })
@@ -99,6 +99,7 @@ const keepRoomLightsBehindBook = (rotunda: THREE.Object3D, frame: PixelFrame): v
 
 const bookRoom = (name: string, pose: CameraPose, depth: number, view: 'infomain' | 'infoscor', act: number, book = true): { room: THREE.Group; frame: PixelFrame; kit: TileKit } => {
   const room = group(name)
+  room.userData.fixedExposure = true
   const rotunda = buildRotundaView(view, act)
   room.add(rotunda)
   const frame = pixelFrame(pose, depth)
@@ -118,7 +119,7 @@ const regBookContent = (frame: PixelFrame, kit: TileKit): void => {
 export const REGBOOK_FLIGHT = 'registration book flight'
 export const BOOK_CURTAIN = 'book curtain'
 
-const curtain = (): THREE.Mesh => {
+const curtain = (opacity = 0): THREE.Mesh => {
   const shade = canvasTexture(256, 256, (context, size) => {
     const fade = context.createRadialGradient(size / 2, size / 2, size * 0.12, size / 2, size / 2, size * 0.5)
     fade.addColorStop(0, 'rgba(14,28,72,0.74)')
@@ -126,7 +127,7 @@ const curtain = (): THREE.Mesh => {
     context.fillStyle = fade
     context.fillRect(0, 0, size, size)
   })
-  const result = new THREE.Mesh(new THREE.PlaneGeometry(3600, 2700), new THREE.MeshBasicMaterial({ map: shade, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }))
+  const result = new THREE.Mesh(new THREE.PlaneGeometry(3600, 2700), new THREE.MeshBasicMaterial({ map: shade, transparent: true, opacity, depthWrite: false, toneMapped: false }))
   result.name = BOOK_CURTAIN
   result.position.z = -70
   result.userData.pickThrough = true
@@ -182,7 +183,8 @@ const nameRows = (frame: PixelFrame, kit: TileKit): THREE.Group => {
   return rows
 }
 
-export const buildRegBook = (context: RoomContext): THREE.Group => {
+export const buildRegBook = async (context: RoomContext): Promise<THREE.Group> => {
+  await prepareInfoCenter()
   const { room, frame, kit } = bookRoom('registration book', REGBOOK_CAMERA, REGBOOK_DEPTH, 'infomain', context.act, false)
   regBookContent(frame, kit)
   frame.group.add(curtain())
@@ -194,7 +196,8 @@ export const buildRegBook = (context: RoomContext): THREE.Group => {
   return room
 }
 
-export const buildHistBook = (context: RoomContext): THREE.Group => {
+export const buildHistBook = async (context: RoomContext): Promise<THREE.Group> => {
+  await prepareInfoCenter()
   const { room, frame, kit } = bookRoom('history book', lookAtPose(HISTBOOK_CAMERA), HISTBOOK_DEPTH, 'infoscor', context.act)
   room.userData.camera = HISTBOOK_CAMERA
   const green = plastic(BASEPLATE_GREEN, { roughness: 0.78, clearcoat: 0 })
@@ -202,6 +205,7 @@ export const buildHistBook = (context: RoomContext): THREE.Group => {
   frame.group.add(pageBaseplate(frame, 342, 116, 532, 397, green))
   const entries = group('entries')
   frame.group.add(entries)
+  frame.group.add(curtain(1))
   frame.group.add(
     bookLights(frame, [
       [237, 256],

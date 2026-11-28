@@ -6,26 +6,27 @@ import { BackgroundMusic } from './audio/music.ts'
 import { SoundCache } from './audio/sound-cache.ts'
 import { setCursor } from './cursor.ts'
 import { updateDebugFps } from './debug-keys.ts'
-import { Composer, Render2D } from './effect/composer'
+import { Composer, type Render, Render2D } from './effect/composer'
 import { FilmGrainEffect } from './effect/film-grain'
 import { MosaicEffect } from './effect/mosaic'
 import { handleGlobalKey } from './global-keys.ts'
-import { getRenderSize } from './graphics.ts'
+import { getRenderSize, RENDER_PIXEL_BUDGET } from './graphics.ts'
 import { InputManager } from './input.ts'
 import { MobileControls } from './mobile-controls.ts'
 import { getMobileViewport } from './mobile-layout.ts'
 import { PlayerDirectory } from './player-directory.ts'
+import { needsCaptureHint, requestCapture } from './pointer-capture.ts'
 import { isPlayerCharacter, SaveGame } from './save-game'
 import { getScoreHistory } from './score-history.ts'
 import { resetSession } from './session-state.ts'
 import { getSettings, onGraphicsSettingsChange, withSettingsSnapshot } from './settings'
+import { frameBegan, frameRendered } from './time-slice.ts'
 import { Transition, type TransitionOptions } from './transition.ts'
 import type { VehicleType } from './world/dashboard'
 import type { World } from './world/world'
 
 export const RESOLUTION_RATIO = 4 / 3
 const BACKGROUND_MUSIC_FADE_TIME_SETTINGS = 0.5
-const FADE_MS = 450
 
 export const ORIGINAL_TOTAL_WIDTH: number = 640
 export const ORIGINAL_TOTAL_HEIGHT: number = 480
@@ -162,10 +163,12 @@ class Engine {
   private _cutsceneMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
   private _world: World | null = null
   private _worldReady = false
+  private _holdFrame = false
   public readonly input = new InputManager()
   private readonly _mobile = new MobileControls(keys => this.input.setTouchKeys(keys))
   private _cancelPointer = () => this.input.clear()
   private readonly _crosshair = Object.assign(document.createElement('div'), { id: 'crosshair' })
+  private readonly _captureHint = Object.assign(document.createElement('div'), { id: 'capture-hint', textContent: 'Click to play' })
   private _crosshairFrame = 0
 
   private _updateCrosshair(): void {
@@ -187,6 +190,8 @@ class Engine {
       this.input.clear()
     }
     this._crosshair.classList.toggle('suspended', !this.input.mouseWasd)
+    this._captureHint.classList.toggle('visible', needsCaptureHint({ mouseWasd: this.input.mouseWasd, vehicleMode: this.input.vehicleMode, locked: document.pointerLockElement === this._canvas, finePointer: this._mousePointer }))
+    this._holdsPointerLockForTeleport &&= !(this._worldReady && (this._world?.canNavigate ?? false))
     if (!this._keepsPointerLock && document.pointerLockElement === this._canvas) {
       this._resumePointerLock = true
       this._exitingPointerLock = true
@@ -201,18 +206,29 @@ class Engine {
   private _exitingPointerLock = false
 
   private _requestPointerLock(): void {
-    if (typeof this._canvas.requestPointerLock !== 'function') {
+    void requestCapture(this._canvas, document, () => document.pointerLockElement === this._canvas).then(captured => {
+      if (!captured) {
+        this._resumePointerLock = false
+        this._holdsPointerLockForTeleport = false
+        this._updateMouseControls()
+      }
+    })
+  }
+
+  private _mousePointer = matchMedia('(pointer: fine)').matches
+  private _holdsPointerLockForTeleport = false
+
+  public captureMouseAfterTeleport(): void {
+    if (!this._mousePointer || !getSettings().mouseWasd || document.pointerLockElement === this._canvas) {
       return
     }
-    try {
-      const request = this._canvas.requestPointerLock()
-      void request?.catch(() => {})
-    } catch {}
+    this._holdsPointerLockForTeleport = true
+    this._requestPointerLock()
   }
 
   private get _keepsPointerLock(): boolean {
     const loading = !this._worldReady || this._state === 'transition'
-    return getSettings().mouseWasd && !this.paused && !this.isPresenting && (loading || (this._world?.canNavigate ?? false)) && !(this._world?.drivingVehicle ?? false)
+    return getSettings().mouseWasd && !this.paused && !this.isPresenting && (loading || this._holdsPointerLockForTeleport || (this._world?.canNavigate ?? false)) && !(this._world?.drivingVehicle ?? false)
   }
   public readonly music = new BackgroundMusic<AudioAction>(action => this.getAudio(action, 'music'))
   private readonly _pauseReasons = new Set<string>()
@@ -225,9 +241,6 @@ class Engine {
   private readonly _backgroundMusicChangedListeners = new Set<(actionId: number | null) => void>()
   private _transitionStart = 0
   private _transitionPromise: Promise<void> | null = null
-  private _fadeCapture: { promise: Promise<void>; resolve: () => void } | null = null
-  private _fadeOverlay: HTMLCanvasElement | null = null
-  private _fadeHeld = false
   private _transitionPromiseResolve: (() => void) | null = null
   private _currentSaveGame = SaveGame.UnloadedSave
   private readonly _gains: Record<AudioType, GainNode>
@@ -454,6 +467,10 @@ class Engine {
     return this._composer.renderer
   }
 
+  public precompileOutput(render: Render): void {
+    this._composer.precompile(render)
+  }
+
   public get width(): number {
     return this._canvas.width
   }
@@ -499,7 +516,7 @@ class Engine {
       throw new Error('Canvas not found')
     }
     this._canvas = canvas
-    canvas.after(this._crosshair)
+    canvas.after(this._crosshair, this._captureHint)
 
     this._renderer = new THREE.WebGLRenderer({
       canvas,
@@ -510,6 +527,7 @@ class Engine {
     })
 
     this._renderer.shadowMap.type = THREE.PCFShadowMap
+    this._renderer.debug.checkShaderErrors = import.meta.env.DEV
     this._composer = new Composer(this._canvas, this._renderer)
     this._applyEngineGraphics()
     onGraphicsSettingsChange(this._applyGraphicsSettings)
@@ -552,6 +570,7 @@ class Engine {
     }
     const releasePointer = () => {
       this._resumePointerLock = false
+      this._holdsPointerLockForTeleport = false
       cancelPointer()
       if (document.pointerLockElement === canvas) {
         document.exitPointerLock()
@@ -563,6 +582,7 @@ class Engine {
       if (!locked) {
         this._ignoreEscapeUntil = performance.now() + 200
         this._resumePointerLock &&= this._exitingPointerLock
+        this._holdsPointerLockForTeleport &&= this._exitingPointerLock
         this._exitingPointerLock = false
       }
       if (activePointer != null && lastPointerEvent != null) {
@@ -582,6 +602,7 @@ class Engine {
     window.addEventListener('resize', releasePointer)
     canvas.addEventListener('pointerdown', event => {
       canvas.focus({ preventScroll: true })
+      this._mousePointer = event.pointerType === 'mouse'
       if (this._audioListener.context.state !== 'running') {
         void this._audioListener.context.resume()
       }
@@ -812,11 +833,16 @@ class Engine {
     this._timer.connect(document)
     this._timer.reset()
     this._canvas.focus()
-    this.renderer.setAnimationLoop(() => withSettingsSnapshot(() => this._render()))
+    this.renderer.setAnimationLoop((time: number) => {
+      frameBegan(time)
+      withSettingsSnapshot(() => this._render())
+      frameRendered()
+    })
   }
 
-  public async setWorld(world: World, param?: unknown) {
+  public async setWorld(world: World, param?: unknown, holdFrame = false) {
     this._worldReady = false
+    this._holdFrame = holdFrame
     this._world?.soundCache.deactivate()
     for (const audio of this._positionalSounds) {
       if (audio.isPlaying) {
@@ -873,64 +899,7 @@ class Engine {
     this.input.disable()
   }
 
-  public fade(): Promise<void> {
-    if (this._fadeCapture != null) {
-      return this._fadeCapture.promise
-    }
-    this.stopBackgroundMusic()
-    this.holdInput()
-    let resolve: () => void = () => {}
-    const promise = new Promise<void>(done => {
-      resolve = done
-    })
-    this._fadeCapture = { promise, resolve }
-    if (this.paused) {
-      this._fadeCapture = null
-      resolve()
-    }
-    return promise
-  }
-
-  private _captureFade(): void {
-    const capture = this._fadeCapture
-    if (capture == null) {
-      return
-    }
-    this._fadeCapture = null
-    const overlay = this._fadeOverlay ?? document.createElement('canvas')
-    if (this._fadeOverlay == null) {
-      overlay.style.cssText = 'position:fixed;pointer-events:none;opacity:0;'
-      this._canvas.after(overlay)
-      this._fadeOverlay = overlay
-    }
-    const rect = this._canvas.getBoundingClientRect()
-    overlay.width = this._canvas.width
-    overlay.height = this._canvas.height
-    overlay.style.left = `${rect.left}px`
-    overlay.style.top = `${rect.top}px`
-    overlay.style.width = `${rect.width}px`
-    overlay.style.height = `${rect.height}px`
-    overlay.style.transition = 'none'
-    overlay.style.opacity = '1'
-    overlay.getContext('2d')?.drawImage(this._canvas, 0, 0)
-    this._fadeHeld = true
-    capture.resolve()
-  }
-
-  private _releaseFade(): void {
-    const overlay = this._fadeOverlay
-    if (overlay == null || !this._fadeHeld) {
-      return
-    }
-    this._fadeHeld = false
-    requestAnimationFrame(() => {
-      overlay.style.transition = `opacity ${FADE_MS}ms ease-out`
-      overlay.style.opacity = '0'
-    })
-  }
-
   public finishTransition(): void {
-    this._releaseFade()
     this._transitionPromise = null
     this._transition = null
     this._mosaicEffect.ticks = 0
@@ -1056,9 +1025,11 @@ class Engine {
     this._canvas.style.left = `${(viewport?.offsetLeft ?? 0) + available.left + (available.width - width) / 2}px`
     this._canvas.style.top = `${(viewport?.offsetTop ?? 0) + available.top + (available.height - height) / 2}px`
 
-    const size = getRenderSize(width, height, window.devicePixelRatio, getSettings().graphics.highDpi, this._renderer.capabilities.maxTextureSize)
+    const size = getRenderSize(width, height, window.devicePixelRatio, getSettings().graphics.highDpi, this._renderer.capabilities.maxTextureSize, RENDER_PIXEL_BUDGET)
     this._crosshair.style.left = `${(viewport?.offsetLeft ?? 0) + available.left + available.width / 2}px`
     this._crosshair.style.top = `${(viewport?.offsetTop ?? 0) + available.top + available.height / 2}px`
+    this._captureHint.style.left = this._crosshair.style.left
+    this._captureHint.style.top = this._crosshair.style.top
     this._canvas.style.width = `${width}px`
     this._canvas.style.height = `${height}px`
     this._renderer.setSize(size.width, size.height, false)
@@ -1172,10 +1143,8 @@ class Engine {
     }
     if (this._state === 'cutscene') {
       this._cutsceneComposer.render(this._elapsed)
-      this._captureFade()
-    } else {
+    } else if (!this._holdFrame || this._worldReady) {
       this._composer.render(this._state === 'transition' ? this._transitionStart / 1000 : this._elapsed, this._state === 'transition')
-      this._captureFade()
     }
   }
 }

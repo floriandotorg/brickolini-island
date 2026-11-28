@@ -2,9 +2,10 @@ import * as THREE from 'three'
 import { group, mesh } from '../kit/bricks.ts'
 import { cylinder, lathe, merge, sphere } from '../kit/geometry.ts'
 import { plastic } from '../kit/materials.ts'
+import { inParts } from '../kit/steps.ts'
 import { dashButton } from './parts/dash-button.ts'
 import { infoFaceTexture } from './parts/dash-icons.ts'
-import { handlebarRig, steeringGroup } from './parts/handlebar-rig.ts'
+import { handlebarRigInParts, steeringGroup } from './parts/handlebar-rig.ts'
 import { along, screenPoint } from './parts/screen-space.ts'
 
 const RED = '#c8090b'
@@ -51,9 +52,9 @@ const bell = (top: THREE.Vector3): THREE.Group => {
   return result
 }
 
-export const buildBike = (): THREE.Group => {
-  const rig = handlebarRig({ centerY: 351, endY: 375, color: RED })
+export const buildBike = async (): Promise<THREE.Group> => {
+  const rig = await handlebarRigInParts({ centerY: 351, endY: 375, color: RED })
   const top = rig.center.clone().setY(rig.center.y + rig.radius)
-  const steering = steeringGroup(rig.center, STEER_ANGLE, [rig.bar, stem(rig.center, rig.radius), lamp(), info(), bell(top), ...rig.arms])
-  return group('bike cockpit', {}, [steering])
+  const parts = await inParts<THREE.Object3D>([() => stem(rig.center, rig.radius), lamp, info, () => bell(top)])
+  return group('bike cockpit', {}, [steeringGroup(rig.center, STEER_ANGLE, [rig.bar, ...parts, ...rig.arms])])
 }

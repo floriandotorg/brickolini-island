@@ -15,6 +15,17 @@ test('render resolution respects original mode, device density, and GPU limits',
   assert.deepEqual(getRenderSize(0, 0, Number.NaN, true, 8192), { width: 1, height: 1 })
 })
 
+test('render resolution stays inside the pixel budget without dropping below the display size', () => {
+  const budget = 2560 * 1440
+  const dense = getRenderSize(1470, 956, 2, true, 8192, budget)
+  assert.ok(dense.width * dense.height <= budget * 1.01)
+  assert.ok(dense.width > 1470 * 1.5 && dense.width < 1470 * 2)
+  assert.ok(Math.abs(dense.width / dense.height - 1470 / 956) < 0.002)
+  assert.deepEqual(getRenderSize(800, 600, 2, true, 8192, budget), { width: 1600, height: 1200 })
+  assert.deepEqual(getRenderSize(3840, 2160, 2, true, 8192, budget), { width: 3840, height: 2160 })
+  assert.deepEqual(getRenderSize(1470, 956, 2, false, 8192, budget), { width: 1470, height: 956 })
+})
+
 test('surface tuning separates matte terrain, plastic, rubber, and glass', () => {
   for (const name of ['Grass flat', 'rock', 'sand', 'ocean flat', 'beach', 'pebble']) {
     assert.equal(getSurfaceProperties(name).roughness, 0.95)

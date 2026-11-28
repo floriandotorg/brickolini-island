@@ -4,6 +4,7 @@ import { canvasTexture, circle } from '../../kit/decals.ts'
 import { cylinder, merge, roundedBox, transform, wallArc } from '../../kit/geometry.ts'
 import { decal, paint, plastic } from '../../kit/materials.ts'
 import { buildCabin, CABIN_CENTER, CABIN_DOOR_HEIGHT, CABIN_RADIUS } from '../elevator/cabin.ts'
+import { FLOOR_HEIGHTS, showCabinHeight } from '../elevator-sync.ts'
 import { HOUSING_RADIUS } from './layout.ts'
 
 export const DECK_ELEVATOR = 'deck elevator'
@@ -55,7 +56,8 @@ const buttonTexture = (): THREE.Texture =>
 
 export const deckElevator = (axisZ: number): THREE.Group => {
   const result = group(DECK_ELEVATOR, { z: axisZ })
-  const cabin = buildCabin({ lights: 'local' })
+  const cabin = buildCabin()
+  showCabinHeight(cabin, FLOOR_HEIGHTS[2])
   cabin.position.z = -CABIN_CENTER
   result.add(cabin)
   const red = paint('#7a0c12', 0.5)

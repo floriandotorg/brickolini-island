@@ -96,11 +96,13 @@ import {
   CNsx11La,
   CNsx11Ni,
 } from '../../actions/isle'
-import { colorAliases } from '../assets/mesh'
+import { colorAliases, texturesLoaded } from '../assets/mesh'
 import { calculateTransformationMatrix, getGlobalPart, Roi3D, RoiModel } from '../assets/model'
 import { advanceClickState, clickAnimationId, colorPart } from '../customization-rules'
 import { engine } from '../engine'
 import type { CharacterVariant } from '../save-game'
+import { breathe } from '../time-slice.ts'
+import { warmTextures } from '../warm-up.ts'
 import { canCustomize, playCustomizationFeedback } from './customization'
 import type { ClickAction, World } from './world'
 
@@ -1655,6 +1657,7 @@ export class Character extends Roi3D {
         continue
       }
 
+      await breathe()
       const partRoi = await (async () => {
         switch (bodyPartName) {
           case 'infohat':
@@ -1671,6 +1674,7 @@ export class Character extends Roi3D {
               throw new Error('Head material not found')
             }
             actor._headMaterial = faceMesh.material
+            faceMesh.material.userData.playsVideo = true
             actor._originalHeadTexture = faceMesh.material.map
             return actor._head
           }
@@ -1706,6 +1710,8 @@ export class Character extends Roi3D {
 
     world.addClickListener([actor.model], () => actor.customizeAction(world, 'body'))
 
+    await texturesLoaded(actor.model)
+    await warmTextures(engine.renderer, actor.model)
     return actor
   }
 }

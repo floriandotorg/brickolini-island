@@ -6,8 +6,11 @@ const CHUNK_SIZE = 16
 const FADE_START = 26
 const FADE_END = 44
 const BLADES = 6
+const CELL_STRIDE = 65536
+const TUFTS_PER_STEP = 2048
 
 type GroundMaterial = THREE.MeshLambertMaterial | THREE.MeshPhysicalMaterial
+type Bucket = { material: GroundMaterial; positions: number[]; uvs: number[] }
 export type GrassTufts = { positions: number[]; uvs: number[] }
 
 export const createRandom = (seed: number): (() => number) => {
@@ -142,32 +145,69 @@ export class Grass {
   private readonly _geometry: THREE.BufferGeometry
   private readonly _materials = new Map<GroundMaterial, GroundMaterial>()
   private readonly _chunks: { mesh: THREE.InstancedMesh; center: THREE.Vector3 }[] = []
+  private readonly _random = createRandom(1997)
+  private readonly _growth: Generator<void, void, void>
 
-  public constructor(terrain: readonly THREE.Object3D[]) {
-    const random = createRandom(1997)
+  public constructor(terrain: readonly THREE.Object3D[], immediate = true) {
     this.group.name = 'grass'
-    this._geometry = createTuftGeometry(random)
-    const buckets = new Map<string, { material: GroundMaterial; positions: number[]; uvs: number[] }>()
+    this._geometry = createTuftGeometry(this._random)
+    this._growth = this._grow(terrain)
+    if (immediate) {
+      let step = this._growth.next()
+      while (step.done !== true) {
+        step = this._growth.next()
+      }
+    }
+  }
+
+  public static async inSteps(terrain: readonly THREE.Object3D[], breathe: () => Promise<void>): Promise<Grass> {
+    const grass = new Grass(terrain, false)
+    for (let step = grass._growth.next(); step.done !== true; step = grass._growth.next()) {
+      await breathe()
+    }
+    return grass
+  }
+
+  private *_grow(terrain: readonly THREE.Object3D[]): Generator<void, void, void> {
+    const random = this._random
+    const buckets: Bucket[] = []
+    const cells = new Map<GroundMaterial, Map<number, Bucket>>()
+    const grounds: THREE.Mesh<THREE.BufferGeometry, GroundMaterial>[] = []
     for (const object of terrain) {
       object.updateWorldMatrix(true, true)
       object.traverse(child => {
-        if (!(child instanceof THREE.Mesh) || !child.visible || !isGroundMaterial(child.material) || !child.material.name.startsWith('grass')) {
-          return
-        }
-        const ground = child.material
-        const material = this._materials.get(ground) ?? createGrassMaterial(ground, this._time)
-        this._materials.set(ground, material)
-        const tufts = scatterGrass(child.geometry, child.matrixWorld, DENSITY, random)
-        for (let n = 0; n < tufts.positions.length / 3; ++n) {
-          const key = `${material.uuid}:${Math.floor(tufts.positions[n * 3] / CHUNK_SIZE)}:${Math.floor(tufts.positions[n * 3 + 2] / CHUNK_SIZE)}`
-          const bucket = buckets.get(key) ?? { material, positions: [], uvs: [] }
-          bucket.positions.push(...tufts.positions.slice(n * 3, n * 3 + 3))
-          bucket.uvs.push(...tufts.uvs.slice(n * 2, n * 2 + 2))
-          buckets.set(key, bucket)
+        if (child instanceof THREE.Mesh && child.visible && isGroundMaterial(child.material) && child.material.name.startsWith('grass')) {
+          grounds.push(child)
         }
       })
     }
-    for (const { material, positions, uvs } of buckets.values()) {
+    for (const child of grounds) {
+      yield
+      const ground = child.material
+      const material = this._materials.get(ground) ?? createGrassMaterial(ground, this._time)
+      this._materials.set(ground, material)
+      const tufts = scatterGrass(child.geometry, child.matrixWorld, DENSITY, random)
+      yield
+      const row = cells.get(material) ?? new Map<number, Bucket>()
+      cells.set(material, row)
+      const { positions, uvs } = tufts
+      for (let n = 0; n < positions.length / 3; ++n) {
+        const cell = Math.floor(positions[n * 3] / CHUNK_SIZE) * CELL_STRIDE + Math.floor(positions[n * 3 + 2] / CHUNK_SIZE)
+        let bucket = row.get(cell)
+        if (bucket == null) {
+          bucket = { material, positions: [], uvs: [] }
+          row.set(cell, bucket)
+          buckets.push(bucket)
+        }
+        bucket.positions.push(positions[n * 3], positions[n * 3 + 1], positions[n * 3 + 2])
+        bucket.uvs.push(uvs[n * 2], uvs[n * 2 + 1])
+        if (n % TUFTS_PER_STEP === TUFTS_PER_STEP - 1) {
+          yield
+        }
+      }
+    }
+    for (const { material, positions, uvs } of buckets) {
+      yield
       this._addChunk(material, positions, uvs, random)
     }
   }

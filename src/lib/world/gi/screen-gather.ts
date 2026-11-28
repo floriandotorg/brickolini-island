@@ -75,11 +75,11 @@ void main() {
   vec3 world;
   vec3 normal;
   float viewDepth;
-  if (!gatherSurface(gatherPixel, world, normal, viewDepth)) {
+  if (((gatherPixel.x + gatherPixel.y + int(uFrame)) & 1) == 1 || !gatherSurface(gatherPixel, world, normal, viewDepth)) {
     outColor = vec4(0.0);
     return;
   }
-  vec2 random = fract(vec2(gradientNoise(gl_FragCoord.xy), gradientNoise(gl_FragCoord.yx + 37.0)) + uFrame * vec2(0.7548776662, 0.5698402910));
+  vec2 random = fract(vec2(gradientNoise(gl_FragCoord.xy), gradientNoise(gl_FragCoord.yx + 37.0)) + floor(uFrame * 0.5) * vec2(0.7548776662, 0.5698402910));
   vec3 tangent = normalize(abs(normal.y) < 0.99 ? cross(normal, vec3(0.0, 1.0, 0.0)) : cross(normal, vec3(1.0, 0.0, 0.0)));
   vec3 bitangent = cross(normal, tangent);
   float radius = sqrt(random.y);
@@ -298,9 +298,18 @@ export class ScreenGather {
     })
   }
 
+  public get passes(): readonly THREE.ShaderMaterial[] {
+    return [this._trace, this._accumulate, this._filter]
+  }
+
   public resize(width: number, height: number): void {
     const scale = Math.min(resolutionScale, Math.sqrt(maximumPixels / Math.max(1, width * height)))
-    this._size.set(Math.max(1, Math.ceil(width * scale)), Math.max(1, Math.ceil(height * scale)))
+    const columns = Math.max(1, Math.ceil(width * scale))
+    const rows = Math.max(1, Math.ceil(height * scale))
+    if (columns === this._size.x && rows === this._size.y) {
+      return
+    }
+    this._size.set(columns, rows)
     for (const target of [...this._accumulation, ...this._filtered, this._traced]) {
       target.setSize(this._size.x, this._size.y)
     }

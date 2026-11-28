@@ -1,6 +1,26 @@
 export type Preset = 'original' | 'hd' | 'next-gen' | 'custom'
 
-export const graphicsToggleKeys = ['realisticWater', 'sun', 'hdTextures', 'pbrMaterials', 'shadows', 'globalIllumination', 'textureFiltering', 'highDpi', 'distanceFog', 'contactShadows', 'grass', 'bloom', 'depthOfField', 'motionBlur', 'ambientOcclusion', 'screenSpaceShadows', 'plasticEdges', 'filmGrain'] as const
+export const graphicsToggleKeys = [
+  'realisticWater',
+  'sun',
+  'hdTextures',
+  'pbrMaterials',
+  'shadows',
+  'globalIllumination',
+  'textureFiltering',
+  'highDpi',
+  'distanceFog',
+  'contactShadows',
+  'grass',
+  'bloom',
+  'depthOfField',
+  'motionBlur',
+  'ambientOcclusion',
+  'screenSpaceShadows',
+  'plasticEdges',
+  'filmGrain',
+  'temporalAntiAliasing',
+] as const
 
 export type GraphicsToggle = (typeof graphicsToggleKeys)[number]
 
@@ -45,6 +65,7 @@ const presets: Record<Exclude<Preset, 'custom'>, Omit<GraphicsSettings, 'preset'
     screenSpaceShadows: false,
     plasticEdges: false,
     filmGrain: false,
+    temporalAntiAliasing: false,
   },
   hd: {
     realisticWater: false,
@@ -66,6 +87,7 @@ const presets: Record<Exclude<Preset, 'custom'>, Omit<GraphicsSettings, 'preset'
     screenSpaceShadows: false,
     plasticEdges: false,
     filmGrain: false,
+    temporalAntiAliasing: true,
   },
   'next-gen': {
     realisticWater: true,
@@ -87,12 +109,15 @@ const presets: Record<Exclude<Preset, 'custom'>, Omit<GraphicsSettings, 'preset'
     screenSpaceShadows: true,
     plasticEdges: true,
     filmGrain: true,
+    temporalAntiAliasing: true,
   },
 }
 
 let snapshotDepth = 0
 let snapshot: Settings | null = null
 const graphicsListeners = new Set<() => void>()
+
+const isTouchDevice = (): boolean => typeof matchMedia === 'function' && matchMedia('(any-pointer: coarse)').matches
 
 const hasStoredPreset = (): boolean => isPreset(localStorage.getItem('settings.graphics.preset'))
 
@@ -142,10 +167,15 @@ export const setPreset = (preset: Preset) => {
   snapshot = null
   localStorage.setItem('preset', preset)
   if (preset === 'custom') {
+    if (localStorage.getItem('settings.graphics.preset') === 'next-gen') {
+      setSettings({ graphics: { preset, ...presets['next-gen'] } })
+      return
+    }
     localStorage.setItem('settings.graphics.preset', 'custom')
     return
   }
-  setSettings({ graphics: { preset, ...presets[preset] } })
+  const graphics = { preset, ...presets[preset] }
+  setSettings(preset === 'next-gen' ? { graphics, fill: true, interiors3d: true } : { graphics })
 }
 
 const interiorsOverride = (): boolean | null => {
@@ -161,7 +191,7 @@ export const getSettings = (): Settings => {
     return snapshot
   }
   if (!hasStoredPreset()) {
-    setPreset(typeof matchMedia === 'function' && matchMedia('(any-pointer: coarse)').matches ? 'original' : 'hd')
+    setPreset(isTouchDevice() ? 'original' : 'next-gen')
   }
 
   const storedPreset = localStorage.getItem('settings.graphics.preset')
@@ -177,35 +207,39 @@ export const getSettings = (): Settings => {
   const musicVolume = Number.parseFloat(localStorage.getItem('settings.volume.music') ?? '1')
 
   const settings: Settings = {
-    graphics: {
-      preset,
-      realisticWater: graphicsOption('realisticWater', false),
-      sun: graphicsOption('sun', false),
-      hdTextures: graphicsOption('hdTextures', false),
-      pbrMaterials,
-      shadows: graphicsOption('shadows', false),
-      globalIllumination: graphicsOption('globalIllumination', pbrMaterials),
-      toneMapping: localStorage.getItem('settings.graphics.toneMapping') === 'filmic' ? 'filmic' : 'none',
-      textureFiltering: graphicsOption('textureFiltering', enhanced),
-      highDpi: graphicsOption('highDpi', enhanced),
-      distanceFog: graphicsOption('distanceFog', enhanced),
-      contactShadows: graphicsOption('contactShadows', enhanced),
-      grass: graphicsOption('grass', enhanced),
-      bloom: graphicsOption('bloom', postProcessing),
-      depthOfField: graphicsOption('depthOfField', postProcessing),
-      motionBlur: graphicsOption('motionBlur', enhanced),
-      ambientOcclusion: graphicsOption('ambientOcclusion', preset === 'next-gen'),
-      screenSpaceShadows: graphicsOption('screenSpaceShadows', postProcessing),
-      plasticEdges: graphicsOption('plasticEdges', postProcessing),
-      filmGrain: graphicsOption('filmGrain', postProcessing),
-    },
+    graphics:
+      preset === 'next-gen'
+        ? { preset, ...presets[preset] }
+        : {
+            preset,
+            realisticWater: graphicsOption('realisticWater', false),
+            sun: graphicsOption('sun', false),
+            hdTextures: graphicsOption('hdTextures', false),
+            pbrMaterials,
+            shadows: graphicsOption('shadows', false),
+            globalIllumination: graphicsOption('globalIllumination', pbrMaterials),
+            toneMapping: localStorage.getItem('settings.graphics.toneMapping') === 'filmic' ? 'filmic' : 'none',
+            textureFiltering: graphicsOption('textureFiltering', enhanced),
+            highDpi: graphicsOption('highDpi', enhanced),
+            distanceFog: graphicsOption('distanceFog', enhanced),
+            contactShadows: graphicsOption('contactShadows', enhanced),
+            grass: graphicsOption('grass', enhanced),
+            bloom: graphicsOption('bloom', postProcessing),
+            depthOfField: graphicsOption('depthOfField', postProcessing),
+            motionBlur: graphicsOption('motionBlur', enhanced),
+            ambientOcclusion: graphicsOption('ambientOcclusion', false),
+            screenSpaceShadows: graphicsOption('screenSpaceShadows', postProcessing),
+            plasticEdges: graphicsOption('plasticEdges', postProcessing),
+            filmGrain: graphicsOption('filmGrain', postProcessing),
+            temporalAntiAliasing: graphicsOption('temporalAntiAliasing', enhanced),
+          },
     musicVolume: Number.isNaN(musicVolume) ? 1 : musicVolume,
     music: flag('settings.music', true),
-    interiors3d: interiorsOverride() ?? flag('settings.interiors3d', false),
-    mouseWasd: flag('settings.mouseWasd', false),
+    interiors3d: interiorsOverride() ?? flag('settings.interiors3d', true),
+    mouseWasd: flag('settings.mouseWasd', !isTouchDevice()),
     pauseOnBlur: flag('settings.pauseOnBlur', true),
     freeRoam: flag('settings.freeRoam', false),
-    fill: flag('settings.fill', false),
+    fill: flag('settings.fill', preset === 'next-gen'),
   }
   if (snapshotDepth > 0) {
     snapshot = settings

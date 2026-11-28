@@ -3,9 +3,10 @@ import { engine, type NormalizedMouseEvent } from '../engine'
 import { type RotundaPortal, takeRotundaArrival } from '../interiors/arrivals.ts'
 import { CABIN_EYE, CABIN_FOV, cabinDoors, setCabinDoors } from '../interiors/rooms/elevator/cabin.ts'
 import { hallPose, hallToView, viewToHall } from '../interiors/rooms/rotunda/layout.ts'
-import { DOOR_PORTAL, DOOR_REST, DOOR_ROTOR, ELEVATOR_PORTAL, RING_EYE } from '../interiors/rooms/rotunda/ring.ts'
+import { CABIN_SCALE, DOOR_PORTAL, DOOR_REST, DOOR_ROTOR, ELEVATOR_PORTAL, RING_EYE } from '../interiors/rooms/rotunda/ring.ts'
 import { type RotundaView, viewCamera } from '../interiors/rooms/rotunda/view-camera.ts'
 import { cachedWorld, preloadWorld, switchWorld } from '../switch-world'
+import { snapshotObject } from './object-snapshot.ts'
 import type { WorldSpawn } from './world'
 
 export interface RotundaHost {
@@ -46,6 +47,7 @@ interface Tween {
 type Triple = readonly [number, number, number]
 
 const TURN_DURATION = 0.8
+const CABIN_DOOR_SECONDS = 0.9
 const PRESS_HOLD = 0.18
 const LOOK_AHEAD = 8
 const DOOR_SWEEP = 1.25
@@ -96,11 +98,12 @@ const DOOR_ENTRY: readonly (readonly [Triple, Triple])[] = [
   ],
 ]
 
-const CABIN_APPROACH = RING_EYE / 0.8
+const CABIN_APPROACH = RING_EYE / CABIN_SCALE
+const CABIN_RUN_UP = -2.9 / CABIN_SCALE
 
 const ELEVATOR_ENTRY: readonly (readonly [Triple, Triple])[] = [
   [
-    [0, CABIN_APPROACH, -3.6],
+    [0, CABIN_APPROACH, CABIN_RUN_UP],
     [0, CABIN_EYE + 0.15, 1.6],
   ],
   [
@@ -119,8 +122,8 @@ const ELEVATOR_EXIT: readonly (readonly [Triple, Triple])[] = [
     [0, CABIN_APPROACH - 0.1, -6],
   ],
   [
-    [0, CABIN_APPROACH, -3.6],
-    [0, CABIN_APPROACH - 0.15, -8],
+    [0, CABIN_APPROACH, CABIN_RUN_UP],
+    [0, CABIN_APPROACH - 0.15, CABIN_RUN_UP * 2],
   ],
 ]
 
@@ -133,6 +136,13 @@ const easeOut = (t: number): number => 1 - (1 - t) ** 3
 
 const easeIn = (t: number): number => t * t * (2 - t)
 
+const EMBLEM_FULL = THREE.MathUtils.degToRad(25)
+const EMBLEM_GONE = THREE.MathUtils.degToRad(70)
+
+const isRotundaView = (value: unknown): value is RotundaView => value === 'infomain' || value === 'infodoor' || value === 'infoscor' || value === 'elevbott'
+
+const horizontalForward = (quaternion: THREE.Quaternion, target: THREE.Vector3): THREE.Vector3 => target.set(0, 0, -1).applyQuaternion(quaternion).setY(0).normalize()
+
 const homePose = (view: RotundaView): Pose => {
   const pose = hallPose(view)
   return { ...pose, fov: viewCamera(view).fov }
@@ -141,26 +151,6 @@ const homePose = (view: RotundaView): Pose => {
 const keyOf = (pose: Pose): Key => ({ position: pose.position.clone(), target: pose.position.clone().addScaledVector(new THREE.Vector3(0, 0, -1).applyQuaternion(pose.quaternion), LOOK_AHEAD), fov: pose.fov })
 
 const PROXY_SOURCES = /(_world|^plants|^infoman)$/
-
-const snapshot = (source: THREE.Object3D): THREE.Object3D | null => {
-  if (source instanceof THREE.Light || source instanceof THREE.Camera || source instanceof THREE.BatchedMesh || source instanceof THREE.Sprite || !source.visible) {
-    return null
-  }
-  const copy = source instanceof THREE.Mesh ? new THREE.Mesh(source.geometry, source.material) : new THREE.Group()
-  copy.name = source.name
-  copy.position.copy(source.position)
-  copy.quaternion.copy(source.quaternion)
-  copy.scale.copy(source.scale)
-  copy.castShadow = source.castShadow
-  copy.receiveShadow = source.receiveShadow
-  for (const child of source.children) {
-    const childCopy = snapshot(child)
-    if (childCopy != null) {
-      copy.add(childCopy)
-    }
-  }
-  return copy
-}
 
 const NEIGHBORS: Record<RotundaView, RotundaView[]> = {
   infomain: ['infoscor', 'elevbott', 'infodoor'],
@@ -181,6 +171,9 @@ export class RotundaWalker {
   private _doorRotor: THREE.Object3D | null = null
   private _cabin: THREE.Object3D | null = null
   private _cabinDoors: THREE.Object3D[] = []
+  private _cabinOpen = 0
+  private _emblems: { mesh: THREE.Mesh; material: THREE.Material; forward: THREE.Vector3 }[] = []
+  private readonly _forward = new THREE.Vector3()
   private _pose: Pose | null = null
   private _tween: Tween | null = null
   private _release = 0
@@ -216,6 +209,22 @@ export class RotundaWalker {
     this._doorRotor = model?.getObjectByName(DOOR_ROTOR) ?? null
     this._cabin = model?.getObjectByName(ELEVATOR_PORTAL) ?? null
     this._cabinDoors = this._cabin == null ? [] : cabinDoors(this._cabin)
+    this._emblems = []
+    model?.traverse(object => {
+      const view: unknown = object.userData.emblemView
+      if (object instanceof THREE.Mesh && isRotundaView(view) && object.material instanceof THREE.Material) {
+        this._emblems.push({ mesh: object, material: object.material, forward: horizontalForward(homePose(view).quaternion, new THREE.Vector3()) })
+      }
+    })
+  }
+
+  private fadeEmblems(pose: Pose): void {
+    horizontalForward(pose.quaternion, this._forward)
+    for (const emblem of this._emblems) {
+      const opacity = 1 - THREE.MathUtils.smoothstep(this._forward.angleTo(emblem.forward), EMBLEM_FULL, EMBLEM_GONE)
+      emblem.material.opacity = opacity
+      emblem.mesh.visible = opacity > 0.01
+    }
   }
 
   public activate(): void {
@@ -230,7 +239,7 @@ export class RotundaWalker {
     if (this._doorRotor != null) {
       this._doorRotor.rotation.y = DOOR_REST
     }
-    setCabinDoors(this._cabinDoors, 0)
+    this.openCabinDoors(0)
     const arrival = takeRotundaArrival()
     if (arrival === 'door') {
       void this.arriveThroughDoor()
@@ -263,7 +272,7 @@ export class RotundaWalker {
       proxy.name = `proxy:${view}`
       hallToView(this.view).multiply(viewToHall(view)).decompose(proxy.position, proxy.quaternion, proxy.scale)
       for (const child of source.scene.children) {
-        const copy = PROXY_SOURCES.test(child.name) ? snapshot(child) : null
+        const copy = PROXY_SOURCES.test(child.name) ? snapshotObject(child) : null
         if (copy != null) {
           proxy.add(copy)
         }
@@ -309,7 +318,25 @@ export class RotundaWalker {
     const keys = this.keys(anchor, ELEVATOR_ENTRY, CABIN_FOV)
     keys[0].fov = this._pose?.fov ?? CABIN_FOV
     keys[1].fov = THREE.MathUtils.lerp(keys[0].fov, CABIN_FOV, 0.45)
-    return this.travel(keys, 2.4, ease, t => setCabinDoors(this._cabinDoors, ease(Math.min(1, t / 0.4))))
+    const open = this._cabinOpen
+    return this.travel(keys, 2.4, ease, t => this.openCabinDoors(Math.max(open, ease(Math.min(1, t / 0.4)))))
+  }
+
+  private openCabinDoors(open: number): void {
+    this._cabinOpen = open
+    setCabinDoors(this._cabinDoors, open)
+  }
+
+  public callElevator(): Promise<void> | null {
+    if (this._model == null || this._cabin == null || this._leaving) {
+      return null
+    }
+    const home = this._pose ?? homePose(this.view)
+    return this.start(CABIN_DOOR_SECONDS, (t, pose) => {
+      pose.position.copy(home.position)
+      pose.quaternion.copy(home.quaternion)
+      this.openCabinDoors(ease(t))
+    })
   }
 
   private async arriveThroughDoor(): Promise<void> {
@@ -471,6 +498,7 @@ export class RotundaWalker {
     if (pose == null) {
       return
     }
+    this.fadeEmblems(pose)
     const camera = this._host.camera
     camera.position.copy(pose.position).applyMatrix4(this._toView)
     camera.quaternion.copy(this._toViewRotation).multiply(pose.quaternion)

@@ -20,9 +20,9 @@ const TINTS: Record<Kind, readonly (readonly [THREE.ColorRepresentation, number]
     ['#b08240', 0.64],
     ['#7c806e', 0.5],
   ],
-  pane: [['#ffb23e', 0.6]],
-  beam: [['#eef4ff', 0.55]],
-  lamp: [['#ffdfa2', 3.2]],
+  pane: [['#ffb23e', 1.2]],
+  beam: [['#eef4ff', 1.1]],
+  lamp: [['#ffdfa2', 6.4]],
 }
 
 const LAMP_LIGHT = '#ffd49a'
@@ -30,9 +30,9 @@ const LAMP_POWER = 34
 const LAMP_REACH = 22
 const LAMP_DROP = 0.35
 const POOL_RADIUS = 7.5
-const POOL_STRENGTH = 0.5
+const POOL_STRENGTH = 1
 const SPILL_LIGHT = '#ffb866'
-const SPILL_STRENGTH = 0.06
+const SPILL_STRENGTH = 0.12
 const SPILL_MARGIN = 2.5
 const POOLED_LIGHTS = 3
 const LIGHT_FADE_START = 45
@@ -77,7 +77,23 @@ const poolTexture = (): THREE.Texture => {
 }
 
 const overlayMaterial = (map: THREE.Texture | null = null): THREE.MeshBasicMaterial =>
-  new THREE.MeshBasicMaterial({ map, color: '#000000', blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, visible: false })
+  new THREE.MeshBasicMaterial({
+    map,
+    color: '#000000',
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    visible: false,
+  })
 
 const hash = (text: string): number => {
   let value = 0

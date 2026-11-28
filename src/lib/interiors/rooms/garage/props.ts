@@ -1,34 +1,43 @@
 import * as THREE from 'three'
 import { group, mesh, studs } from '../../kit/bricks.ts'
-import { box, cone, cylinder, extrude, lathe, merge, polygon, roundedBox, sweep, transform, tube } from '../../kit/geometry.ts'
+import { box, cone, cylinder, extrude, lathe, merge, polygon, reusedGeometry, roundedBox, sweep, transform, tube } from '../../kit/geometry.ts'
 import { chrome, emissive, paint, plastic, printed, rubber } from '../../kit/materials.ts'
 import { radioPanelTexture } from './textures.ts'
 
 const TOOL_GRAY = '#3c3f43'
 
+const tireCasing = (radius: number, width: number): THREE.BufferGeometry =>
+  reusedGeometry(`tire-casing:${radius}:${width}`, () => {
+    const inner = radius * 0.38
+    const profile: [number, number][] = []
+    const steps = 10
+    for (let n = 0; n <= steps; ++n) {
+      const angle = -Math.PI / 2 + (Math.PI * n) / steps
+      profile.push([radius - width * 0.18 + Math.cos(angle) * width * 0.18, (Math.sin(angle) * width) / 2])
+    }
+    return transform(lathe([[inner, -width * 0.42], [inner + width * 0.08, -width * 0.48], ...profile, [inner + width * 0.08, width * 0.48], [inner, width * 0.42]], 64), { rx: Math.PI / 2 })
+  })
+
+const tireKnobs = (radius: number, width: number): THREE.BufferGeometry =>
+  reusedGeometry(`tire-knobs:${radius}:${width}`, () => {
+    const knobs: THREE.BufferGeometry[] = []
+    const count = 22
+    for (let n = 0; n < count; ++n) {
+      const angle = (n / count) * Math.PI * 2
+      for (const side of [-1, 1]) {
+        const offset = side * width * 0.22
+        const shift = side > 0 ? 0 : Math.PI / count
+        knobs.push(transform(roundedBox(radius * 0.17, radius * 0.11, width * 0.4, radius * 0.03, 1), { rz: angle + shift, z: offset }).translate(Math.cos(angle + shift + Math.PI / 2) * radius * 1.0, Math.sin(angle + shift + Math.PI / 2) * radius * 1.0, 0))
+      }
+    }
+    return merge(knobs)
+  })
+
 export const knobbyTire = (radius: number, width: number, options: { hub?: boolean } = {}): THREE.Group => {
   const result = group('tire')
-  const inner = radius * 0.38
-  const profile: [number, number][] = []
-  const steps = 10
-  for (let n = 0; n <= steps; ++n) {
-    const angle = -Math.PI / 2 + (Math.PI * n) / steps
-    profile.push([radius - width * 0.18 + Math.cos(angle) * width * 0.18, (Math.sin(angle) * width) / 2])
-  }
-  const casing = lathe([[inner, -width * 0.42], [inner + width * 0.08, -width * 0.48], ...profile, [inner + width * 0.08, width * 0.48], [inner, width * 0.42]], 64)
   const rubberMaterial = rubber('#1b1b1d', 0.72)
-  result.add(mesh(transform(casing, { rx: Math.PI / 2 }), rubberMaterial))
-  const knobs: THREE.BufferGeometry[] = []
-  const count = 22
-  for (let n = 0; n < count; ++n) {
-    const angle = (n / count) * Math.PI * 2
-    for (const side of [-1, 1]) {
-      const offset = side * width * 0.22
-      const shift = side > 0 ? 0 : Math.PI / count
-      knobs.push(transform(roundedBox(radius * 0.17, radius * 0.11, width * 0.4, radius * 0.03, 1), { rz: angle + shift, z: offset }).translate(Math.cos(angle + shift + Math.PI / 2) * radius * 1.0, Math.sin(angle + shift + Math.PI / 2) * radius * 1.0, 0))
-    }
-  }
-  result.add(mesh(merge(knobs), rubberMaterial))
+  result.add(mesh(tireCasing(radius, width), rubberMaterial))
+  result.add(mesh(tireKnobs(radius, width), rubberMaterial))
   if (options.hub !== false) {
     const hub = plastic('#a9adb0', { roughness: 0.35 })
     result.add(mesh(transform(cylinder(radius * 0.4, width * 0.7, 0.02, 48), { rx: Math.PI / 2, z: width * 0.35 }), hub))

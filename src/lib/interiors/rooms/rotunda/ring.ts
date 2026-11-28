@@ -4,8 +4,8 @@ import { canvasTexture, circle, drawInfoGlyph } from '../../kit/decals.ts'
 import { cylinder, merge, ring, roundedBox, transform } from '../../kit/geometry.ts'
 import { decal, glass, plastic } from '../../kit/materials.ts'
 import { compensateLightScale, point } from '../../kit/room.ts'
-import { buildCabin, CABIN_CENTER, CABIN_DOOR_HEIGHT, CABIN_RADIUS, CABIN_SHELL } from '../elevator/cabin.ts'
-import { BLUE, shadeLamp } from './parts.ts'
+import { buildCabin, CABIN_CENTER, CABIN_DOOR_ANGLE, CABIN_DOOR_HEIGHT, CABIN_RADIUS, CABIN_SHELL } from '../elevator/cabin.ts'
+import { BLUE, floorEmblem, shadeLamp } from './parts.ts'
 
 export type RingView = 'infodoor' | 'elevbott'
 
@@ -14,6 +14,12 @@ const HEIGHT = 2.28
 const RADIUS = 4.15
 const SECTOR_ANGLE = { elevator: Math.PI / 2, door: Math.PI } as const
 export const DOOR_REST = 0.45
+const DOOR_SCALE = 0.92
+const SHAFT_HEIGHT = 2.2
+const DOME = 0.24
+const CANOPY_INNER = 2
+const CANOPY_SPAN = Math.PI / 3
+const CANOPY_OVERLAP = THREE.MathUtils.degToRad(14)
 
 const VIEWS: Record<RingView, { x: number; z: number; angle: number }> = {
   elevbott: { x: 0.08, z: -13.37, angle: SECTOR_ANGLE.elevator },
@@ -106,13 +112,60 @@ const studColumn = (height: number, pitch: number, radius: number): THREE.Buffer
   return merge(parts)
 }
 
+const canopy = (sectorAngle: number, ceiling: CeilingAt, from: number, to: number): THREE.Mesh => {
+  const positions: number[] = []
+  const indices: number[] = []
+  const steps = 24
+  const outer = RADIUS + 0.1
+  const soffit = (radius: number): number => HEIGHT + DOME * (RADIUS - radius)
+  const top = (x: number, z: number): number => {
+    const ring = new THREE.Vector3(x, 0, z).applyAxisAngle(UP, sectorAngle)
+    return ceiling(ring.x, ring.z) + 0.1
+  }
+  for (let n = 0; n <= steps; ++n) {
+    const angle = from + ((to - from) * n) / steps
+    const sin = Math.sin(angle)
+    const cos = Math.cos(angle)
+    positions.push(sin * outer, soffit(outer), cos * outer, sin * CANOPY_INNER, soffit(CANOPY_INNER), cos * CANOPY_INNER, sin * CANOPY_INNER, top(sin * CANOPY_INNER, cos * CANOPY_INNER), cos * CANOPY_INNER)
+    if (n > 0) {
+      const a = (n - 1) * 3
+      const b = n * 3
+      indices.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2)
+    }
+  }
+  for (const edge of [0, steps]) {
+    const base = positions.length / 3
+    const angle = from + ((to - from) * edge) / steps
+    const sin = Math.sin(angle)
+    const cos = Math.cos(angle)
+    positions.push(sin * outer, soffit(outer), cos * outer, sin * CANOPY_INNER, soffit(CANOPY_INNER), cos * CANOPY_INNER, sin * CANOPY_INNER, top(sin * CANOPY_INNER, cos * CANOPY_INNER), cos * CANOPY_INNER, sin * outer, top(sin * outer, cos * outer), cos * outer)
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  const result = mesh(geometry, new THREE.MeshStandardMaterial({ color: '#5b84d6', roughness: 0.9, side: THREE.DoubleSide }), {}, 'canopy')
+  result.castShadow = false
+  result.userData.pickThrough = true
+  return result
+}
+
+const EMBLEM_RADIUS = 1.38
+
+const sectorEmblem = (view: RingView, angle: number): THREE.Mesh => {
+  const emblem = floorEmblem(EMBLEM_RADIUS, Math.PI - angle)
+  emblem.userData.emblemView = view
+  return emblem
+}
+
 export const ELEVATOR_PORTAL = 'elevator cabin'
 export const DOOR_PORTAL = 'door portal'
 export const DOOR_ROTOR = 'door rotor'
 export const RING_EYE = 1.66
 
-const CABIN_SCALE = 0.8
-const SHAFT = (CABIN_RADIUS + CABIN_SHELL) * CABIN_SCALE + 0.06
+export const CABIN_SCALE = 0.62
+const SHAFT = (CABIN_RADIUS + CABIN_SHELL) * CABIN_SCALE + 0.015
 
 const openCylinder = (radius: number, height: number, from: number, to: number): THREE.CylinderGeometry => new THREE.CylinderGeometry(radius, radius, height, Math.max(12, Math.ceil(((to - from) / Math.PI) * 36)), 1, true, from, to - from)
 
@@ -123,27 +176,29 @@ export const elevatorSector = (controls: Map<string, THREE.Object3D>, ceiling: C
   disk.add(mesh(cylinder(SHAFT + 0.04, 0.03, 0.01, 64), plastic('#151515'), {}))
   disk.add(mesh(cylinder(SHAFT - 0.04, 0.035, 0.008, 64), plastic('#e2b81c', { roughness: 0.35 }), {}))
   sector.add(disk)
-  const opening = THREE.MathUtils.degToRad(44)
+  const opening = THREE.MathUtils.degToRad(68)
   const blue = plastic(BLUE, { roughness: 0.35, side: THREE.DoubleSide })
-  sector.add(mesh(openCylinder(SHAFT, HEIGHT, Math.PI + opening, Math.PI * 3 - opening), blue, { y: HEIGHT / 2, z: center }, 'shaft'))
+  sector.add(mesh(openCylinder(SHAFT, SHAFT_HEIGHT, Math.PI + opening, Math.PI * 3 - opening), blue, { y: SHAFT_HEIGHT / 2, z: center }, 'shaft'))
+  const doorTop = CABIN_DOOR_HEIGHT * CABIN_SCALE + 0.05
+  const jamb = CABIN_DOOR_ANGLE + 0.03
+  const lining = plastic('#7a0c14', { roughness: 0.45, side: THREE.DoubleSide })
   for (const sign of [1, -1]) {
     const angle = Math.PI + sign * opening
-    const pilaster = group('pilaster', { x: Math.sin(angle) * (SHAFT - 0.03), z: center + Math.cos(angle) * (SHAFT - 0.03), ry: angle })
-    pilaster.add(mesh(roundedBox(0.2, HEIGHT, 0.2, 0.03), plastic(BLUE, { roughness: 0.35 }), { y: HEIGHT / 2 }))
-    pilaster.add(mesh(studColumn(HEIGHT, 0.2, 0.07), plastic(BLUE, { roughness: 0.35 }), { x: sign * -0.1 }))
-    const trim = group('trim', { x: Math.sin(angle - sign * 0.14) * (SHAFT - 0.05), z: center + Math.cos(angle - sign * 0.14) * (SHAFT - 0.05), ry: angle - sign * 0.14 })
-    trim.add(mesh(roundedBox(0.16, HEIGHT - 0.4, 0.1, 0.02), plastic('#7a0c14', { roughness: 0.45 }), { y: (HEIGHT - 0.4) / 2 }))
-    sector.add(pilaster, trim)
+    const pilaster = group('pilaster', { x: Math.sin(angle) * (SHAFT - 0.04), z: center + Math.cos(angle) * (SHAFT - 0.04), ry: angle })
+    pilaster.add(mesh(roundedBox(0.2, SHAFT_HEIGHT, 0.2, 0.03), plastic(BLUE, { roughness: 0.35 }), { y: SHAFT_HEIGHT / 2 }))
+    pilaster.add(mesh(studColumn(SHAFT_HEIGHT, 0.2, 0.07), plastic(BLUE, { roughness: 0.35 }), { x: sign * -0.1 }))
+    sector.add(pilaster)
+    const from = Math.PI + (sign > 0 ? jamb : -opening)
+    sector.add(mesh(openCylinder(SHAFT + 0.012, doorTop, from, from + opening - jamb), lining, { y: doorTop / 2, z: center }, 'shaft lining'))
   }
-  const doorTop = CABIN_DOOR_HEIGHT * CABIN_SCALE + 0.06
-  sector.add(mesh(openCylinder(SHAFT + 0.02, HEIGHT - doorTop, Math.PI - opening, Math.PI + opening), blue, { y: (HEIGHT + doorTop) / 2, z: center }, 'lintel'))
-  sector.add(mesh(new THREE.CircleGeometry(0.14, 40), decal(upBadge(), { roughness: 0.3 }), { y: (HEIGHT + doorTop) / 2 + 0.02, z: center - SHAFT - 0.035, ry: Math.PI }, 'up badge'))
-  sector.add(mesh(new THREE.TorusGeometry(SHAFT + 0.17, 0.05, 10, 96), plastic('#141414'), { y: HEIGHT - 0.06, z: center, rx: Math.PI / 2 }, 'shaft ring'))
-  sector.add(mesh(ring(SHAFT + 0.17, SHAFT - 0.02, 0.05, 0, Math.PI * 2, 96), plastic('#8a7420', { roughness: 0.5 }), { y: HEIGHT - 0.1, z: center }, 'shaft flange'))
+  sector.add(mesh(openCylinder(SHAFT + 0.02, SHAFT_HEIGHT - doorTop, Math.PI - opening, Math.PI + opening), blue, { y: (SHAFT_HEIGHT + doorTop) / 2, z: center }, 'lintel'))
+  sector.add(mesh(new THREE.CircleGeometry(0.14, 40), decal(upBadge(), { roughness: 0.3 }), { y: 1.91, z: center - SHAFT - 0.035, ry: Math.PI }, 'up badge'))
+  sector.add(mesh(new THREE.TorusGeometry(SHAFT + 0.17, 0.05, 10, 96), plastic('#141414'), { y: SHAFT_HEIGHT - 0.06, z: center, rx: Math.PI / 2 }, 'shaft ring'))
+  sector.add(mesh(ring(SHAFT + 0.17, SHAFT - 0.02, 0.05, 0, Math.PI * 2, 96), plastic('#8a7420', { roughness: 0.5 }), { y: SHAFT_HEIGHT - 0.1, z: center }, 'shaft flange'))
 
   const car = group('ElevBott_Elevator_Ctl')
-  const cabin = buildCabin({ lights: 'local', screen: true })
-  cabin.position.set(0, 0.08, center - CABIN_CENTER * CABIN_SCALE)
+  const cabin = buildCabin({ window: true })
+  cabin.position.set(0, 0.05, center - CABIN_CENTER * CABIN_SCALE)
   cabin.scale.setScalar(CABIN_SCALE)
   compensateLightScale(cabin, CABIN_SCALE)
   car.add(cabin)
@@ -151,12 +206,13 @@ export const elevatorSector = (controls: Map<string, THREE.Object3D>, ceiling: C
   sector.add(car)
 
   for (const [from, to] of [
-    [23.5, 39.5],
-    [-39.5, -23.5],
+    [18, 35],
+    [-35, -18],
   ]) {
     sector.add(windowPanel(from, to, 0.48, 1.86))
   }
   sector.add(ceilingLamp(SECTOR_ANGLE.elevator, 33, 3.75, ELEVATOR_LAMP, ceiling), ceilingLamp(SECTOR_ANGLE.elevator, -33, 3.75, ELEVATOR_LAMP, ceiling))
+  sector.add(sectorEmblem('elevbott', SECTOR_ANGLE.elevator), canopy(SECTOR_ANGLE.elevator, ceiling, -CANOPY_SPAN, CANOPY_SPAN + CANOPY_OVERLAP))
   return sector
 }
 
@@ -264,37 +320,40 @@ const infoBadgeTexture = (): THREE.Texture =>
 export const doorSector = (controls: Map<string, THREE.Object3D>, ceiling: CeilingAt): THREE.Group => {
   const sector = sectorFrame('door sector', SECTOR_ANGLE.door)
   const center = 4.06
+  const body = group('door body', { z: center * (1 - DOOR_SCALE) })
+  body.scale.setScalar(DOOR_SCALE)
+  sector.add(body)
   const radius = 1.56
   const disk = group('door base', { z: center })
   disk.add(mesh(cylinder(1.6, 0.03, 0.01, 72), plastic('#111111'), {}))
   const halfDisk = (color: string, start: number): THREE.Mesh => mesh(transform(new THREE.CircleGeometry(1.45, 48, start, Math.PI), { rx: -Math.PI / 2 }), plastic(color, { roughness: 0.4 }), { y: 0.036 })
   disk.add(halfDisk('#e4b812', -Math.PI / 2), halfDisk('#7da82a', Math.PI / 2))
-  sector.add(disk)
+  body.add(disk)
   const opening = Math.asin(1.1 / radius)
   const housingMaterial = plastic(BLUE, { roughness: 0.35, side: THREE.DoubleSide })
   for (const from of [opening, Math.PI + opening]) {
-    sector.add(mesh(openCylinder(radius, HEIGHT, from, from + Math.PI - opening * 2), housingMaterial, { y: HEIGHT / 2, z: center }, 'housing'))
+    body.add(mesh(openCylinder(radius, HEIGHT, from, from + Math.PI - opening * 2), housingMaterial, { y: HEIGHT / 2, z: center }, 'housing'))
   }
   for (const sign of [1, -1]) {
     const angle = Math.PI + sign * opening
     const pilaster = group('pilaster', { x: Math.sin(angle) * radius, z: center + Math.cos(angle) * radius, ry: angle })
     pilaster.add(mesh(roundedBox(0.16, HEIGHT, 0.16, 0.03), plastic(BLUE, { roughness: 0.35 }), { y: HEIGHT / 2 }))
     pilaster.add(mesh(studColumn(HEIGHT - 0.4, 0.17, 0.065), plastic(BLUE, { roughness: 0.35 }), { x: sign * 0.12, z: 0.02 }))
-    sector.add(pilaster)
+    body.add(pilaster)
     const outerStuds = group('studs', { x: Math.sin(Math.PI + sign * 1.45) * (radius + 0.02), z: center + Math.cos(Math.PI + sign * 1.45) * (radius + 0.02), ry: Math.PI + sign * 1.45 })
     outerStuds.add(mesh(studColumn(HEIGHT - 0.4, 0.17, 0.065), plastic(BLUE, { roughness: 0.35 })))
-    sector.add(outerStuds)
+    body.add(outerStuds)
   }
   for (const middle of [Math.PI, 0]) {
-    sector.add(mesh(openCylinder(radius + 0.02, 0.48, middle - opening, middle + opening), housingMaterial, { y: HEIGHT - 0.24, z: center }, 'door band'))
+    body.add(mesh(openCylinder(radius + 0.02, 0.48, middle - opening, middle + opening), housingMaterial, { y: HEIGHT - 0.24, z: center }, 'door band'))
   }
-  sector.add(mesh(new THREE.TorusGeometry(radius + 0.2, 0.05, 10, 96), plastic('#141414'), { y: HEIGHT - 0.06, z: center, rx: Math.PI / 2 }, 'housing ring'))
-  sector.add(mesh(ring(radius + 0.2, radius - 0.02, 0.05, 0, Math.PI * 2, 96), plastic('#8a7420', { roughness: 0.5 }), { y: HEIGHT - 0.1, z: center }, 'housing flange'))
+  body.add(mesh(new THREE.TorusGeometry(radius + 0.2, 0.05, 10, 96), plastic('#141414'), { y: HEIGHT - 0.06, z: center, rx: Math.PI / 2 }, 'housing ring'))
+  body.add(mesh(ring(radius + 0.2, radius - 0.02, 0.05, 0, Math.PI * 2, 96), plastic('#8a7420', { roughness: 0.5 }), { y: HEIGHT - 0.1, z: center }, 'housing flange'))
   const info = group('Info_Ctl', { y: HEIGHT - 0.26, z: center - radius - 0.04 })
   info.add(mesh(transform(cylinder(0.17, 0.04, 0.01, 40), { rx: Math.PI / 2, z: 0.02 }), plastic('#7dc0f0', { roughness: 0.3 })))
   info.add(mesh(new THREE.CircleGeometry(0.165, 40), decal(infoBadgeTexture(), { roughness: 0.3 }), { z: -0.021, ry: Math.PI }))
   controls.set('Info_Ctl', info)
-  sector.add(info)
+  body.add(info)
 
   const door = group('Door_Ctl', { z: center })
   const rotor = group(DOOR_ROTOR, { ry: DOOR_REST })
@@ -307,17 +366,17 @@ export const doorSector = (controls: Map<string, THREE.Object3D>, ceiling: Ceili
   rotor.add(mesh(cylinder(0.06, wingHeight, 0.01, 16), plastic('#5e0810'), {}))
   door.add(rotor)
   controls.set('Door_Ctl', door)
-  sector.add(door)
+  body.add(door)
   const frame = plastic('#5e0810', { roughness: 0.35 })
   for (const side of [-1, 1]) {
     for (const sign of [1, -1]) {
-      sector.add(mesh(roundedBox(0.09, wingHeight + 0.05, 0.09, 0.02), frame, { x: sign * 1.12, y: (wingHeight + 0.05) / 2, z: center + side * 1.14 }))
+      body.add(mesh(roundedBox(0.09, wingHeight + 0.05, 0.09, 0.02), frame, { x: sign * 1.12, y: (wingHeight + 0.05) / 2, z: center + side * 1.14 }))
     }
-    sector.add(mesh(roundedBox(2.3, 0.1, 0.1, 0.02), frame, { y: wingHeight + 0.05, z: center + side * 1.14 }))
+    body.add(mesh(roundedBox(2.3, 0.1, 0.1, 0.02), frame, { y: wingHeight + 0.05, z: center + side * 1.14 }))
   }
-  sector.add(mesh(cylinder(radius + 0.02, 0.06, 0.01, 72), plastic('#0c2f9c', { roughness: 0.4 }), { y: wingHeight + 0.1, z: center }, 'housing ceiling'))
-  sector.add(doorstep(center, radius))
-  sector.add(group(DOOR_PORTAL, { z: center }))
+  body.add(mesh(cylinder(radius + 0.02, 0.06, 0.01, 72), plastic('#0c2f9c', { roughness: 0.4 }), { y: wingHeight + 0.1, z: center }, 'housing ceiling'))
+  body.add(doorstep(center, radius))
+  body.add(group(DOOR_PORTAL, { z: center }))
   for (const [from, to] of [
     [24, 38],
     [-38, -24],
@@ -325,6 +384,7 @@ export const doorSector = (controls: Map<string, THREE.Object3D>, ceiling: Ceili
     sector.add(windowPanel(from, to, 0.62, 1.82))
   }
   sector.add(ceilingLamp(SECTOR_ANGLE.door, 33, 3.2, DOOR_LAMP, ceiling), ceilingLamp(SECTOR_ANGLE.door, -33, 3.2, DOOR_LAMP, ceiling))
+  sector.add(sectorEmblem('infodoor', SECTOR_ANGLE.door), canopy(SECTOR_ANGLE.door, ceiling, -CANOPY_SPAN - CANOPY_OVERLAP, CANOPY_SPAN))
   return sector
 }
 

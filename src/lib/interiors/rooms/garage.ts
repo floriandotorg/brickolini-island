@@ -5,15 +5,23 @@ import { box, cylinder, extrude, merge, polygon, roundedBox, transform } from '.
 import { islandMap } from '../kit/island-map.ts'
 import { decal, emissive, glass, paint, plastic, printed } from '../kit/materials.ts'
 import { spot } from '../kit/room.ts'
+import { inSteps } from '../kit/steps.ts'
 import { tagControl, tagImage, tagPressed } from '../tags.ts'
 import { lightBeam } from './garage/beam.ts'
 import { canShelf, crate, deskChair, dunebuggy, extinguisher, floorJack, knobbyTire, lyingTires, mug, radio, spotHousing, toolCabinet, toolRack } from './garage/props.ts'
 import { calendarTexture, emblemTexture, floorTexture, infoSignTexture, mapBoardTexture, wheelSignTexture } from './garage/textures.ts'
 import { brickWall, type Rect } from './garage/wall.ts'
+import { frameToMainPoint, GAS_STATION_ROOM, WORKSHOP } from './pivot.ts'
 
-const FLOOR = -2.68
-const BACK = 6.75
-const CEILING = 8.2
+const FLOOR = WORKSHOP.floor
+const BACK = WORKSHOP.back
+const ENTRANCE_CORNER = frameToMainPoint('garage', GAS_STATION_ROOM.corner, GAS_STATION_ROOM.ceiling, 0)
+const FAR_CORNER = frameToMainPoint('garage', GAS_STATION_ROOM.left, 0, 0)
+const ROOF = ENTRANCE_CORNER.y
+const ROOM_LEFT = ENTRANCE_CORNER.x
+const ROOM_RIGHT = FAR_CORNER.x
+const ROOM_FRONT = FAR_CORNER.z
+const FLOOR_TILE = 40 / 6
 const RED = '#c20a0a'
 const BLUE = '#0a3db4'
 const YELLOW = '#e2a50c'
@@ -79,20 +87,24 @@ const keyGobo = (): THREE.Texture =>
     }
   })
 
-const shell = (room: THREE.Group): void => {
+const floor = (room: THREE.Group): void => {
   const floorMap = floorTexture()
-  floorMap.repeat.set(6, 6)
-  room.add(mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#77736f', map: floorMap, roughness: 0.82, metalness: 0 }), { x: 1.4, y: FLOOR, z: -4 }, 'floor'))
-  room.add(mesh(new THREE.PlaneGeometry(40, 30).rotateX(Math.PI / 2), paint('#59606c', 0.9), { x: 1.4, y: CEILING, z: -6 }, 'ceiling'))
+  const width = ROOM_LEFT - ROOM_RIGHT + 2
+  const depth = BACK - ROOM_FRONT + 2
+  floorMap.repeat.set(width / FLOOR_TILE, depth / FLOOR_TILE)
+  room.add(mesh(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#77736f', map: floorMap, roughness: 0.82, metalness: 0 }), { x: (ROOM_LEFT + ROOM_RIGHT) / 2, y: FLOOR, z: (BACK + ROOM_FRONT) / 2 }, 'floor'))
+}
+
+const shell = (room: THREE.Group): void => {
   const steel = plastic('#6d747e', { roughness: 0.45, clearcoat: 0 })
   const girder = (length: number): THREE.BufferGeometry => merge([transform(box(0.36, 0.05, length), { y: 0.2 }), transform(box(0.05, 0.36, length), {}), transform(box(0.36, 0.05, length), { y: -0.2 })])
-  room.add(mesh(transform(girder(34), { ry: Math.PI / 2 }), steel, { x: 1, y: CEILING - 1.2, z: BACK - 0.3 }, 'wall girder'))
-  for (const x of [-9, -3, 3, 9, 15]) {
-    room.add(mesh(girder(20), steel, { x, y: CEILING - 0.5, z: BACK - 10 }, 'roof girder'))
+  room.add(mesh(transform(girder(ROOM_LEFT - ROOM_RIGHT), { ry: Math.PI / 2 }), steel, { x: (ROOM_LEFT + ROOM_RIGHT) / 2, y: ROOF - 0.3, z: BACK - 0.3 }, 'wall girder'))
+  for (let x = -9; x < ROOM_LEFT; x += 6) {
+    room.add(mesh(girder(BACK - ROOM_FRONT), steel, { x, y: ROOF - 0.3, z: (BACK + ROOM_FRONT) / 2 }, 'roof girder'))
   }
   room.add(
     brickWall({
-      area: { left: -16, right: 18, bottom: FLOOR, top: CEILING },
+      area: { left: ROOM_RIGHT - 0.3, right: ROOM_LEFT + 0.3, bottom: FLOOR, top: ROOF },
       plane: BACK,
       brickWidth: 1.28,
       brickHeight: 0.384,
@@ -103,8 +115,6 @@ const shell = (room: THREE.Group): void => {
       mortar: paint('#c9b089', 0.9),
     }),
   )
-  room.add(mesh(box(0.4, CEILING - FLOOR, 40), paint(WALL, 0.7), { x: 18.2, y: (CEILING + FLOOR) / 2, z: -10 }))
-  room.add(mesh(box(0.4, CEILING - FLOOR, 40), paint(WALL, 0.7), { x: -16.2, y: (CEILING + FLOOR) / 2, z: -10 }))
 }
 
 const curvedSlopeProfile = (): [number, number][] => {
@@ -338,9 +348,8 @@ const doorBay = (room: THREE.Group): THREE.Group => {
   glow.rotation.y = Math.PI
   glow.position.z = -0.2
   lamp.add(glow)
-  const bayLight = new THREE.PointLight('#dfe8ff', 5, 8, 2)
-  lamp.add(bayLight)
   bay.add(lamp)
+  bay.add(spot('#dfe8ff', 14, { x: -4.25, y: 0.75, z: BACK + 3.4 }, { x: -4.0, y: FLOOR, z: BACK + 1.6 }, { angle: 75, penumbra: 1, distance: 8 }))
   control.add(bay)
   const sign = group('wheel sign', facing({ x: -3.69, y: 1.94, z: BACK - 0.06 }))
   sign.add(mesh(transform(cylinder(0.58, 0.08, 0.02, 64), { rx: Math.PI / 2 }), plastic('#5b5f63', { roughness: 0.35 }), { z: 0.0 }))
@@ -429,30 +438,38 @@ const emblem = (room: THREE.Group): void => {
   room.add(mesh(new THREE.CircleGeometry(1.9, 96), decal(emblemTexture(), { roughness: 0.45, clearcoat: 0.3 }), { x: 1.42, y: FLOOR + 0.004, z: -0.28, rx: -Math.PI / 2, ry: Math.PI }, 'emblem'))
 }
 
-export const buildGarage = (): THREE.Group => {
-  const room = group('garage')
-  shell(room)
-  room.add(platform(LEFT_PLATFORM.inner, LEFT_PLATFORM.outer, 1))
-  room.add(platform(RIGHT_PLATFORM.inner, RIGHT_PLATFORM.outer, -1))
-  room.add(signPost('left arrow', 'left', { x: 4.15, y: PLATFORM_TOP - 0.14, z: 1.45 }))
-  room.add(signPost('right arrow', 'right', { x: -1.42, y: PLATFORM_TOP - 0.14, z: 1.8 }))
-  desk(room)
-  gantry(room)
-  mapBoard(room)
-  wallDecor(room)
-  doorBay(room)
-  room.add(infoSign())
-  room.add(radioBox())
-  furniture(room)
-  emblem(room)
-  widescreenProps(room)
-  room.add(new THREE.HemisphereLight('#6a88cc', '#77706a', 0.9))
-  room.add(spot('#ffe9c8', 300, { x: 8, y: 0.3, z: -4 }, { x: 0.8, y: 2.9, z: BACK }, { angle: 50, penumbra: 0.3, shadow: true, mapSize: 2048, radius: 5, map: keyGobo() }))
-  room.add(spot('#f2ecdf', 170, { x: -5, y: 0.5, z: -3 }, { x: -3.5, y: -2.0, z: BACK }, { angle: 26, penumbra: 0.9 }))
-  room.add(spot('#f4f0ea', 190, { x: 0.2, y: 7.5, z: -6 }, { x: -1.2, y: FLOOR, z: -0.5 }, { angle: 65, penumbra: 1 }))
-  room.add(spot('#fff0d8', 160, { x: 14, y: 2.5, z: -5 }, { x: 11, y: -1.6, z: BACK }, { angle: 26, penumbra: 1 }))
-  room.add(spot('#f2ecdf', 150, { x: -11, y: 2.5, z: -5 }, { x: -9, y: -1.6, z: BACK }, { angle: 26, penumbra: 1 }))
-  room.add(spot('#fff4e2', 45, { x: 1.4, y: 4.2, z: 0.5 }, { x: 1.4, y: DESK_TOP, z: 4.9 }, { angle: 34, penumbra: 0.9 }))
-  room.add(spot('#7f9ad6', 330, { x: 1.5, y: 1.5, z: -9 }, { x: 1.5, y: 4.2, z: BACK }, { angle: 45, penumbra: 1 }))
-  return room
-}
+export const workshop = (): Promise<THREE.Group> =>
+  inSteps(group('workshop'), [
+    floor,
+    shell,
+    room => {
+      room.add(platform(LEFT_PLATFORM.inner, LEFT_PLATFORM.outer, 1))
+      room.add(platform(RIGHT_PLATFORM.inner, RIGHT_PLATFORM.outer, -1))
+    },
+    room => {
+      room.add(signPost('left arrow', 'left', { x: 4.15, y: PLATFORM_TOP - 0.14, z: 1.45 }))
+      room.add(signPost('right arrow', 'right', { x: -1.42, y: PLATFORM_TOP - 0.14, z: 1.8 }))
+    },
+    desk,
+    gantry,
+    mapBoard,
+    wallDecor,
+    doorBay,
+    room => {
+      room.add(infoSign())
+      room.add(radioBox())
+    },
+    furniture,
+    emblem,
+    widescreenProps,
+    room => {
+      room.add(new THREE.HemisphereLight('#6a88cc', '#77706a', 0.9))
+      room.add(spot('#ffe9c8', 300, { x: 8, y: 0.3, z: -4 }, { x: 0.8, y: 2.9, z: BACK }, { angle: 50, penumbra: 0.3, shadow: true, mapSize: 2048, radius: 5, map: keyGobo() }))
+      room.add(spot('#f2ecdf', 170, { x: -5, y: 0.5, z: -3 }, { x: -3.5, y: -2.0, z: BACK }, { angle: 26, penumbra: 0.9 }))
+      room.add(spot('#f4f0ea', 190, { x: 0.2, y: 7.5, z: -6 }, { x: -1.2, y: FLOOR, z: -0.5 }, { angle: 65, penumbra: 1 }))
+      room.add(spot('#fff0d8', 160, { x: 14, y: 2.5, z: -5 }, { x: 11, y: -1.6, z: BACK }, { angle: 26, penumbra: 1 }))
+      room.add(spot('#f2ecdf', 150, { x: -11, y: 2.5, z: -5 }, { x: -9, y: -1.6, z: BACK }, { angle: 26, penumbra: 1 }))
+      room.add(spot('#fff4e2', 45, { x: 1.4, y: 4.2, z: 0.5 }, { x: 1.4, y: DESK_TOP, z: 4.9 }, { angle: 34, penumbra: 0.9 }))
+      room.add(spot('#7f9ad6', 330, { x: 1.5, y: 1.5, z: -9 }, { x: 1.5, y: 4.2, z: BACK }, { angle: 45, penumbra: 1 }))
+    },
+  ])

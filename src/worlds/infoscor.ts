@@ -8,7 +8,7 @@ import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent } from '../lib/engine'
 import { paintScoreCube } from '../lib/score-cube.ts'
 import { scoreState } from '../lib/session-state.ts'
-import { switchWorld } from '../lib/switch-world'
+import { preloadWorld, switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
 import { RotundaWalker } from '../lib/world/rotunda-walker'
 import { World } from '../lib/world/world'
@@ -114,6 +114,9 @@ export class InfoScor extends World {
     super.activate(composer)
     this._leaving = false
     this._walker.activate()
+    if (this._building.hasInterior) {
+      preloadWorld('histbook')
+    }
     const visit = ++this._visit
     const texture = await paintScoreCube(this.worldGroup, engine.currentSaveGame)
     this._cubeTexture?.dispose()

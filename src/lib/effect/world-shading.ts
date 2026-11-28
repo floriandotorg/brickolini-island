@@ -53,6 +53,7 @@ export class WorldShadingEffect extends Effect {
   private readonly _sunDirection = new THREE.Vector3(0, 1, 0)
   private readonly _contact = { value: false }
   private readonly _atmosphere = { value: false }
+  private readonly _indoorReach = { value: 0 }
   private readonly _fogColor = new THREE.Color()
   private readonly _fogSun = new THREE.Color()
   private readonly _grading = ['dawn', 'noon', 'dusk'].map(mood => {
@@ -83,6 +84,14 @@ export class WorldShadingEffect extends Effect {
     depthTest: false,
     depthWrite: false,
   })
+  private readonly _copyMaterial = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    vertexShader: fullScreenVertex,
+    fragmentShader: 'uniform sampler2D tSource; out vec4 outColor; void main() { outColor = texelFetch(tSource, ivec2(0), 0); }',
+    uniforms: { tSource: { value: null } },
+    depthTest: false,
+    depthWrite: false,
+  })
   private readonly _shadingMaterial: THREE.ShaderMaterial
   private readonly _blurMaterial: THREE.ShaderMaterial
   private readonly _quad = new FullScreenQuad()
@@ -105,6 +114,7 @@ export class WorldShadingEffect extends Effect {
         uContactDirection: { value: this._sunDirection },
         uAmbientOcclusion: this._ambientOcclusion,
         uContactShadows: this._contact,
+        uIndoorReach: this._indoorReach,
         uSize: { value: this._size },
       },
       depthTest: false,
@@ -159,6 +169,20 @@ export class WorldShadingEffect extends Effect {
     this.exposureTexture = current.texture
   }
 
+  public adoptExposure(renderer: THREE.WebGLRenderer, source: WorldShadingEffect): void {
+    if (!this._measuresExposure || !source._metered) {
+      return
+    }
+    const target = renderer.getRenderTarget()
+    this._copyMaterial.uniforms.tSource.value = source._meters[0].texture
+    renderer.setRenderTarget(this._meters[0])
+    this._quad.material = this._copyMaterial
+    this._quad.render(renderer)
+    renderer.setRenderTarget(target)
+    this._metered = true
+    this.exposureTexture = this._meters[0].texture
+  }
+
   public resize(width: number, height: number): void {
     this._size.set(Math.max(1, Math.ceil(width / 2)), Math.max(1, Math.ceil(height / 2)))
     this._raw.setSize(this._size.x, this._size.y)
@@ -173,6 +197,7 @@ export class WorldShadingEffect extends Effect {
       meter.dispose()
     }
     this._meterMaterial.dispose()
+    this._copyMaterial.dispose()
     this._raw.dispose()
     this._blurred.dispose()
     this._shadingMaterial.dispose()
@@ -185,6 +210,7 @@ export class WorldShadingEffect extends Effect {
     const sun = scene.children.find(object => object instanceof THREE.DirectionalLight && object.intensity > 0)
     this._contact.value = this._contactShadows && sun instanceof THREE.DirectionalLight
     this._atmosphere.value = scene.fog != null && scene.userData.atmosphericFog === true
+    this._indoorReach.value = typeof scene.userData.indoorReach === 'number' ? scene.userData.indoorReach : 0
     if (scene.fog != null) {
       this._fogColor.copy(scene.fog.color)
     }
@@ -221,6 +247,7 @@ export class WorldShadingEffect extends Effect {
       uProjection: { value: this._camera.projectionMatrix },
       uCameraWorld: { value: this._camera.matrixWorld },
       uAtmosphere: this._atmosphere,
+      uIndoorReach: this._indoorReach,
       uFogColor: { value: this._fogColor },
       uFogSun: { value: this._fogSun },
       uSunView: { value: this._sunDirection },

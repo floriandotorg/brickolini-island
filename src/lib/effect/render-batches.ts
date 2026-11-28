@@ -50,13 +50,48 @@ const eligible = (object: THREE.Object3D): object is THREE.Mesh<THREE.BufferGeom
   object.onBeforeRender === THREE.Object3D.prototype.onBeforeRender &&
   object.onBeforeShadow === THREE.Object3D.prototype.onBeforeShadow
 
-const signature = (mesh: THREE.Mesh<THREE.BufferGeometry, BatchMaterial>): string => {
-  const material = Object.entries(mesh.material)
+const materialSignatures = new WeakMap<THREE.Material, { version: number; signature: string }>()
+
+const materialSignature = (material: BatchMaterial): string => {
+  const cached = materialSignatures.get(material)
+  if (cached != null && cached.version === material.version) {
+    return cached.signature
+  }
+  const entries = Object.entries(material)
     .filter(([key]) => !['uuid', 'name', 'color', 'version', 'userData', '_listeners'].includes(key))
     .map(([key, value]) => [key, value instanceof THREE.Texture ? value.uuid : value])
-  const attributes = Object.entries(mesh.geometry.attributes).map(([key, attribute]) => [key, attribute.itemSize, attribute.normalized, attribute.array.constructor.name])
-  return JSON.stringify([material, mesh.material.customProgramCacheKey(), attributes, mesh.geometry.index != null, mesh.castShadow, mesh.receiveShadow, mesh.renderOrder, mesh.layers.mask])
+  const signature = JSON.stringify([entries, material.customProgramCacheKey()])
+  materialSignatures.set(material, { version: material.version, signature })
+  return signature
 }
+
+export const warmMaterialSignatures = async (scene: THREE.Object3D, breathe: () => Promise<void>): Promise<void> => {
+  const materials = new Set<BatchMaterial>()
+  scene.traverse(object => {
+    if (eligible(object)) {
+      materials.add(object.material)
+    }
+  })
+  for (const material of materials) {
+    materialSignature(material)
+    await breathe()
+  }
+}
+
+const geometrySignatures = new WeakMap<THREE.BufferGeometry, string>()
+
+const geometrySignature = (geometry: THREE.BufferGeometry): string => {
+  const cached = geometrySignatures.get(geometry)
+  if (cached != null) {
+    return cached
+  }
+  const attributes = Object.entries(geometry.attributes).map(([key, attribute]) => [key, attribute.itemSize, attribute.normalized, attribute.array.constructor.name])
+  const signature = JSON.stringify([attributes, geometry.index != null])
+  geometrySignatures.set(geometry, signature)
+  return signature
+}
+
+const signature = (mesh: THREE.Mesh<THREE.BufferGeometry, BatchMaterial>): string => `${materialSignature(mesh.material)}|${geometrySignature(mesh.geometry)}|${mesh.castShadow}|${mesh.receiveShadow}|${mesh.renderOrder}|${mesh.layers.mask}`
 
 export class RenderBatches {
   private readonly _lights = new Set<THREE.DirectionalLight>()
@@ -85,14 +120,12 @@ export class RenderBatches {
     return this._lights
   }
 
-  public prepare(scene: THREE.Scene): boolean {
-    const batchCount = this._batches.length
+  private _watch(scene: THREE.Scene): THREE.Mesh<THREE.BufferGeometry, BatchMaterial>[] {
     if (this._scene == null) {
       this._pending.add(scene)
     }
     this._scene = scene
-    this._matrixWorldAutoUpdate = scene.matrixWorldAutoUpdate
-    const groups = new Map<string, THREE.Mesh<THREE.BufferGeometry, BatchMaterial>[]>()
+    const fresh: THREE.Mesh<THREE.BufferGeometry, BatchMaterial>[] = []
     for (const root of this._pending) {
       root.traverse(object => {
         if (!this._watched.has(object)) {
@@ -108,30 +141,71 @@ export class RenderBatches {
         }
         this._seen.add(object)
         cacheObjectMatrix(object)
-        if (!eligible(object)) {
-          return
-        }
-        const key = signature(object)
-        const group = groups.get(key)
-        if (group == null) {
-          groups.set(key, [object])
-        } else {
-          group.push(object)
+        if (eligible(object)) {
+          fresh.push(object)
         }
       })
     }
     this._pending.clear()
+    return fresh
+  }
+
+  private _updateMatrices(scene: THREE.Scene): void {
     if (this._initializedMatrices) {
       updateVisibleMatrices(scene)
     } else {
       scene.updateMatrixWorld()
       this._initializedMatrices = true
     }
+  }
+
+  public async prepareInSteps(scene: THREE.Scene, breathe: () => Promise<void>): Promise<void> {
+    const groups = new Map<string, THREE.Mesh<THREE.BufferGeometry, BatchMaterial>[]>()
+    for (const object of this._watch(scene)) {
+      await breathe()
+      const key = signature(object)
+      const group = groups.get(key)
+      if (group == null) {
+        groups.set(key, [object])
+      } else {
+        group.push(object)
+      }
+    }
+    this._updateMatrices(scene)
     for (const meshes of groups.values()) {
       if (meshes.length < 2) {
         continue
       }
-      this._create(scene, meshes)
+      const creation = this._createSteps(scene, meshes)
+      for (let step = creation.next(); step.done !== true; step = creation.next()) {
+        await breathe()
+      }
+    }
+  }
+
+  public prepare(scene: THREE.Scene): boolean {
+    const batchCount = this._batches.length
+    const groups = new Map<string, THREE.Mesh<THREE.BufferGeometry, BatchMaterial>[]>()
+    for (const object of this._watch(scene)) {
+      const key = signature(object)
+      const group = groups.get(key)
+      if (group == null) {
+        groups.set(key, [object])
+      } else {
+        group.push(object)
+      }
+    }
+    this._matrixWorldAutoUpdate = scene.matrixWorldAutoUpdate
+    this._updateMatrices(scene)
+    for (const meshes of groups.values()) {
+      if (meshes.length < 2) {
+        continue
+      }
+      const creation = this._createSteps(scene, meshes)
+      let step = creation.next()
+      while (step.done !== true) {
+        step = creation.next()
+      }
     }
     for (const batch of this._batches) {
       batch.mesh.visible = true
@@ -197,7 +271,7 @@ export class RenderBatches {
     return this._batches.length > batchCount
   }
 
-  private _create(scene: THREE.Scene, meshes: THREE.Mesh<THREE.BufferGeometry, BatchMaterial>[]): void {
+  private *_createSteps(scene: THREE.Scene, meshes: THREE.Mesh<THREE.BufferGeometry, BatchMaterial>[]): Generator<void, void, void> {
     const geometries = new Set(meshes.map(mesh => mesh.geometry))
     let vertices = 0
     let indices = 0
@@ -212,6 +286,7 @@ export class RenderBatches {
     }
     const mesh = new THREE.BatchedMesh(meshes.length, vertices, indices, material)
     mesh.name = 'opaque-batch'
+    mesh.visible = false
     mesh.raycast = () => {}
     mesh.castShadow = meshes[0].castShadow
     mesh.receiveShadow = meshes[0].receiveShadow
@@ -224,6 +299,7 @@ export class RenderBatches {
     const ids = new Map<THREE.BufferGeometry, number>()
     for (const geometry of geometries) {
       ids.set(geometry, mesh.addGeometry(geometry))
+      yield
     }
     const sources = meshes.map(object => {
       const id = ids.get(object.geometry)

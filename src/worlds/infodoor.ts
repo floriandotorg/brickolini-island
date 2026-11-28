@@ -83,7 +83,8 @@ export class InfoDoor extends World {
           } else if (engine.currentSaveGame.isUnloaded) {
             void this.playLine(iic007in_PlayWav)
           } else {
-            void (this._walker.leaveThrough('door') ?? Promise.resolve()).then(() => switchWorld({ spawn: 'infocenterExited' }))
+            const walk = this._walker.leaveThrough('door')
+            void (walk ?? Promise.resolve()).then(() => switchWorld({ spawn: 'infocenterExited' }, walk == null ? {} : { transition: 'seamless' }))
           }
           return true
         case 'LeftArrow_Ctl':
@@ -102,8 +103,8 @@ export class InfoDoor extends World {
   }
 
   public override activate(composer: Composer): void {
-    super.activate(composer)
     this._building.activate(composer)
+    super.activate(composer)
     this._walker.activate()
     if (this._walker.enabled && engine.currentSaveGame.playerUnsafe != null && !engine.currentSaveGame.isUnloaded) {
       preloadWorld({ spawn: 'infocenterExited' })

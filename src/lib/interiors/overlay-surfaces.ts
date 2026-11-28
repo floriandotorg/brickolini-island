@@ -28,7 +28,7 @@ export class OverlayRender extends Render2D {
       const camera = new THREE.OrthographicCamera(left / 320 - 1, right / 320 - 1, 1 - top / 240, 1 - bottom / 240, -100, 100)
       camera.layers.set(layer)
       const target = new THREE.WebGLRenderTarget(Math.max(32, Math.round((right - left) * RESOLUTION)), Math.max(32, Math.round((bottom - top) * RESOLUTION)), { type: THREE.HalfFloatType, depthBuffer: false })
-      const material = new THREE.MeshBasicMaterial({ map: target.texture, transparent: true, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
+      const material = new THREE.MeshBasicMaterial({ map: target.texture, transparent: true, toneMapped: false, depthWrite: object.userData.surfaceWritesDepth === true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
       object.material = material
       object.castShadow = false
       object.receiveShadow = false

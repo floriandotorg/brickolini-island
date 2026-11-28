@@ -100,7 +100,7 @@ import { isColorTableName } from '../color-table.ts'
 import { type Composer, Render2D, type Render3D } from '../effect/composer'
 import { engine, type NormalizedMouseEvent } from '../engine'
 import { InteriorRender } from '../interiors/interior-render.ts'
-import type { InteriorOptions } from '../interiors/vehicle-interior.ts'
+import { type InteriorAction, type InteriorMeter, type InteriorOptions, MAP_LID } from '../interiors/vehicle-interior.ts'
 import { getSettings } from '../settings.ts'
 import type { VehicleType } from '../vehicle-types.ts'
 
@@ -371,6 +371,15 @@ export class Dashboard {
   public onFlightModeClick: (mode: 'taking-off' | 'landing') => void = _ => {}
   public onHornToggle: ((on: boolean) => void) | null = null
 
+  public replaces(part: InteriorAction | InteriorMeter): boolean {
+    const interior = this._interior.interior
+    return interior.model != null && (part === 'speed' || part === 'fuel' ? interior.hasMeter(part) : interior.hasAction(part))
+  }
+
+  public hideMapLid(): void {
+    this._interior.interior.hidePart(MAP_LID)
+  }
+
   public test(event: NormalizedMouseEvent): boolean {
     if (this._interior.interior.model != null) {
       return this._interior.interior.pick(this._interior.camera, event.ndcX, event.ndcY) != null
@@ -406,27 +415,33 @@ export class Dashboard {
       return action != null
     }
     const [normalizedX, normalizedY] = this._render.contentNDC(event.ndcX, event.ndcY)
+    let handled = false
     if (this._armsMask?.pointerDown(normalizedX, normalizedY) != null) {
       this.onExit()
+      handled = true
     }
 
     if (this._hornControl?.pointerDown(normalizedX, normalizedY) != null) {
       this._hornOn = !this._hornOn
       this.onHornToggle?.(this._hornOn)
+      handled = true
     }
 
     if (this._infoControl?.pointerDown(normalizedX, normalizedY) != null) {
       this.onInfoButtonClicked()
+      handled = true
     }
 
     if (this._takeOffControl?.pointerDown(normalizedX, normalizedY) != null) {
       this.onFlightModeClick('taking-off')
+      handled = true
     }
 
     if (this._landControl?.pointerDown(normalizedX, normalizedY) != null) {
       this.onFlightModeClick('landing')
+      handled = true
     }
-    return false
+    return handled
   }
 
   public pointerUp(): void {
@@ -443,11 +458,17 @@ export class Dashboard {
     this._landControl?.pointerUp()
   }
 
+  public prepare(vehicle: Vehicle): void {
+    if (getSettings().interiors3d) {
+      this._interior.prepare(engine.renderer, vehicle.type, getInteriorOptions(vehicle))
+    }
+  }
+
   public async show(vehicle: Vehicle): Promise<void> {
     this.clear()
     const generation = this._generation
     try {
-      const shown = await this._interior.show(vehicle.type, getSettings().interiors3d, getInteriorOptions(vehicle))
+      const shown = await this._interior.show(vehicle.type, getSettings().interiors3d, getInteriorOptions(vehicle), engine.renderer)
       if (generation !== this._generation || shown) {
         return
       }

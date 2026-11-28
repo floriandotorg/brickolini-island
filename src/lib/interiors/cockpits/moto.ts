@@ -2,10 +2,11 @@ import * as THREE from 'three'
 import { group, mesh } from '../kit/bricks.ts'
 import { cylinder, merge, roundedBox } from '../kit/geometry.ts'
 import { plastic } from '../kit/materials.ts'
+import { inParts } from '../kit/steps.ts'
 import { dashButton } from './parts/dash-button.ts'
 import { fuelFaceTexture, infoFaceTexture, speedFaceTexture } from './parts/dash-icons.ts'
 import { arrowShape, barShape, dashMeter } from './parts/dash-meter.ts'
-import { handlebarRig, steeringGroup } from './parts/handlebar-rig.ts'
+import { handlebarRigInParts, steeringGroup } from './parts/handlebar-rig.ts'
 import { slabOnPlane } from './parts/plane-slab.ts'
 import { pixelSpan, placeOnPlane, screenPoint, slopePlane } from './parts/screen-space.ts'
 
@@ -121,8 +122,8 @@ const riser = (): THREE.Group => {
   return group('riser', {}, [tower, clamp])
 }
 
-export const buildMoto = (): THREE.Group => {
-  const rig = handlebarRig({ centerY: 314, endY: 333, color: BLACK, roughness: 0.18 })
-  const steering = steeringGroup(rig.center.clone().setZ(-RISER_DEPTH), STEER_ANGLE, [rig.bar, riser(), ...rig.arms])
-  return group('moto cockpit', {}, [steering, consoleBody(), fuelButton(), speedButton(), infoButton()])
+export const buildMoto = async (): Promise<THREE.Group> => {
+  const rig = await handlebarRigInParts({ centerY: 314, endY: 333, color: BLACK, roughness: 0.18 })
+  const parts = await inParts<THREE.Object3D>([() => steeringGroup(rig.center.clone().setZ(-RISER_DEPTH), STEER_ANGLE, [rig.bar, riser(), ...rig.arms]), consoleBody, fuelButton, speedButton, infoButton])
+  return group('moto cockpit', {}, parts)
 }

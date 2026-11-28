@@ -2,11 +2,13 @@ import * as THREE from 'three'
 import { group, mesh } from '../kit/bricks.ts'
 import { cylinder, merge, roundedBox } from '../kit/geometry.ts'
 import { plastic } from '../kit/materials.ts'
+import { inParts } from '../kit/steps.ts'
+import { MAP_LID } from '../vehicle-interior.ts'
 import { archTile } from './parts/arch-tile.ts'
 import { dashButton } from './parts/dash-button.ts'
 import { fuelFaceTexture, grilleArchTexture, infoFaceTexture, speedFaceTexture } from './parts/dash-icons.ts'
 import { arrowShape, barShape, dashMeter } from './parts/dash-meter.ts'
-import { type HandlebarRig, handlebarRig, steeringGroup } from './parts/handlebar-rig.ts'
+import { type HandlebarRig, handlebarRigInParts, steeringGroup } from './parts/handlebar-rig.ts'
 import { slabOnPlane } from './parts/plane-slab.ts'
 import { basis, pixelSpan, placeOnPlane, screenPoint, slopePlane } from './parts/screen-space.ts'
 
@@ -32,7 +34,7 @@ const display = (rig: HandlebarRig): THREE.Group => {
   const start = rig.bend.clone().addScaledVector(rig.axis, 0.012)
   const length = 0.33
   const up = new THREE.Vector3(0, 1, 0)
-  const back = mesh(basis(roundedBox(length, 0.07, 0.008, 0.003).translate(length / 2, 0.03, -rig.radius - 0.006), rig.axis, up, start), plastic('#a4a6a2', { roughness: 0.4, clearcoat: 0.2 }), {}, 'display back')
+  const back = mesh(basis(roundedBox(length, 0.07, 0.008, 0.003).translate(length / 2, 0.03, -rig.radius - 0.006), rig.axis, up, start), plastic('#a4a6a2', { roughness: 0.4, clearcoat: 0.2 }), {}, MAP_LID)
   const frame = mesh(basis(roundedBox(length, 0.036, 0.008, 0.003).translate(length / 2, -0.018, rig.radius + 0.004), rig.axis, up, start), plastic('#c9cbcc', { roughness: 0.3, clearcoat: 0.4 }), {}, 'display frame')
   const glass = mesh(basis(roundedBox(length - 0.012, 0.024, 0.004, 0.0015).translate(length / 2, -0.018, rig.radius + 0.008), rig.axis, up, start), plastic('#050608', { roughness: 0.08, clearcoat: 1 }), {}, 'display glass')
   return group('display', {}, [back, frame, glass])
@@ -134,8 +136,8 @@ const controls = (): THREE.Group[] => {
   return [info, grille]
 }
 
-export const buildJetski = (): THREE.Group => {
-  const rig = handlebarRig({ centerY: 309, endY: 332, color: RED, endDepth: 0.83 })
-  const steering = steeringGroup(rig.center, STEER_ANGLE, [rig.bar, display(rig), ...rig.arms])
-  return group('jetski cockpit', {}, [steering, base(), ...gauges(), ...controls()])
+export const buildJetski = async (): Promise<THREE.Group> => {
+  const rig = await handlebarRigInParts({ centerY: 309, endY: 332, color: RED, endDepth: 0.83 })
+  const parts = await inParts<THREE.Object3D>([() => steeringGroup(rig.center, STEER_ANGLE, [rig.bar, display(rig), ...rig.arms]), base, gauges, controls])
+  return group('jetski cockpit', {}, parts)
 }

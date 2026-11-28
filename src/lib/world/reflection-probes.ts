@@ -9,6 +9,8 @@ const minimumClipDistance = 4
 const clipMargin = 2
 const edgeFade = 4
 const fadeStep = 0.03
+const CUBE_FACES = 6
+const viewer = new THREE.Vector3()
 
 const makeProbe = () => ({
   target: new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }),
@@ -28,15 +30,34 @@ export class ReflectionProbes {
   private _slot = 0
 
   private _pending: Probe | null = null
+  private _face = 0
   private _retiring: Probe | null = null
   private readonly _capture = new THREE.CubeCamera(0.1, 600, this._probes[0].target)
+
+  private _last: { probe: Probe; face: number } | null = null
+
+  public repeat(): void {
+    if (this._last != null) {
+      this._pending = this._last.probe
+      this._face = this._last.face
+    }
+  }
+
+  public get capturing(): boolean {
+    return this._pending != null || this._retiring != null
+  }
 
   public capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
     const probe = this._pending
     if (probe == null) {
       return
     }
-    this._pending = null
+    const face = this._face
+    this._last = { probe, face }
+    this._face = (face + 1) % CUBE_FACES
+    if (this._face === 0) {
+      this._pending = null
+    }
     const ready = this._probes.map(probe => probe.ready.value)
     for (const probe of this._probes) {
       probe.ready.value = 0
@@ -45,7 +66,7 @@ export class ReflectionProbes {
       this._capture.renderTarget = probe.target
       this._capture.position.copy(probe.position)
       this._capture.updateMatrixWorld()
-      captureProbe(renderer, scene, this._capture)
+      captureProbe(renderer, scene, this._capture, [face])
     } finally {
       for (let n = 0; n < 2; ++n) {
         this._probes[n].ready.value = ready[n]
@@ -60,9 +81,12 @@ export class ReflectionProbes {
   }
 
   public prepare(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
-    const position = camera.getWorldPosition(new THREE.Vector3())
-    const key = `${Math.floor(position.x / extent.x)},${Math.floor(position.y / extent.y)},${Math.floor(position.z / extent.z)}`
     ++this._frame
+    if (this._retiring == null && this._frame % 120 !== 1 && this._probes.every(probe => probe === this._pending || probe.key === '' || probe.ready.value === 1)) {
+      return
+    }
+    const position = camera.getWorldPosition(viewer)
+    const key = `${Math.floor(position.x / extent.x)},${Math.floor(position.y / extent.y)},${Math.floor(position.z / extent.z)}`
     const retiring = this._retiring
     if (retiring != null) {
       retiring.ready.value = Math.max(0, retiring.ready.value - fadeStep)
@@ -77,7 +101,7 @@ export class ReflectionProbes {
         probe.ready.value = Math.min(1, probe.ready.value + fadeStep)
       }
     }
-    if (this._frame % 120 === 1 && !this._probes.some(probe => probe.key === key)) {
+    if (this._frame % 120 === 1 && this._pending == null && !this._probes.some(probe => probe.key === key)) {
       this._retiring = this._probes[this._slot++ % 2]
     }
   }

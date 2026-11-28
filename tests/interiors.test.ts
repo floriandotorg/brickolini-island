@@ -271,7 +271,7 @@ const cockpitActions: Record<VehicleType, InteriorAction[]> = {
   helicopter: ['exit', 'takeoff', 'land', 'info'],
   dunecar: ['exit', 'horn', 'info'],
   jetski: ['exit', 'info'],
-  racecar: ['exit'],
+  racecar: ['exit', 'horn', 'info'],
 }
 
 const cockpitMeters: Partial<Record<VehicleType, ('speed' | 'fuel')[]>> = {
@@ -280,6 +280,7 @@ const cockpitMeters: Partial<Record<VehicleType, ('speed' | 'fuel')[]>> = {
   towtk: ['speed', 'fuel'],
   dunecar: ['speed', 'fuel'],
   jetski: ['speed', 'fuel'],
+  racecar: ['speed', 'fuel'],
 }
 
 const pickableActions = (interior: VehicleInterior, camera: THREE.PerspectiveCamera): Set<InteriorAction> => {

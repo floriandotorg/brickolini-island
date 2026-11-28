@@ -210,8 +210,12 @@ for (const button of closeButtons) {
 }
 
 presetSelect.addEventListener('change', () => {
+  const previousFill = getSettings().fill
   setPreset(isPreset(presetSelect.value) ? presetSelect.value : 'custom')
   updateControlsFromSettings()
+  if (previousFill !== getSettings().fill) {
+    engine.resize()
+  }
 })
 
 for (const control of [toneMappingCheckbox, ...graphicsToggleKeys.map(graphicsToggle)]) {
