@@ -383,6 +383,7 @@ export abstract class IsleBase extends World {
       for (const object of terrain) {
         alignRoadTiles(object)
       }
+      this._terrain?.hookSurfaces(terrain)
     })
     const level = this._waters.size > 0 ? Math.max(...[...this._waters].map(water => new THREE.Box3().setFromObject(water).max.y)) : null
     if (settings.graphics.terrainDetail) {

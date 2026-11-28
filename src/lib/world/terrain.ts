@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { excludeFromBatching } from '../effect/render-batches.ts'
-import { bakeGroundTextures, disposeGroundTextures, type GroundTextures } from './ground-textures.ts'
+import { bakeGroundTextures, disposeGroundTextures, GROUND_TEXTURE_NAMES, type GroundTextures } from './ground-textures.ts'
 import { bakeTerrainSplat, createWeightTexture, sampleSplat, type TerrainProximity, type TerrainSplat } from './terrain-splat.ts'
 
 type GroundMaterial = THREE.MeshLambertMaterial | THREE.MeshPhysicalMaterial
@@ -41,8 +41,7 @@ float terrainFbm(vec2 p) {
 `
 
 const sharedDeclarations = `
-uniform highp sampler2DArray terrainAlbedo;
-uniform highp sampler2DArray terrainSurface;
+uniform highp sampler2DArray terrainGroundLayers;
 uniform sampler2D terrainGrassMap;
 uniform vec3 terrainGrassUvX;
 uniform vec3 terrainGrassUvY;
@@ -61,10 +60,11 @@ TerrainTexel terrainFetch(float layer, vec2 uv, vec2 dx, vec2 dy) {
   float fraction = fract(variation);
   vec2 firstUv = uv + sin(vec2(3.0, 7.0) * index);
   vec2 secondUv = uv + sin(vec2(3.0, 7.0) * (index + 1.0));
-  vec4 firstAlbedo = textureGrad(terrainAlbedo, vec3(firstUv, layer), dx, dy);
-  vec4 secondAlbedo = textureGrad(terrainAlbedo, vec3(secondUv, layer), dx, dy);
+  float surfaceLayer = layer + ${GROUND_TEXTURE_NAMES.length}.0;
+  vec4 firstAlbedo = textureGrad(terrainGroundLayers, vec3(firstUv, layer), dx, dy);
+  vec4 secondAlbedo = textureGrad(terrainGroundLayers, vec3(secondUv, layer), dx, dy);
   float blend = smoothstep(0.25, 0.75, fraction + (secondAlbedo.a - firstAlbedo.a) * 0.6);
-  return TerrainTexel(mix(firstAlbedo, secondAlbedo, blend), mix(textureGrad(terrainSurface, vec3(firstUv, layer), dx, dy), textureGrad(terrainSurface, vec3(secondUv, layer), dx, dy), blend));
+  return TerrainTexel(mix(firstAlbedo, secondAlbedo, blend), mix(textureGrad(terrainGroundLayers, vec3(firstUv, surfaceLayer), dx, dy), textureGrad(terrainGroundLayers, vec3(secondUv, surfaceLayer), dx, dy), blend));
 }
 vec3 terrainUnpackNormal(vec4 surface, float strength) {
   vec2 xy = (surface.xy * 2.0 - 1.0) * strength;
@@ -84,8 +84,7 @@ float terrainOcclusion = 1.0;
 `
 
 const sandDeclarations = `
-uniform highp sampler2DArray terrainSandAlbedo;
-uniform highp sampler2DArray terrainSandSurface;
+uniform highp sampler2DArray terrainSandLayers;
 uniform float terrainSandTile;
 uniform float terrainRippleLength;
 uniform float terrainRippleSlope;
@@ -93,12 +92,12 @@ TerrainTexel terrainSandFetch(vec2 uv, vec2 dx, vec2 dy) {
   float variation = terrainNoise(uv * 0.7 + 2.0) * 6.0;
   float index = floor(variation);
   float fraction = fract(variation);
-  vec3 firstUv = vec3(uv + sin(vec2(3.0, 7.0) * index), 0.0);
-  vec3 secondUv = vec3(uv + sin(vec2(3.0, 7.0) * (index + 1.0)), 0.0);
-  vec4 firstAlbedo = textureGrad(terrainSandAlbedo, firstUv, dx, dy);
-  vec4 secondAlbedo = textureGrad(terrainSandAlbedo, secondUv, dx, dy);
+  vec2 firstUv = uv + sin(vec2(3.0, 7.0) * index);
+  vec2 secondUv = uv + sin(vec2(3.0, 7.0) * (index + 1.0));
+  vec4 firstAlbedo = textureGrad(terrainSandLayers, vec3(firstUv, 0.0), dx, dy);
+  vec4 secondAlbedo = textureGrad(terrainSandLayers, vec3(secondUv, 0.0), dx, dy);
   float blend = smoothstep(0.3, 0.7, fraction + (secondAlbedo.a - firstAlbedo.a) * 0.8);
-  return TerrainTexel(mix(firstAlbedo, secondAlbedo, blend), mix(textureGrad(terrainSandSurface, firstUv, dx, dy), textureGrad(terrainSandSurface, secondUv, dx, dy), blend));
+  return TerrainTexel(mix(firstAlbedo, secondAlbedo, blend), mix(textureGrad(terrainSandLayers, vec3(firstUv, 1.0), dx, dy), textureGrad(terrainSandLayers, vec3(secondUv, 1.0), dx, dy), blend));
 }
 float terrainRipple(vec2 p) {
   float angle = 0.7 + (terrainFbm(p * 0.015) - 0.5) * 1.6;
@@ -341,13 +340,11 @@ export class Terrain {
       terrainSplat: { value: this._splatTexture },
       terrainProximity: { value: this._proximityTexture },
       terrainSplatBounds: { value: splat.bounds },
-      terrainAlbedo: { value: this._textures.albedo },
-      terrainSurface: { value: this._textures.surface },
+      terrainGroundLayers: { value: this._textures.ground },
       terrainScales: { value: LAYER_TILE_SIZES },
       terrainRockScale: { value: ROCK_TILE_SIZE },
       terrainRockRelief: { value: ROCK_RELIEF },
-      terrainSandAlbedo: { value: this._textures.sandAlbedo },
-      terrainSandSurface: { value: this._textures.sandSurface },
+      terrainSandLayers: { value: this._textures.sand },
       terrainSandTile: { value: SAND_TILE_SIZE },
       terrainRippleLength: { value: SAND_RIPPLE_LENGTH },
       terrainRippleSlope: { value: SAND_RIPPLE_SLOPE },
@@ -414,6 +411,7 @@ export class Terrain {
   }
 
   private _hookLayer(material: GroundMaterial, layer: number): void {
+    material.userData.withoutLocalReflections = true
     this._hook(material, { key: `terrain-${layer}-v4`, uniforms: this._uniforms, declarations: fragmentDeclarations, map: mapFragment(layer), normal: normalFragment, extras: true })
   }
 

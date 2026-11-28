@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alignRoadMarkings, classifyMarking, fitMarkingAlignment, type Marking, type MarkingRun, markingRuns, type RoadSurface } from '../src/lib/world/road-alignment.ts'
+import { alignRoadMarkings, classifyMarking, densityOutliers, fitMarkingAlignment, type Marking, type MarkingRun, markingRuns, type RoadSurface } from '../src/lib/world/road-alignment.ts'
 
 const close = (actual: number, expected: number, tolerance = 0.03) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} != ${expected}`)
 
@@ -137,4 +137,49 @@ test('tiles without a shared seam are left untouched', () => {
     roadLines(0.05),
   )
   assert.equal(alignRoadMarkings(reference, tile), null)
+})
+
+test('density outliers pick triangles mapped at a different texel density than the rest', () => {
+  const quad = (x: number, width: number, depth: number, uvWidth: number, uvDepth: number) => ({
+    positions: [
+      [x, 0, 0],
+      [x + width, 0, 0],
+      [x + width, 0, depth],
+      [x, 0, depth],
+    ] as const,
+    uvs: [
+      [0, 0],
+      [uvWidth, 0],
+      [uvWidth, uvDepth],
+      [0, uvDepth],
+    ] as const,
+  })
+  const pieces = [quad(0, 10, 2.8, 2, 0.6), quad(20, 10, 2.8, 2, 0.6), quad(40, 5, 5.6, 0.9, 0.6)]
+  const surface: RoadSurface = {
+    positions: pieces.flatMap(piece => piece.positions),
+    uvs: pieces.flatMap(piece => piece.uvs),
+    indices: pieces.flatMap((_, n) => [0, 1, 2, 0, 2, 3].map(index => index + n * 4)),
+    marking: () => null,
+  }
+  assert.deepEqual(densityOutliers(surface, 512, 512), [4, 5])
+})
+
+test('density outliers are empty when every triangle shares one texel density', () => {
+  const surface: RoadSurface = {
+    positions: [
+      [0, 0, 0],
+      [4, 0, 0],
+      [4, 0, 4],
+      [0, 0, 4],
+    ],
+    uvs: [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ],
+    indices: [0, 1, 2, 0, 2, 3],
+    marking: () => null,
+  }
+  assert.deepEqual(densityOutliers(surface, 512, 512), [])
 })

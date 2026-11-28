@@ -144,6 +144,9 @@ export class ReflectionProbes {
     const key = material.customProgramCacheKey()
     material.onBeforeCompile = (shader, renderer) => {
       previous.call(material, shader, renderer)
+      if (material.userData.withoutLocalReflections === true) {
+        return
+      }
       let declarations = 'uniform vec3 localWorldLight;\n'
       shader.uniforms.localWorldLight = worldLight
       let sampling = ''
@@ -179,7 +182,7 @@ export class ReflectionProbes {
           ),
       )
     }
-    material.customProgramCacheKey = () => `${key}:local-reflections-v2`
+    material.customProgramCacheKey = () => `${key}:local-reflections-v2${material.userData.withoutLocalReflections === true ? '-off' : ''}`
     material.needsUpdate = true
     markSharedShaderHook(material)
   }

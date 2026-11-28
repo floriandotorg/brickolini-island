@@ -2,8 +2,7 @@ import * as THREE from 'three'
 
 export const GROUND_TEXTURE_NAMES = ['pebbles', 'dirt'] as const
 export type GroundTextureName = (typeof GROUND_TEXTURE_NAMES)[number]
-type BakedLayers = { albedo: THREE.DataArrayTexture; surface: THREE.DataArrayTexture }
-export type GroundTextures = BakedLayers & { sandAlbedo: THREE.DataArrayTexture; sandSurface: THREE.DataArrayTexture }
+export type GroundTextures = { ground: THREE.DataArrayTexture; sand: THREE.DataArrayTexture }
 
 const SIZE = 1024
 const SAND_SIZE = 2048
@@ -286,6 +285,9 @@ uniform float relief;
 uniform float macro;
 uniform float texel;
 varying vec2 vUv;
+vec3 encodeSrgb(vec3 color) {
+  return mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
+}
 float heightAt(vec2 offset) {
   return texture2D(heightMap, vUv + offset * texel).a;
 }
@@ -306,14 +308,14 @@ void main() {
     occlusion += max(heightAt(vec2(cos(angle), sin(angle)) * radius) - center, 0.0);
   }
   float ao = clamp(1.0 - occlusion / 12.0 * relief * 1.2, 0.25, 1.0);
-  gl_FragColor = vec4(normal.xy * 0.5 + 0.5, texture2D(roughnessMap, vUv).r, ao);
+  gl_FragColor = vec4(encodeSrgb(vec3(normal.xy * 0.5 + 0.5, texture2D(roughnessMap, vUv).r)), ao);
 }
 `
 
-const createArrayTexture = (pixels: Uint8Array, size: number, depth: number, colorSpace: THREE.ColorSpace, anisotropy: number): THREE.DataArrayTexture => {
+const createArrayTexture = (pixels: Uint8Array, size: number, depth: number, anisotropy: number): THREE.DataArrayTexture => {
   const texture = new THREE.DataArrayTexture(pixels, size, size, depth)
   texture.format = THREE.RGBAFormat
-  texture.colorSpace = colorSpace
+  texture.colorSpace = THREE.SRGBColorSpace
   texture.wrapS = THREE.RepeatWrapping
   texture.wrapT = THREE.RepeatWrapping
   texture.magFilter = THREE.LinearFilter
@@ -324,7 +326,7 @@ const createArrayTexture = (pixels: Uint8Array, size: number, depth: number, col
   return texture
 }
 
-const bakeLayers = (renderer: THREE.WebGLRenderer, layers: readonly LayerSource[], size: number): BakedLayers => {
+const bakeLayers = (renderer: THREE.WebGLRenderer, layers: readonly LayerSource[], size: number): THREE.DataArrayTexture => {
   const scene = new THREE.Scene()
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
@@ -343,8 +345,8 @@ const bakeLayers = (renderer: THREE.WebGLRenderer, layers: readonly LayerSource[
   const previousTarget = renderer.getRenderTarget()
   const previousAutoClear = renderer.autoClear
   const layerBytes = size * size * 4
-  const albedo = new Uint8Array(layerBytes * layers.length)
-  const surface = new Uint8Array(layerBytes * layers.length)
+  const pixels = new Uint8Array(layerBytes * layers.length * 2)
+  const layerPixels = (layer: number) => pixels.subarray(layerBytes * layer, layerBytes * (layer + 1))
   try {
     renderer.autoClear = false
     layers.forEach((source, layer) => {
@@ -352,7 +354,7 @@ const bakeLayers = (renderer: THREE.WebGLRenderer, layers: readonly LayerSource[
       quad.material = material
       renderer.setRenderTarget(heightTarget)
       renderer.render(scene, camera)
-      renderer.readRenderTargetPixels(heightTarget, 0, 0, size, size, albedo.subarray(layerBytes * layer, layerBytes * (layer + 1)))
+      renderer.readRenderTargetPixels(heightTarget, 0, 0, size, size, layerPixels(layer))
       material.uniforms.mode.value = 1
       renderer.setRenderTarget(roughnessTarget)
       renderer.render(scene, camera)
@@ -362,9 +364,9 @@ const bakeLayers = (renderer: THREE.WebGLRenderer, layers: readonly LayerSource[
       quad.material = surfaceMaterial
       renderer.setRenderTarget(surfaceTarget)
       renderer.render(scene, camera)
-      renderer.readRenderTargetPixels(surfaceTarget, 0, 0, size, size, surface.subarray(layerBytes * layer, layerBytes * (layer + 1)))
+      renderer.readRenderTargetPixels(surfaceTarget, 0, 0, size, size, layerPixels(layers.length + layer))
     })
-    return { albedo: createArrayTexture(albedo, size, layers.length, THREE.SRGBColorSpace, anisotropy), surface: createArrayTexture(surface, size, layers.length, THREE.NoColorSpace, anisotropy) }
+    return createArrayTexture(pixels, size, layers.length * 2, anisotropy)
   } finally {
     renderer.autoClear = previousAutoClear
     renderer.setRenderTarget(previousTarget)
@@ -376,19 +378,16 @@ const bakeLayers = (renderer: THREE.WebGLRenderer, layers: readonly LayerSource[
   }
 }
 
-export const bakeGroundTextures = (renderer: THREE.WebGLRenderer): GroundTextures => {
-  const ground = bakeLayers(
+export const bakeGroundTextures = (renderer: THREE.WebGLRenderer): GroundTextures => ({
+  ground: bakeLayers(
     renderer,
     GROUND_TEXTURE_NAMES.map(name => sources[name]),
     SIZE,
-  )
-  const sandLayers = bakeLayers(renderer, [sandSource], SAND_SIZE)
-  return { ...ground, sandAlbedo: sandLayers.albedo, sandSurface: sandLayers.surface }
-}
+  ),
+  sand: bakeLayers(renderer, [sandSource], SAND_SIZE),
+})
 
 export const disposeGroundTextures = (textures: GroundTextures): void => {
-  textures.albedo.dispose()
-  textures.surface.dispose()
-  textures.sandAlbedo.dispose()
-  textures.sandSurface.dispose()
+  textures.ground.dispose()
+  textures.sand.dispose()
 }

@@ -20,6 +20,8 @@ const MAX_LENGTH_RATIO = 2.5
 const MIN_REPAINT_SIZE = 512
 const FOOTPRINT_SLACK = 0.01
 const FOOTPRINT_MARGIN = 1.5
+const MAX_DENSITY_DEVIATION = 0.25
+const MIN_DENSITY_AREA = 0.01
 
 export const classifyMarking = (red: number, green: number, blue: number): Marking | null => {
   if (red > 190 && green > 190 && blue > 190) {
@@ -124,6 +126,24 @@ const fitPairs = (matched: readonly RunPair[]): MarkingAlignment | null => {
 }
 
 export const fitMarkingAlignment = (tile: readonly MarkingRun[], reference: readonly MarkingRun[]): MarkingAlignment | null => fitPairs(matchRuns(tile, reference))
+
+export const densityOutliers = (surface: RoadSurface, width: number, height: number): number[] => {
+  const densities: (number | null)[] = []
+  for (let n = 0; n + 2 < surface.indices.length; n += 3) {
+    const [a, b, c] = [surface.indices[n], surface.indices[n + 1], surface.indices[n + 2]]
+    const [pa, pb, pc] = [surface.positions[a], surface.positions[b], surface.positions[c]]
+    const [ua, ub, uc] = [surface.uvs[a], surface.uvs[b], surface.uvs[c]]
+    const worldArea = Math.abs((pb[0] - pa[0]) * (pc[2] - pa[2]) - (pc[0] - pa[0]) * (pb[2] - pa[2]))
+    const uvArea = Math.abs((ub[0] - ua[0]) * (uc[1] - ua[1]) - (uc[0] - ua[0]) * (ub[1] - ua[1]))
+    densities.push(worldArea < MIN_DENSITY_AREA ? null : Math.sqrt((uvArea * width * height) / worldArea))
+  }
+  const valid = densities.filter(density => density != null)
+  if (valid.length === 0) {
+    return []
+  }
+  const typical = median(valid)
+  return densities.flatMap((density, triangle) => (density != null && Math.abs(density / typical - 1) > MAX_DENSITY_DEVIATION ? [triangle] : []))
+}
 
 const subtract = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -393,6 +413,43 @@ const repaintTexture = (mesh: TexturedMesh, texture: THREE.Texture, pixels: Text
   return true
 }
 
+const detachTriangles = (mesh: TexturedMesh, triangles: readonly number[]): TexturedMesh => {
+  const { geometry } = mesh
+  const indices = geometry.index != null ? Array.from(geometry.index.array) : Array.from({ length: geometry.attributes.position.count }, (_, n) => n)
+  const detachedTriangles = new Set(triangles)
+  const kept: number[] = []
+  const moved: number[] = []
+  for (let n = 0; n + 2 < indices.length; n += 3) {
+    const target = detachedTriangles.has(n / 3) ? moved : kept
+    target.push(indices[n], indices[n + 1], indices[n + 2])
+  }
+  const detachedGeometry = geometry.clone()
+  detachedGeometry.setIndex(moved)
+  geometry.setIndex(kept)
+  const detached = new THREE.Mesh(detachedGeometry, mesh.material.clone())
+  detached.name = `${mesh.name}-detached`
+  detached.castShadow = mesh.castShadow
+  detached.receiveShadow = mesh.receiveShadow
+  detached.renderOrder = mesh.renderOrder
+  detached.layers.mask = mesh.layers.mask
+  mesh.material.needsUpdate = true
+  mesh.add(detached)
+  return detached
+}
+
+const alignMeshUvs = (mesh: TexturedMesh, reference: RoadSurface, sample: RoadSurface['marking']): void => {
+  const tile = toSurface(mesh, sample)
+  const aligned = tile != null ? alignRoadMarkings(reference, tile) : null
+  if (aligned == null) {
+    return
+  }
+  const uv = mesh.geometry.attributes.uv
+  for (let n = 0; n < aligned.length; ++n) {
+    uv.setXY(n, aligned[n][0], aligned[n][1])
+  }
+  uv.needsUpdate = true
+}
+
 export const alignRoadTiles = (root: THREE.Object3D): void => {
   const meshes = new Map<string, TexturedMesh>()
   root.traverse(child => {
@@ -421,21 +478,18 @@ export const alignRoadTiles = (root: THREE.Object3D): void => {
       continue
     }
     const sample = markingSampler(texture, pixels.image)
-    const tile = toSurface(mesh, sample)
-    if (tile == null) {
+    const whole = toSurface(mesh, sample)
+    if (whole == null) {
       continue
     }
-    if (referenceMarkings != null) {
+    const outliers = densityOutliers(whole, pixels.image.width, pixels.image.height)
+    if (outliers.length > 0) {
+      alignMeshUvs(detachTriangles(mesh, outliers), reference, sample)
+    }
+    const tile = outliers.length > 0 ? toSurface(mesh, sample) : whole
+    if (tile != null && referenceMarkings != null) {
       repaintTexture(mesh, texture, pixels, tile, referenceMarkings, reference)
     }
-    const aligned = alignRoadMarkings(reference, tile)
-    if (aligned == null) {
-      continue
-    }
-    const uv = mesh.geometry.attributes.uv
-    for (let n = 0; n < aligned.length; ++n) {
-      uv.setXY(n, aligned[n][0], aligned[n][1])
-    }
-    uv.needsUpdate = true
+    alignMeshUvs(mesh, reference, sample)
   }
 }
