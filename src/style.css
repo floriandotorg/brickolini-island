@@ -603,6 +603,9 @@ body {
 
 #game-cursor {
   position: fixed;
+  top: 0;
+  left: 0;
+  will-change: translate;
   z-index: 10;
   pointer-events: none;
   width: 20px;

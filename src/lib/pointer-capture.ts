@@ -46,7 +46,9 @@ export const pointerMode = (capture: boolean, walking: boolean, driving: boolean
   return walking && !driving ? 'crosshair' : 'cursor'
 }
 
+const cursorSpeed = 2
+
 export const moveCursor = (point: { x: number; y: number }, movement: Pick<MouseEvent, 'movementX' | 'movementY'>, bounds: Pick<DOMRect, 'width' | 'height'>) => ({
-  x: Math.max(0, Math.min(bounds.width - 1, point.x + movement.movementX)),
-  y: Math.max(0, Math.min(bounds.height - 1, point.y + movement.movementY)),
+  x: Math.max(0, Math.min(bounds.width - 1, point.x + movement.movementX * cursorSpeed)),
+  y: Math.max(0, Math.min(bounds.height - 1, point.y + movement.movementY * cursorSpeed)),
 })

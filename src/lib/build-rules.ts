@@ -3,9 +3,9 @@ export const interchangeablePart = (candidate: string, next: string): boolean =>
 export const shelfFrame = (start: number, interval: number, maximum: number, seconds: number, direction: 1 | -1 = 1): number => {
   const offset = (interval * Math.min(10, Math.floor(seconds / 0.04))) / 10
   if (direction === -1) {
-    return start <= 0 ? maximum : Math.max(0, start - offset)
+    return Math.max(0, (start <= 0 ? maximum : start) - offset)
   }
-  return start >= maximum ? 0 : Math.min(maximum, start + offset)
+  return Math.min(maximum, (start >= maximum ? 0 : start) + offset)
 }
 
 type BlinkWindow = readonly [number, number, number, string]

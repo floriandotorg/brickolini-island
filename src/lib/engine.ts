@@ -213,8 +213,7 @@ class Engine {
 
   private _positionCursor(rect: DOMRect, movement: Pick<MouseEvent, 'movementX' | 'movementY'> = { movementX: 0, movementY: 0 }): void {
     this._cursorPoint = moveCursor(this._cursorPoint, movement, rect)
-    this._cursor.style.left = `${rect.left + this._cursorPoint.x}px`
-    this._cursor.style.top = `${rect.top + this._cursorPoint.y}px`
+    this._cursor.style.translate = `${rect.left + this._cursorPoint.x}px ${rect.top + this._cursorPoint.y}px`
   }
 
   private _mousePointer = matchMedia('(pointer: fine)').matches
@@ -545,11 +544,11 @@ class Engine {
     this._renderer.xr.enabled = true
     void this._setupVrButton()
 
-    const pointerEvent = (event: MouseEvent): NormalizedMouseEvent => {
+    const pointerEvent = (event: MouseEvent, bounds?: DOMRect): NormalizedMouseEvent => {
       if (this._pointerMode === 'crosshair') {
         return { normalizedX: 0, normalizedY: 0, ndcX: 0, ndcY: 0 }
       }
-      const rect = canvas.getBoundingClientRect()
+      const rect = bounds ?? canvas.getBoundingClientRect()
       if (this._pointerMode === 'cursor') {
         return createNormalizedMouseEvent(this._cursorPoint.x, this._cursorPoint.y, rect)
       }
@@ -578,8 +577,8 @@ class Engine {
       cancelPointer()
       this._updateMouseControls()
     })
-    const movePointer = (event: MouseEvent) => {
-      lastPointerEvent = pointerEvent(event)
+    const movePointer = (position: NormalizedMouseEvent) => {
+      lastPointerEvent = position
       if (!this.paused && !this.input.inputDisabled && !this.input.buttonDownActsAsSpace && this._state === 'game') {
         this._world?.pointerMove(lastPointerEvent)
         this.input.pointerMove(point(lastPointerEvent))
@@ -591,7 +590,7 @@ class Engine {
       } else if (this._pointerMode === 'cursor' && !this._cursor.hidden) {
         const rect = canvas.getBoundingClientRect()
         this._positionCursor(rect, event)
-        movePointer(event)
+        movePointer(pointerEvent(event, rect))
       }
     })
     this._cancelPointer = cancelPointer
@@ -688,7 +687,7 @@ class Engine {
       if (event.pointerType !== 'mouse' && activePointer == null) {
         return
       }
-      movePointer(event)
+      movePointer(pointerEvent(event))
     })
     canvas.addEventListener('pointercancel', cancelPointer)
     canvas.addEventListener('lostpointercapture', () => {

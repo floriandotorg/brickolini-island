@@ -85,9 +85,13 @@ test('WASD keeps capture while walking, entering a room, driving and returning o
   assert.equal(pointerMode(true, true, false), 'crosshair')
 })
 
+test('the captured cursor moves two canvas pixels per unit of mouse movement', () => {
+  assert.deepEqual(moveCursor({ x: 400, y: 300 }, { movementX: 12, movementY: -7 }, { width: 800, height: 600 }), { x: 424, y: 286 })
+})
+
 test('relative mouse motion stays within the canvas and reverses immediately at an edge', () => {
   const size = { width: 800, height: 600 }
   const corner = moveCursor({ x: 400, y: 300 }, { movementX: 500, movementY: -500 }, size)
   assert.deepEqual(corner, { x: 799, y: 0 })
-  assert.deepEqual(moveCursor(corner, { movementX: -10, movementY: 15 }, size), { x: 789, y: 15 })
+  assert.deepEqual(moveCursor(corner, { movementX: -10, movementY: 15 }, size), { x: 779, y: 30 })
 })
