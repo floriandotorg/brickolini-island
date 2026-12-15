@@ -251,7 +251,7 @@ export const getSettings = (): Settings => {
     mouseWasd: flag('settings.mouseWasd', !isTouchDevice()),
     pauseOnBlur: flag('settings.pauseOnBlur', true),
     freeRoam: flag('settings.freeRoam', false),
-    fill: flag('settings.fill', preset === 'next-gen'),
+    fill: flag('settings.fill', true),
   }
   if (snapshotDepth > 0) {
     snapshot = settings
