@@ -90,7 +90,8 @@ test('info center builds share geometry but not objects, materials or lights', (
       assert.deepEqual(other.userData.rotundaControl, object.userData.rotundaControl)
     }
   }
-  let firstRoot: THREE.Object3D = first.scoreSurface
+  let firstRoot = first.hall.getObjectByName('carton 1')
+  assert.ok(firstRoot)
   while (firstRoot.parent != null) {
     firstRoot = firstRoot.parent
   }

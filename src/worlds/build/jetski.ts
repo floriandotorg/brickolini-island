@@ -43,10 +43,12 @@ export class Jetski extends World {
       backgroundMusic: JetskiBuild_Music,
     })
 
-    const sprite = await MovieSprite.create(JetskiBuild_Flic, -0.25)
-    sprite.loop = true
-    sprite.musicOnly = true
-    this._musicMovie = sprite
+    if (!this._building.hasInterior) {
+      const sprite = await MovieSprite.create(JetskiBuild_Flic, -0.25)
+      sprite.loop = true
+      sprite.musicOnly = true
+      this._musicMovie = sprite
+    }
 
     const displayPosition = new THREE.Vector3(1.44, -0.13, 3.1)
     const decalControls = await buildDecalControls(Decal_Bitmap, Decal_Sound, this._building, [

@@ -44,10 +44,12 @@ export class Copter extends World {
       backgroundMusic: HelicopterBuild_Music,
     })
 
-    const sprite = await MovieSprite.create(HelicopterBuild_Flic, -0.25)
-    sprite.loop = true
-    sprite.musicOnly = true
-    this._musicMovie = sprite
+    if (!this._building.hasInterior) {
+      const sprite = await MovieSprite.create(HelicopterBuild_Flic, -0.25)
+      sprite.loop = true
+      sprite.musicOnly = true
+      this._musicMovie = sprite
+    }
 
     const displayPosition = new THREE.Vector3(1.31, 1.7, 5.11)
     const decalControls = await buildDecalControls(null, Decal_Sound, this._building, [['chljet', ['Decals_Ctl1']], ['chrjet', ['Decals_Ctl2']], 'chwind'])

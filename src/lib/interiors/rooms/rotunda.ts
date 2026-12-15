@@ -92,6 +92,5 @@ export const buildInfoScor = async (context: RoomContext): Promise<THREE.Group |
       tagControl(object, name, undefined, { offset: [0, 0.05, 0] })
     }
   }
-  tagSurface(center.scoreSurface, [0, 8, 224, 418])
   return center.room
 }

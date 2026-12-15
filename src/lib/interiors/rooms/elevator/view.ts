@@ -10,26 +10,12 @@ const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, de
 const quad = new FullScreenQuad()
 const quadGeometry = new THREE.PlaneGeometry(2, 2)
 
-export type CabinViewState = 'none' | 'settling' | 'settled'
-
-let source: (() => boolean) | null = null
 let shader: { render: Render3D; revision: number; material: THREE.ShaderMaterial; ready: boolean } | null = null
 const compileCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
 export const cabinView: { texture: THREE.Texture; readonly projection: THREE.Matrix4 } = { texture: blank, projection: new THREE.Matrix4().makePerspective(-1, 1, 1, -1, 1, 10) }
 
-export const offerCabinView = (render: (() => boolean) | null): void => {
-  source = render
-}
-
-export const refreshCabinView = (): CabinViewState => {
-  if (source == null) {
-    return 'none'
-  }
-  return source() ? 'settled' : 'settling'
-}
-
-const shaderOf = (renderer: THREE.WebGLRenderer, render: Render3D): THREE.ShaderMaterial | null => {
+export const prepareCabinView = async (renderer: THREE.WebGLRenderer, render: Render3D): Promise<void> => {
   if (shader?.render !== render || shader.revision !== render.effectsRevision) {
     shader?.material.dispose()
     const uniforms: Record<string, THREE.IUniform> = { tDiffuse: { value: render.texture }, uTime: { value: 0 } }
@@ -43,23 +29,17 @@ const shaderOf = (renderer: THREE.WebGLRenderer, render: Render3D): THREE.Shader
     renderer.setRenderTarget(target)
     const compiled = renderer.compileAsync(new THREE.Mesh(quadGeometry, created.material), compileCamera)
     renderer.setRenderTarget(previous)
-    void compiled.then(() => {
-      created.ready = true
-    })
+    await compiled
+    created.ready = true
   }
-  return shader.ready ? shader.material : null
 }
 
-export const captureCabinView = (renderer: THREE.WebGLRenderer, render: Render3D, time: number, fresh: boolean): boolean => {
+export const captureCabinView = (renderer: THREE.WebGLRenderer, render: Render3D, time: number): void => {
+  if (shader?.render !== render || !shader.ready || shader.revision !== render.effectsRevision) {
+    return
+  }
   const previous = renderer.getRenderTarget()
-  if (fresh) {
-    render.render(renderer)
-  }
-  const material = shaderOf(renderer, render)
-  if (material == null) {
-    renderer.setRenderTarget(previous)
-    return false
-  }
+  const material = shader.material
   material.uniforms.tDiffuse.value = render.texture
   material.uniforms.uTime.value = time
   const size = renderer.getDrawingBufferSize(new THREE.Vector2())
@@ -72,5 +52,4 @@ export const captureCabinView = (renderer: THREE.WebGLRenderer, render: Render3D
   renderer.setRenderTarget(previous)
   cabinView.texture = target.texture
   cabinView.projection.copy(render.camera.projectionMatrix)
-  return true
 }

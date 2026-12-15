@@ -209,6 +209,7 @@ const booth = (room: THREE.Group): void => {
   result.add(mesh(roundedBox(left - 4.5, top - bottom - 0.04, 0.04, 0.012), plastic('#e9e8e2', { roughness: 0.4 }), { x: (left + 4.5) / 2 - center, y: (top + bottom) / 2, z: -depth / 2 - 0.01 }))
   result.add(mesh(roundedBox(width + 0.02, 0.1, depth + 0.02, 0.02), plastic('#a8121a', { roughness: 0.35 }), { y: top - 0.05 }))
   result.add(mesh(roundedBox(width + 0.02, 0.07, depth + 0.02, 0.02), plastic('#0f5a24', { roughness: 0.35 }), { y: bottom + 0.035 }))
+  result.add(group('vehicle preview', { x: 3.91 - center, y: 3.575, z: -depth / 2 - 0.45, s: 0.86 }))
   result.add(mesh(roundedBox(4.49 - 3.33, 4.06 - 3.09, 0.05, 0.05), new THREE.MeshPhysicalMaterial({ color: '#2a2b2d', roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 }), { x: (4.49 + 3.33) / 2 - center, y: (4.06 + 3.09) / 2, z: -depth / 2 - 0.005 }, 'screen'))
   result.add(mesh(roundedBox(0.16, 4.06 - 3.09, 0.05, 0.03), plastic('#9c9372', { roughness: 0.5 }), { x: 3.25 - center, y: (4.06 + 3.09) / 2, z: -depth / 2 - 0.004 }))
   result.add(mesh(box(1.74, 3.5, depth * 0.9), plastic('#5b5c5e', { roughness: 0.5 }), { x: 4.23 - center, y: top + 1.75 }))

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { DuneCarBuild_Flic, HelicopterBuild_Flic, JetskiBuild_Flic, RaceCarBuild_Flic } from '../../actions/jukebox'
 import { type AnimationAction, type AudioAction, type ControlAction, type ImageAction, isRunAnimationAction, isTextureAction, type RunAnimationAction } from '../../lib/action-types'
 import { type Animation3DNode, findRecursively } from '../../lib/assets/animation'
 import type { Audio } from '../../lib/assets/audio'
@@ -10,13 +11,16 @@ import { createTexture } from '../../lib/assets/texture'
 import { buildHosts } from '../../lib/build-hosts'
 import { hostBlink, interchangeablePart, shelfFrame } from '../../lib/build-rules'
 import { engine, type NormalizedMouseEvent } from '../../lib/engine'
+import { assemblyPreview } from '../../lib/interiors/rooms/bays/preview.ts'
 import { VehicleTextureSlots } from '../../lib/save-game'
 import { getSettings } from '../../lib/settings'
 import { switchWorld } from '../../lib/switch-world'
 import { intersectVisible } from '../../lib/visible-raycast.ts'
 import type { Building } from '../../lib/world/building'
-import type { VehicleType } from '../../lib/world/dashboard'
 import type { BuiltAnimation, NormalWorld, World, WorldSpawn } from '../../lib/world/world'
+
+const previews = { helicopter: HelicopterBuild_Flic, dunecar: DuneCarBuild_Flic, jetski: JetskiBuild_Flic, racecar: RaceCarBuild_Flic }
+type VehicleType = keyof typeof previews
 
 type Part = { readonly wired: Roi3D; readonly shelfPart: Roi3D; readonly shelfGroup: THREE.Group; readonly clone: RoiModel; readonly objectType: ObjectType; readonly basename: string }
 
@@ -251,6 +255,8 @@ export class Carbuild {
   private _hostGeneration = 0
   private _hostDucks: symbol[] = []
   private _introPlaying = false
+  private _preview: ReturnType<typeof assemblyPreview> | null = null
+  private _previewTime = 0
   private _missclicks = 0
   private _controlClick = false
   private _tickledControl: string | null = null
@@ -266,6 +272,7 @@ export class Carbuild {
 
   public activate = async (): Promise<void> => {
     this._phase = 'building'
+    this._previewTime = 0
     this._part = engine.currentSaveGame.act === 2 && this._vehicleType === 'helicopter' ? 10 : engine.currentSaveGame.getVehicleProgress(this._vehicleType)
     this.updateParts()
     const module = this._vehicleType === 'helicopter' ? await import('../../actions/copter') : this._vehicleType === 'dunecar' ? await import('../../actions/dunecar') : this._vehicleType === 'jetski' ? await import('../../actions/jetski') : await import('../../actions/racecar')
@@ -574,6 +581,11 @@ export class Carbuild {
     if (model == null) {
       return
     }
+    const mount = model.getObjectByName('vehicle preview')
+    if (mount != null) {
+      const parts = this._parts.map(part => ({ source: part.shelfPart.model, target: part.wired.model }))
+      this._preview = assemblyPreview(mount, parts, previews[this._vehicleType].duration / 1000)
+    }
     const hidden: unknown = model.userData.hide
     if (Array.isArray(hidden)) {
       for (const name of hidden) {
@@ -738,6 +750,13 @@ export class Carbuild {
   }
 
   public update(delta: number): void {
+    if (this._preview != null) {
+      this._preview.model.visible = engine.music.enabled && !this.locked
+      if (this._preview.model.visible) {
+        this._previewTime += delta
+        this._preview.pose(this._previewTime)
+      }
+    }
     const motion = this._shelfMotion
     if (motion != null && this._animation != null && this._shelfMixer != null && this._shelfAction != null) {
       motion.elapsed += delta

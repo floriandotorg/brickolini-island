@@ -416,11 +416,26 @@ export abstract class IsleBase extends World {
     if (settings.graphics.pbrMaterials) {
       await manager.whenIdle()
       this._reserveEnvironment()
+      if (settings.interiors3d && (this.name === 'elevride' || this.name === 'observe')) {
+        this._captureAfterCompile = true
+        return
+      }
       await this._render.precompile(engine.renderer)
       await warmPrograms(engine.renderer)
       await warmTextures(engine.renderer, this.scene)
       engine.renderer.shadowMap.needsUpdate = true
       await this._captureEnvironment()
+    }
+  }
+
+  private _captureAfterCompile = false
+
+  public override async precompile(): Promise<void> {
+    await super.precompile()
+    if (this._captureAfterCompile) {
+      engine.renderer.shadowMap.needsUpdate = true
+      await this._captureEnvironment()
+      this._captureAfterCompile = false
     }
   }
 

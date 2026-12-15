@@ -1,16 +1,16 @@
 import * as THREE from 'three'
 import { group, mesh, studs } from '../../kit/bricks.ts'
-import { canvasTexture, circle } from '../../kit/decals.ts'
+import { canvasTexture } from '../../kit/decals.ts'
 import { box, cylinder, extrude, merge, roundedBox, roundedRect, transform } from '../../kit/geometry.ts'
 import { paint, plastic, printed } from '../../kit/materials.ts'
 import { BLUE, holePath, RED } from './parts.ts'
-import { pixelOnPlane, pixelRectOnPlane } from './view-camera.ts'
+import { pixelOnPlane } from './view-camera.ts'
 
 const FLOOR = -2.75
 const CEILING = 7.75
 const WALL_SLOPE = -0.035
 const WALL_OFFSET = 4.45
-const CABINET_FRONT = 4.05
+const CABINET_FRONT = 2.92
 const NICHE_FRONT = 4.18
 
 export interface ScoreWingParts {
@@ -123,72 +123,72 @@ const historyNiche = (room: THREE.Group, controls: Map<string, THREE.Object3D>):
   niche.add(plaque)
   const bookTop = pixelOnPlane('infoscor', 108, 103, 'z', NICHE_FRONT + 0.25)
   const bookBottom = pixelOnPlane('infoscor', 140, 168, 'z', NICHE_FRONT + 0.25)
-  const book = group('Book_Ctl', { x: (bookTop.x + bookBottom.x) / 2 - center.x, y: bookBottom.y - center.y, z: 0.25 })
+  const book = group('Book_Ctl', { x: (bookTop.x + bookBottom.x) / 2 - center.x, y: bookBottom.y - center.y, z: 0.025 })
   const bookWidth = bookTop.x - bookBottom.x
   const bookHeight = bookTop.y - bookBottom.y
-  book.add(mesh(roundedBox(bookWidth * 0.62, bookHeight, 0.34, 0.02), plastic('#5a5a5e', { roughness: 0.4 }), { x: bookWidth * 0.19, y: bookHeight / 2 }))
-  book.add(mesh(roundedBox(bookWidth * 0.38, bookHeight, 0.34, 0.02), plastic(BLUE, { roughness: 0.3 }), { x: -bookWidth * 0.31, y: bookHeight / 2 }))
-  const bookStuds: THREE.BufferGeometry[] = []
-  for (let n = 0; n < 4; ++n) {
-    bookStuds.push(transform(cylinder(0.07, 0.06, 0.01, 16), { x: -bookWidth * 0.5, y: bookHeight * (0.15 + n * 0.23), rz: Math.PI / 2 }))
+  const volume = group('history volume')
+  const cover = plastic(BLUE)
+  const page = plastic('#fff8dc')
+  const leaf = (side: number): THREE.Group => {
+    const half = group(side === 1 ? 'front cover' : 'back cover', { x: side * 0.065 })
+    half.add(mesh(roundedBox(0.055, bookHeight, bookWidth, 0.02), cover, { x: side * 0.053, y: bookHeight / 2, z: bookWidth / 2 }))
+    half.add(mesh(roundedBox(0.084, bookHeight - 0.055, bookWidth - 0.035, 0.01), page, { x: -side * 0.019, y: bookHeight / 2, z: bookWidth / 2 }))
+    half.add(mesh(box(0.005, bookHeight - 0.14, bookWidth - 0.105), plastic('#107444'), { x: -side * 0.063, y: bookHeight / 2, z: bookWidth / 2 }))
+    return half
   }
-  book.add(mesh(merge(bookStuds), plastic(BLUE, { roughness: 0.3 })))
+  volume.add(leaf(-1), leaf(1), mesh(roundedBox(0.3, bookHeight, 0.09, 0.025), plastic('#48495e'), { y: bookHeight / 2 }))
+  for (let n = 0; n < 4; ++n) {
+    volume.children[0].add(mesh(cylinder(0.08, 0.045, 0.01, 20), cover, { x: -0.079, y: bookHeight * (0.15 + n * 0.23), z: bookWidth * 0.67, rz: Math.PI / 2 }))
+  }
+  book.add(volume)
   controls.set('Book_Ctl', book)
   niche.add(book)
   room.add(niche)
 }
 
-const boxArt = (variant: number): THREE.Texture =>
-  canvasTexture(512, 128, (context, width, height) => {
-    const gradient = context.createLinearGradient(0, 0, 0, height)
-    gradient.addColorStop(0, '#2a5fd0')
-    gradient.addColorStop(1, '#173c9c')
-    context.fillStyle = gradient
+let artwork: HTMLImageElement | undefined
+
+export const loadPackaging = async (): Promise<void> => {
+  if (typeof Image === 'undefined') {
+    return
+  }
+  const image = new Image()
+  image.src = '/org/infoscor/11.png'
+  try {
+    await image.decode()
+    artwork = image
+  } catch {
+    artwork = undefined
+  }
+}
+
+const boxArt = (state: number, lid: boolean): THREE.Texture =>
+  canvasTexture(768, lid ? 384 : 160, (context, width, height) => {
+    context.fillStyle = '#103bb5'
     context.fillRect(0, 0, width, height)
-    const scene = (x: number, w: number): void => {
-      const sky = context.createLinearGradient(0, 0, 0, height)
-      sky.addColorStop(0, '#bfe4f6')
-      sky.addColorStop(1, '#7fbfe0')
-      context.fillStyle = sky
-      context.fillRect(x, height * 0.1, w, height * 0.8)
-      context.fillStyle = '#2f8a3a'
-      for (let n = 0; n < 3; ++n) {
-        circle(context, x + w * (0.15 + n * 0.12), height * 0.35, height * 0.12, '#2f8a3a')
-      }
-      context.fillStyle = '#f4f4f4'
-      context.fillRect(x + w * 0.35, height * 0.42, w * 0.5, height * 0.26)
-      context.fillStyle = '#d0141c'
-      context.fillRect(x + w * 0.5, height * 0.48, w * 0.3, height * 0.08)
-      context.fillStyle = '#f2c21a'
-      context.fillRect(x + w * 0.1, height * 0.66, w * 0.8, height * 0.12)
-      circle(context, x + w * 0.45, height * 0.7, height * 0.06, '#1a1a1a')
-      circle(context, x + w * 0.75, height * 0.7, height * 0.06, '#1a1a1a')
+    if (artwork == null) {
+      context.fillStyle = '#d32418'
+      context.fillRect(12, 12, 128, 128)
+      context.fillStyle = '#fff'
+      context.font = 'italic 900 34px sans-serif'
+      context.fillText('BRICK', 17, 86)
+      context.font = 'bold 68px sans-serif'
+      context.fillText(`SYSTEM 0${state}`, 164, 94)
+      return
     }
-    const badge = (x: number): void => {
-      context.fillStyle = '#d0141c'
-      context.fillRect(x, height * 0.18, height * 0.42, height * 0.42)
-      context.fillStyle = '#f2c21a'
-      context.fillRect(x + height * 0.05, height * 0.23, height * 0.32, height * 0.32)
-      context.fillStyle = '#ffffff'
-      context.font = `bold ${height * 0.2}px sans-serif`
-      context.textBaseline = 'middle'
-      context.fillText('SYSTEM', x + height * 0.5, height * 0.4)
-    }
-    if (variant === 2) {
-      badge(width * 0.04)
-      scene(width * 0.5, width * 0.46)
-    } else {
-      badge(width * 0.03)
-      scene(width * 0.22, width * 0.26)
-      badge(width * 0.5)
-      scene(width * 0.72, width * 0.25)
-    }
+    const picture = state === 1 ? [71, 231, 45, 31] : state === 2 ? [140, 265, 63, 26] : [102, 299, 51, 26]
+    const [x, y, w, h] = picture
+    context.drawImage(artwork, x, y, w, h, lid ? 0 : 306, 0, lid ? width : width - 306, height)
+    context.drawImage(artwork, 68, 267, 41, 18, 14, 12, 268, 118)
+    context.fillStyle = '#ffffff'
+    context.font = 'bold 22px sans-serif'
+    context.fillText(['', '01', '02', '03'][state], 22, 154)
   })
 
 const BOXES = [
-  { state: 1, rect: [45, 228, 190, 262], depth: 0.42 },
-  { state: 2, rect: [63, 262, 205, 297], depth: 0.42 },
-  { state: 3, rect: [48, 297, 206, 330], depth: 0.42 },
+  { state: 1, rect: [45, 228, 190, 262], depth: 1.06 },
+  { state: 2, rect: [63, 262, 205, 297], depth: 1.06 },
+  { state: 3, rect: [48, 297, 206, 330], depth: 1.06 },
 ] as const
 
 const cabinet = (room: THREE.Group, controls: Map<string, THREE.Object3D>): void => {
@@ -206,7 +206,7 @@ const cabinet = (room: THREE.Group, controls: Map<string, THREE.Object3D>): void
   result.add(mesh(box(width - 0.2, height - 0.1, 0.05), plastic('#c99f0a', { roughness: 0.5 }), { y: height / 2, z: depth - 0.03 }))
   result.add(mesh(box(0.08, height, depth), yellow, { x: width / 2 - 0.06, y: height / 2, z: depth / 2 }))
   result.add(mesh(box(0.08, height, depth), yellow, { x: -width / 2 + 0.06, y: height / 2, z: depth / 2 }))
-  const baseTop = pixelOnPlane('infoscor', 125, 322, 'z', CABINET_FRONT).y - FLOOR
+  const baseTop = pixelOnPlane('infoscor', 125, 330, 'z', CABINET_FRONT).y - FLOOR
   result.add(mesh(roundedBox(width - 0.24, baseTop, depth - 0.02, 0.03), plastic(RED, { roughness: 0.4 }), { y: baseTop / 2, z: depth / 2 }))
   room.add(result)
   for (const definition of BOXES) {
@@ -216,13 +216,23 @@ const cabinet = (room: THREE.Group, controls: Map<string, THREE.Object3D>): void
     const boxWidth = a.x - b.x
     const boxHeight = a.y - b.y
     const boxGroup = group('LegoBox_Ctl', { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: CABINET_FRONT + 0.05 + definition.depth / 2, ry: definition.state === 2 ? -0.03 : 0.02 })
-    const art = printed(boxArt(definition.state), { roughness: 0.4, clearcoat: 0.5 })
-    const side = plastic('#1d48b8', { roughness: 0.4 })
-    boxGroup.add(new THREE.Mesh(roundedBox(boxWidth, boxHeight, definition.depth, 0.01, 1), [side, side, side, side, side, art]))
-    boxGroup.children.at(-1)?.traverse(object => {
-      object.castShadow = true
-      object.receiveShadow = true
-    })
+    const carton = group(`carton ${definition.state}`)
+    const art = printed(boxArt(definition.state, false), { roughness: 0.42, clearcoat: 0.2 })
+    const lid = printed(boxArt(definition.state, true), { roughness: 0.42 })
+    const side = plastic('#103bb5')
+    const height = boxHeight - 0.018
+    carton.add(mesh(roundedBox(boxWidth - 0.018, 0.034, definition.depth, 0.012), side, { y: height / 2 - 0.017 }))
+    for (const sign of [-1, 1]) {
+      carton.add(mesh(roundedBox(boxWidth - 0.018, height, 0.03, 0.01), side, { z: sign * (definition.depth / 2 - 0.015) }))
+      carton.add(mesh(roundedBox(0.03, height, definition.depth - 0.06, 0.01), side, { x: sign * (boxWidth / 2 - 0.024) }))
+      carton.add(mesh(new THREE.PlaneGeometry(boxWidth - 0.05, height - 0.03), art, { z: sign * (definition.depth / 2 + 0.002), ry: sign === 1 ? 0 : Math.PI }))
+      carton.add(mesh(new THREE.PlaneGeometry(definition.depth - 0.03, height - 0.03), art, { x: sign * (boxWidth / 2 - 0.007), ry: (sign * Math.PI) / 2 }))
+    }
+    carton.add(mesh(new THREE.PlaneGeometry(boxWidth - 0.05, definition.depth - 0.04), lid, { y: height / 2 + 0.002, rx: -Math.PI / 2, rz: Math.PI }))
+    const flap = group('flap', { z: -definition.depth / 2, y: -height / 2 })
+    flap.add(mesh(roundedBox(boxWidth - 0.02, 0.022, definition.depth, 0.009), plastic('#113293'), { z: definition.depth / 2 }))
+    carton.add(flap)
+    boxGroup.add(carton)
     controls.set(`LegoBox_Ctl#${definition.state}`, boxGroup)
     room.add(boxGroup)
   }
@@ -240,14 +250,6 @@ const baseplate = (room: THREE.Group): void => {
   plate.add(mesh(box(columns * pitch, 0.04, rows * pitch), green, { y: 0.02 }))
   plate.add(mesh(merge(studs(columns, rows, 0.04, { scale: 1 })), green))
   room.add(plate)
-}
-
-export const scoreSurface = (): THREE.Mesh => {
-  const surface = mesh(pixelRectOnPlane('infoscor', [0, 8, 224, 418], 'z', CABINET_FRONT - 0.08), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 }), {}, 'shelf surface')
-  surface.castShadow = false
-  surface.receiveShadow = false
-  surface.userData.pickThrough = true
-  return surface
 }
 
 export const buildScoreWing = (): ScoreWingParts => {

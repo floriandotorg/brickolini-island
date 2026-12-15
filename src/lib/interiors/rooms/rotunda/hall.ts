@@ -5,7 +5,7 @@ import { cloneTree } from '../../kit/clone.ts'
 import { resetMaterialCache } from '../../kit/materials.ts'
 import { compensateLightScale } from '../../kit/room.ts'
 import { buildInfoMainParts, type InfoMainParts } from './infomain.ts'
-import { buildScoreWing, scoreSurface } from './infoscor.ts'
+import { buildScoreWing, loadPackaging } from './infoscor.ts'
 import { HALL_FLOOR, placeHallInView, placeInHall, viewScale } from './layout.ts'
 import { buildCenterLights, type InfoCenterLights } from './lights.ts'
 import { buildRailings } from './railings.ts'
@@ -17,7 +17,6 @@ export interface InfoCenter {
   hall: THREE.Group
   infomain: InfoMainParts
   controls: Record<RotundaView, Map<string, THREE.Object3D>>
-  scoreSurface: THREE.Mesh
   normalLights: THREE.Group
   redLights: THREE.Group
 }
@@ -45,7 +44,6 @@ const hallSteps = (): { steps: (() => void)[]; finish: () => HallParts } => {
   const elevatorControls = new Map<string, THREE.Object3D>()
   let infomain: InfoMainParts | null = null
   let score: ReturnType<typeof buildScoreWing> | null = null
-  let surface: THREE.Mesh | null = null
   let door: THREE.Group | null = null
   let elevator: THREE.Group | null = null
   let railings: ReturnType<typeof buildRailings> | null = null
@@ -57,11 +55,6 @@ const hallSteps = (): { steps: (() => void)[]; finish: () => HallParts } => {
     () => {
       score = buildScoreWing()
       placeInHall(score.wing, 'infoscor')
-      const placed = placeInHall(scoreSurface(), 'infoscor')
-      if (!(placed instanceof THREE.Mesh)) {
-        throw new Error('Score surface must be a mesh')
-      }
-      surface = placed
     },
     () => {
       door = sector('infodoor', doorSector, doorControls)
@@ -74,11 +67,11 @@ const hallSteps = (): { steps: (() => void)[]; finish: () => HallParts } => {
     },
   ]
   const finish = (): HallParts => {
-    if (infomain == null || score == null || surface == null || door == null || elevator == null || railings == null) {
+    if (infomain == null || score == null || door == null || elevator == null || railings == null) {
       throw new Error('Info center hall is incomplete')
     }
     const room = infomain.room
-    room.add(score.wing, surface, door, elevator, railings.root)
+    room.add(score.wing, door, elevator, railings.root)
     const controls: Record<RotundaView, Map<string, THREE.Object3D>> = {
       infomain: new Map([...infomain.controls, ...railings.arrows.infomain]),
       infoscor: new Map([...score.controls, ...railings.arrows.infoscor]),
@@ -91,7 +84,7 @@ const hallSteps = (): { steps: (() => void)[]; finish: () => HallParts } => {
         object.userData.rotundaControl = { view, name, state: Number(state ?? 1) }
       }
     }
-    return { hall: room, infomain, controls, scoreSurface: surface }
+    return { hall: room, infomain, controls }
   }
   return { steps, finish }
 }
@@ -112,7 +105,6 @@ const copyHallParts = (source: HallParts): HallParts => {
       book: copyOf(source.infomain.book),
     },
     controls: { infomain: copyMap(source.controls.infomain), infoscor: copyMap(source.controls.infoscor), infodoor: copyMap(source.controls.infodoor), elevbott: copyMap(source.controls.elevbott) },
-    scoreSurface: meshCopyOf(source.scoreSurface),
   }
 }
 
@@ -120,6 +112,7 @@ let preparing: Promise<void> | null = null
 
 export const prepareInfoCenter = (): Promise<void> => {
   preparing ??= (async () => {
+    await loadPackaging()
     const { steps, finish } = hallSteps()
     for (const step of steps) {
       if (template != null) {

@@ -6,6 +6,7 @@ import { createImageSprite } from '../lib/assets/canvas-sprite'
 import { MovieSprite } from '../lib/assets/movie-sprite'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent } from '../lib/engine'
+import { scoreShow } from '../lib/interiors/rooms/rotunda/score-show.ts'
 import { paintScoreCube } from '../lib/score-cube.ts'
 import { scoreState } from '../lib/session-state.ts'
 import { preloadWorld, switchWorld } from '../lib/switch-world'
@@ -22,6 +23,7 @@ export class InfoScor extends World {
   private _bookStill: THREE.Sprite | null = null
   private _book: MovieSprite | null = null
   private _box: MovieSprite | null = null
+  private _show: ReturnType<typeof scoreShow> | null = null
   private _boxRequest = 0
   private _cubeTexture: THREE.Texture | null = null
 
@@ -37,6 +39,10 @@ export class InfoScor extends World {
   public override async init(): Promise<void> {
     await super.init()
     await this._building.init({ world: this, startUpAction: _StartUp })
+    const wing = this._building.interior.model?.getObjectByName('score wing')
+    if (wing != null) {
+      this._show = scoreShow(wing)
+    }
     await this._walker.enable(this._building.interior.model)
     this._walker.onPress = (name, state) => this._building.pressControl(name, state)
     this._walker.onRelease = () => this._building.pointerUp()
@@ -80,6 +86,10 @@ export class InfoScor extends World {
     if (action == null) {
       return
     }
+    if (this._show != null) {
+      this._show.start(state, action.duration / 1000)
+      return
+    }
     const request = ++this._boxRequest
     this._box?.stop()
     this._box?.removeFromParent()
@@ -96,6 +106,10 @@ export class InfoScor extends World {
     this._leaving = true
     this.stopTutorial()
     const visit = this._visit
+    if (this._show != null) {
+      this._show.start(0, HistBook_Flc.duration / 1000)
+      return
+    }
     this._bookStill = createImageSprite(HistBook_Bmp)
     this._building.scene.add(this._bookStill)
     const movie = await MovieSprite.create(HistBook_Flc, -0.1)
@@ -151,6 +165,7 @@ export class InfoScor extends World {
   }
 
   public override deactivate(): void {
+    this._show?.stop()
     this._walker.deactivate()
     ++this._visit
     ++this._boxRequest
@@ -182,6 +197,9 @@ export class InfoScor extends World {
   protected override update(delta: number): void {
     super.update(delta)
     this._walker.update(delta)
+    if (this._show?.update(delta)) {
+      void switchWorld('histbook')
+    }
   }
 
   public override keyPressed(key: string): void {

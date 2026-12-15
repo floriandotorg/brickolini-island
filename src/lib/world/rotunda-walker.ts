@@ -8,7 +8,7 @@ import { type RotundaView, viewCamera } from '../interiors/rooms/rotunda/view-ca
 import { cachedWorld, preloadWorld, switchWorld } from '../switch-world'
 import { snapshotObject } from './object-snapshot.ts'
 import { Plants } from './plants'
-import type { World, WorldSpawn } from './world'
+import { ElevatorEntrance, type World, type WorldSpawn } from './world'
 
 export interface RotundaControlTag {
   view: RotundaView
@@ -40,7 +40,6 @@ interface Tween {
 type Triple = readonly [number, number, number]
 
 const TURN_DURATION = 0.8
-const CABIN_DOOR_SECONDS = 0.9
 const PRESS_HOLD = 0.18
 const LOOK_AHEAD = 8
 const DOOR_SWEEP = 1.25
@@ -170,7 +169,6 @@ export class RotundaWalker {
   private _doorRotor: THREE.Object3D | null = null
   private _cabin: THREE.Object3D | null = null
   private _cabinDoors: THREE.Object3D[] = []
-  private _cabinOpen = 0
   private _emblems: { mesh: THREE.Mesh; material: THREE.Material; forward: THREE.Vector3 }[] = []
   private readonly _forward = new THREE.Vector3()
   private _pose: Pose | null = null
@@ -255,7 +253,7 @@ export class RotundaWalker {
     if (this._doorRotor != null) {
       this._doorRotor.rotation.y = DOOR_REST
     }
-    this.openCabinDoors(0)
+    setCabinDoors(this._cabinDoors, 0)
     const arrival = takeRotundaArrival()
     if (arrival === 'door') {
       void this.arriveThroughDoor()
@@ -271,6 +269,8 @@ export class RotundaWalker {
     for (const view of NEIGHBORS[this.view]) {
       preloadWorld(spawnOf(view))
     }
+    preloadWorld({ floor: ElevatorEntrance.First }, this.view === 'elevbott')
+    preloadWorld('observe')
     this.refreshProxies(true)
   }
 
@@ -311,6 +311,10 @@ export class RotundaWalker {
       return true
     }
     this._leaving = true
+    if (view === 'elevbott') {
+      preloadWorld({ floor: ElevatorEntrance.First }, true)
+      preloadWorld('elevbott', true)
+    }
     pendingPress = press
     engine.holdInput()
     void this.rotateTo(homePose(view), TURN_DURATION).then(() => switchWorld(spawnOf(view), { transition: 'seamless' }))
@@ -334,25 +338,7 @@ export class RotundaWalker {
     const keys = this.keys(anchor, ELEVATOR_ENTRY, CABIN_FOV)
     keys[0].fov = this._pose?.fov ?? CABIN_FOV
     keys[1].fov = THREE.MathUtils.lerp(keys[0].fov, CABIN_FOV, 0.45)
-    const open = this._cabinOpen
-    return this.travel(keys, 2.4, ease, t => this.openCabinDoors(Math.max(open, ease(Math.min(1, t / 0.4)))))
-  }
-
-  private openCabinDoors(open: number): void {
-    this._cabinOpen = open
-    setCabinDoors(this._cabinDoors, open)
-  }
-
-  public callElevator(): Promise<void> | null {
-    if (this._model == null || this._cabin == null || this._leaving) {
-      return null
-    }
-    const home = this._pose ?? homePose(this.view)
-    return this.start(CABIN_DOOR_SECONDS, (t, pose) => {
-      pose.position.copy(home.position)
-      pose.quaternion.copy(home.quaternion)
-      this.openCabinDoors(ease(t))
-    })
+    return this.travel(keys, 1.6, ease, t => setCabinDoors(this._cabinDoors, ease(Math.min(1, t / 0.4))))
   }
 
   private async arriveThroughDoor(): Promise<void> {

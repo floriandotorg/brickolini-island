@@ -590,10 +590,12 @@ export class InfoMain extends World {
       })
     }
 
-    this._bookWigMovie = await MovieSprite.create(BookWig_Flic, -0.3)
-    this._bookWigMovie.visible = false
-    this._bookWigMovie.hideAfterFinish = true
-    this._bookWigMovie.parent = this._building.scene
+    if (!this._building.hasInterior) {
+      this._bookWigMovie = await MovieSprite.create(BookWig_Flic, -0.3)
+      this._bookWigMovie.visible = false
+      this._bookWigMovie.hideAfterFinish = true
+      this._bookWigMovie.parent = this._building.scene
+    }
   }
 
   public override activate(composer: Composer, ending: 'bad' | 'good' | null = null): void {
@@ -918,12 +920,12 @@ export class InfoMain extends World {
       this._welcomeTimeout = null
       void this.playInfomainAnimation(iicx17in_RunAnim)
     }
-    if (engine.currentSaveGame.isUnloaded && engine.currentSaveGame.act === 1 && this._bookWigMovie != null && this._bookWigInterval.resetExpired()) {
+    if (engine.currentSaveGame.isUnloaded && engine.currentSaveGame.act === 1 && this._bookWigInterval.resetExpired()) {
       if (this._building.hasInterior) {
         this._bookWiggle = 0
       } else {
-        this._bookWigMovie.stop()
-        this._bookWigMovie.play()
+        this._bookWigMovie?.stop()
+        this._bookWigMovie?.play()
       }
     }
     this.wiggleBook(delta)

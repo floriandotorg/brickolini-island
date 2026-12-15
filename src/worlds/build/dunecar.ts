@@ -43,10 +43,12 @@ export class Dunecar extends World {
       backgroundMusic: DuneCarBuild_Music,
     })
 
-    const sprite = await MovieSprite.create(DuneCarBuild_Flic, -0.25)
-    sprite.loop = true
-    sprite.musicOnly = true
-    this._musicMovie = sprite
+    if (!this._building.hasInterior) {
+      const sprite = await MovieSprite.create(DuneCarBuild_Flic, -0.25)
+      sprite.loop = true
+      sprite.musicOnly = true
+      this._musicMovie = sprite
+    }
 
     const displayPosition = new THREE.Vector3(1.31, -0.49, 2.5)
     const decalControls = await buildDecalControls(null, Decal_Sound, this._building, ['dbfrfn'])

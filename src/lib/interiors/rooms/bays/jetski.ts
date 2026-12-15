@@ -5,7 +5,7 @@ import { box, cylinder, extrude, lathe, merge, polygon, roundedBox, sphere, swee
 import { paint, plastic, printed } from '../../kit/materials.ts'
 import { spot } from '../../kit/room.ts'
 import { inSteps } from '../../kit/steps.ts'
-import { tagControl, tagImage, tagSurface } from '../../tags.ts'
+import { tagControl, tagImage } from '../../tags.ts'
 import { alignBayFloor, BRICK_COLORS, baseplate, facingCamera, infoSign, tileTexture, tuneEnvironment, visibleWithControl, warningTriangle } from './common.ts'
 
 const FLOOR = -2.31
@@ -22,7 +22,6 @@ const STUD_ORIGIN = [0.042, 0.178] as const
 const CAMERA = [1.3762, -0.1366, -9.33] as const
 const DECAL_FRAME = 'jetski.94'
 const PARTS_PORTHOLE = 0.95
-const PARTS_MOVIE_RECT = [21, 30, 117, 123] as const
 
 const leftInner = (y: number): number => 4.02 + (y - 1.34) * 0.1526
 const rightInner = (y: number): number => -1.34 - (y - 1.34) * 0.161
@@ -452,7 +451,7 @@ export const buildJetskiBay = async (): Promise<THREE.Group> => {
     () => railing(room, -0.82, -14, 0.2),
     () => {
       const partsPorthole = porthole([5.19, 0.5], PARTS_PORTHOLE, printed(portholeTexture('#16b48e', '#0a6f62'), { roughness: 0.1, clearcoat: 1, emissive: 0.2 }))
-      partsPorthole.add(tagSurface(mesh(new THREE.CircleGeometry(PARTS_PORTHOLE * 0.74, 64), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 }), { z: -0.035, ry: facingCamera }), PARTS_MOVIE_RECT))
+      partsPorthole.add(group('vehicle preview', { z: -0.58, s: 1.05 }))
       room.add(partsPorthole)
     },
     () => paintPorthole(room),

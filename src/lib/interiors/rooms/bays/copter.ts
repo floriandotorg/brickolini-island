@@ -142,6 +142,7 @@ const crane = (wall: THREE.Group): void => {
   frame.closePath()
   frame.holes.push(roundedRect(1.7, 1.0, 0.03, -0.05, -0.08))
   tv.add(mesh(extrude(frame, 0.62, 0.04), red, { z: 0.31, ry: facingCamera }))
+  tv.add(group('vehicle preview', { x: 0.12, y: 0.015, z: -0.22, s: 0.8 }))
   tv.add(mesh(box(1.7, 1.0, 0.04), new THREE.MeshPhysicalMaterial({ color: '#59596a', roughness: 0.2, clearcoat: 1 }), { x: 0.05, y: -0.08, z: 0.2 }))
   tv.add(mesh(box(1.72, 0.2, 0.5), plastic('#1838b8'), { x: 0.05, y: -0.49, z: 0.0 }))
   tv.add(mesh(box(0.2, 1.0, 0.5), plastic('#1838b8'), { x: -0.75, y: -0.08, z: 0.0 }))

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { Elev1_2_Ride, Elev1_3_Ride, Elev2_1_Ride, Elev2_3_Ride, Elev3_1_Ride, Elev3_2_Ride, ElevRide as ElevRide_StartUp, Floor2, Meter3_Bitmap } from '../../actions/isle'
 import { Elevator_Music } from '../../actions/jukebox'
 import type { AnimationAction, ImageAction, ParallelActionTuple, VideoAction } from '../../lib/action-types'
+import type { Audio } from '../../lib/assets/audio.ts'
 import { createImageSprite, setImageSprite } from '../../lib/assets/canvas-sprite'
 import { MovieSprite } from '../../lib/assets/movie-sprite'
 import type { Composer } from '../../lib/effect/composer'
@@ -9,8 +10,8 @@ import { engine, type NormalizedMouseEvent, type Timeout } from '../../lib/engin
 import { arriveOnDeck, arriveThrough } from '../../lib/interiors/arrivals.ts'
 import { RIDE_X, RIDE_Z } from '../../lib/interiors/rooms/deck/layout.ts'
 import { CABIN_FOV, cabinDoors, setCabinDoors } from '../../lib/interiors/rooms/elevator/cabin.ts'
-import { captureCabinView, offerCabinView } from '../../lib/interiors/rooms/elevator/view.ts'
-import { FLOOR2_LANDING } from '../../lib/interiors/rooms/elevator.ts'
+import { captureCabinView, prepareCabinView } from '../../lib/interiors/rooms/elevator/view.ts'
+import { secondFloor } from '../../lib/interiors/rooms/elevator.ts'
 import { FLOOR_HEIGHTS, syncRideCabin } from '../../lib/interiors/rooms/elevator-sync.ts'
 import { cachedWorld, preloadWorld, switchWorld } from '../../lib/switch-world'
 
@@ -18,11 +19,10 @@ import { Building } from '../../lib/world/building'
 import { ElevatorEntrance } from '../../lib/world/world'
 import { Isle } from '../isle'
 
-const RIDE_BASE_SECONDS = 1.5
-const RIDE_SECONDS_PER_UNIT = 0.34
+const RIDE_BASE_SECONDS = 0.55
+const RIDE_SECONDS_PER_UNIT = 0.125
 const TURN_SECONDS = 0.9
 const DOOR_SECONDS = 0.8
-const VIEW_SETTLE_FRAMES = 260
 const UP = new THREE.Vector3(0, 1, 0)
 
 const ease = (t: number): number => t * t * (3 - 2 * t)
@@ -46,16 +46,15 @@ export class Elevator extends Isle {
   private _floor2Timeout: Timeout | null = null
   private _rideMovie: MovieSprite | null = null
   private _ride: { from: number; to: number; elapsed: number; duration: number } | null = null
-  private _landing: THREE.Object3D | null = null
+  private _landing: ReturnType<typeof secondFloor> = null
+  private _landingAudio: Audio | null = null
+  private _landingTime = 0
   private _doors: THREE.Object3D[] = []
-  private _landingView: 'idle' | 'loading' | 'open' | 'closing' = 'idle'
+  private _landingView: 'idle' | 'open' | 'closing' = 'idle'
   private _doorTarget = 0
   private _doorsOpen = 0
   private _turn = 0
   private readonly _panelView = new THREE.Quaternion()
-  private _viewFrames = 0
-  private _viewWidth = 0
-  private _viewHeight = 0
   private readonly _turned = new THREE.Quaternion()
 
   constructor() {
@@ -96,30 +95,31 @@ export class Elevator extends Isle {
     this._meterSprite.position.z = -0.5
     this._building.scene.add(this._meterSprite)
     const model = this._building.interior.model
-    this._landing = model?.getObjectByName(FLOOR2_LANDING) ?? null
     this._doors = model == null ? [] : cabinDoors(model)
-    if (this._building.hasInterior) {
-      offerCabinView(this.showCabinView)
-      this.onDispose(() => offerCabinView(null))
+    this._landing = secondFloor(model)
+    if (this._landing != null) {
+      this.stand(Floor.First)
+      this._landingAudio = await engine.getAudio(Floor2.children[2], 'cutscene')
     }
   }
 
-  private showCabinView = (): boolean => {
-    const active = engine.hasWorld && engine.currentWorld === this
-    if (!active) {
-      if (this._viewWidth !== engine.width || this._viewHeight !== engine.height) {
-        this._viewWidth = engine.width
-        this._viewHeight = engine.height
-        this._render.resize(engine.width, engine.height)
-      }
-      this.stand(Floor.First)
-      this.hideInfocenter()
-      this.update(0)
+  public override async precompile(): Promise<void> {
+    await super.precompile()
+    if (this._building.hasInterior) {
+      await prepareCabinView(engine.renderer, this._render)
     }
-    if (!captureCabinView(engine.renderer, this._render, engine.elapsedTimeSeconds, !active)) {
-      return false
+  }
+
+  public override async warmUp(stillIdle: () => boolean): Promise<void> {
+    if (!this._building.hasInterior) {
+      return super.warmUp(stillIdle)
     }
-    return ++this._viewFrames >= VIEW_SETTLE_FRAMES
+    this.stand(Floor.First)
+    this.update(0)
+    await super.warmUp(stillIdle)
+    if (stillIdle()) {
+      captureCabinView(engine.renderer, this._render, engine.elapsedTimeSeconds)
+    }
   }
 
   private stand(floor: Floor): void {
@@ -189,9 +189,6 @@ export class Elevator extends Isle {
       return
     }
     this._busy = true
-    if (floor !== Floor.Second) {
-      preloadWorld(floor === Floor.First ? { ending: null } : 'observe')
-    }
     const height = this.camera.position.y
     this._ride = { from: height, to: FLOOR_HEIGHTS[floor], elapsed: 0, duration: RIDE_BASE_SECONDS + Math.abs(FLOOR_HEIGHTS[floor] - height) * RIDE_SECONDS_PER_UNIT }
   }
@@ -203,9 +200,7 @@ export class Elevator extends Isle {
     }
     ride.elapsed += delta
     const t = Math.min(1, ride.elapsed / ride.duration)
-    const eased = t * t * t * (t * (t * 6 - 15) + 10)
-    const settle = t >= 1 ? 0 : Math.sin(t * Math.PI) ** 2 * Math.sin(ride.elapsed * 31) * 0.004
-    this.camera.position.y = THREE.MathUtils.lerp(ride.from, ride.to, eased) + settle
+    this.camera.position.y = THREE.MathUtils.lerp(ride.from, ride.to, ease(t))
     if (t >= 1) {
       this._ride = null
       this._busy = false
@@ -238,6 +233,7 @@ export class Elevator extends Isle {
   }
 
   private stopFloor2 = (): void => {
+    this._landingAudio?.stop()
     this._floor2Movie?.stop()
     this._floor2Movie?.removeFromParent()
     this._floor2Movie = null
@@ -253,46 +249,49 @@ export class Elevator extends Isle {
     this._turn = 0
     setCabinDoors(this._doors, 0)
     if (this._landing != null) {
-      this._landing.visible = false
+      this._landing.root.visible = false
     }
   }
 
-  private showLanding = async (): Promise<void> => {
-    this.stopFloor2()
-    const visit = this._visit
-    this._busy = true
-    this._landingView = 'loading'
-    const movie = await MovieSprite.create(Floor2.children[1], -0.2, Floor2.children[2])
-    if (visit !== this._visit || this._landingView !== 'loading') {
+  private showLanding = (): void => {
+    if (this._landing == null) {
       return
     }
-    this._floor2Movie = movie
+    this._busy = true
     this._landingView = 'open'
+    this._landingTime = 0
     this._doorTarget = 1
-    await movie.play(this._building.scene)
-    if (visit === this._visit && this._floor2Movie === movie) {
-      this._landingView = 'closing'
-      this._doorTarget = 0
-    }
+    this._landing.root.visible = true
+    this._landing.pose(0)
+    this._landingAudio?.play()
+  }
+
+  private closeLanding(): void {
+    this._landingAudio?.stop()
+    this._landingView = 'closing'
+    this._doorTarget = 0
   }
 
   private updateLanding(delta: number): void {
-    if (this._landingView === 'idle' || this._landingView === 'loading') {
+    if (this._landingView === 'idle' || this._landing == null) {
       return
+    }
+    this._landingTime += delta
+    this._landing.pose(this._landingTime)
+    if (this._landingView === 'open' && this._landingTime >= Floor2.children[2].duration / 1000 - DOOR_SECONDS) {
+      this._landingView = 'closing'
+      this._doorTarget = 0
     }
     this._doorsOpen = approach(this._doorsOpen, this._doorTarget, delta / DOOR_SECONDS)
     this._turn = approach(this._turn, this._doorTarget > 0 || this._doorsOpen > 0 ? 1 : 0, delta / TURN_SECONDS)
     setCabinDoors(this._doors, ease(this._doorsOpen))
-    if (this._landing != null) {
-      this._landing.visible = this._floor2Movie != null
-    }
     this.camera.quaternion.copy(this._panelView).premultiply(this._turned.setFromAxisAngle(UP, Math.PI * ease(this._turn)))
-    if (this._floor2Movie != null && this._doorTarget === 0 && this._doorsOpen === 0) {
-      this.stopFloor2()
-    }
-    if (this._landingView === 'closing' && this._floor2Movie == null && this._turn === 0) {
-      this._landingView = 'idle'
-      this._busy = false
+    if (this._landingView === 'closing' && this._doorsOpen === 0) {
+      this._landing.root.visible = false
+      if (this._turn === 0) {
+        this._landingView = 'idle'
+        this._busy = false
+      }
     }
   }
 
@@ -317,7 +316,7 @@ export class Elevator extends Isle {
       case Floor.First:
         if (this._building.hasInterior) {
           arriveThrough('elevator')
-          this.showCabinView()
+          captureCabinView(engine.renderer, this._render, engine.elapsedTimeSeconds)
         }
         void switchWorld({ ending: null }, this._building.hasInterior ? { transition: 'seamless' } : {})
         break
@@ -345,6 +344,10 @@ export class Elevator extends Isle {
     await super.activate(composer)
     this.hideInfocenter()
     this._building.activate(composer)
+    if (this._building.hasInterior) {
+      preloadWorld(param === ElevatorEntrance.Third ? { ending: null } : 'observe', true)
+      preloadWorld(param === ElevatorEntrance.Third ? 'observe' : { ending: null })
+    }
 
     switch (param) {
       case ElevatorEntrance.Third:
@@ -363,7 +366,7 @@ export class Elevator extends Isle {
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
     if (this._landingView !== 'idle') {
-      this._floor2Movie?.stop()
+      this.closeLanding()
       return
     }
     if (this._busy) {

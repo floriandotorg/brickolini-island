@@ -131,6 +131,7 @@ const monitor = (room: THREE.Group): void => {
     studTops.push(transform(cylinder(0.1, 0.07, 0.015, 24), { x: -width / 2 + 0.16 + n * 0.32, y: height / 2, z: 0.17 }))
   }
   result.add(mesh(merge(studTops), yellow))
+  result.add(group('vehicle preview', { z: -0.23, s: 0.77 }))
   result.add(mesh(box(width - 0.24, height - 0.24, 0.05), new THREE.MeshPhysicalMaterial({ color: '#4f5b60', roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 }), { z: 0.2 }, 'screen'))
   const bracket = group('bracket', { y: -height / 2 - 0.12, x: 0.0 })
   bracket.add(mesh(roundedBox(0.7, 0.1, 0.4, 0.02), plastic('#8c96a3', { roughness: 0.35 }), { x: 0.05, z: 0.18 }))

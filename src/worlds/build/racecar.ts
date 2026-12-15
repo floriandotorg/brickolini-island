@@ -43,10 +43,12 @@ export class Racecar extends World {
       backgroundMusic: RaceCarBuild_Music,
     })
 
-    const sprite = await MovieSprite.create(RaceCarBuild_Flic, -0.25)
-    sprite.loop = true
-    sprite.musicOnly = true
-    this._musicMovie = sprite
+    if (!this._building.hasInterior) {
+      const sprite = await MovieSprite.create(RaceCarBuild_Flic, -0.25)
+      sprite.loop = true
+      sprite.musicOnly = true
+      this._musicMovie = sprite
+    }
 
     const displayPosition = new THREE.Vector3(0, 2.25, 2.62)
     const decalControls = await buildDecalControls(null, Decal_Sound, this._building, [['RCBACK', ['Decals_Ctl1']], ['RCTAIL', ['Decals_Ctl2']], 'rcfrnt'])
