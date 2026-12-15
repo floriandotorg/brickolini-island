@@ -128,8 +128,8 @@ test('releasing WASD clears sub-threshold strafe speed', () => {
   assert.equal(movement.update(1 / 60, null).normalizedSpeed, 0)
 })
 
-const corridor = () => {
-  const player = createMovement()
+const corridor = (surfaces: Mesh[] = []) => {
+  const player = createMovement(surfaces)
   const boundaries: PathBoundary[] = []
   for (let n = 0; n < 3; ++n) {
     const z = 0.5 - n
@@ -152,6 +152,113 @@ const corridor = () => {
   player.movement.linearVelocity = 6
   return { ...player, boundaries }
 }
+
+test('walking slides along a diagonal shoreline with and without free roam', () => {
+  for (const freeRoam of [false, true]) {
+    const water = surfaceAhead(0.1, 'Ocean flat')
+    water.rotateOnWorldAxis(new Vector3(0, 1, 0), Math.PI / 4)
+    water.position.applyAxisAngle(new Vector3(0, 1, 0), Math.PI / 4)
+    const { camera, movement } = corridor([water])
+    try {
+      settings.freeRoam = freeRoam
+      for (let n = 0; n < 15; ++n) {
+        movement.update(1 / 60, null)
+        assert.ok(camera.position.x + camera.position.z >= -0.25 * Math.SQRT2)
+      }
+      assert.ok(Math.abs(camera.position.x - camera.position.z - 1.5) < 0.01)
+      assert.ok(camera.position.z < -0.9)
+    } finally {
+      settings.freeRoam = false
+    }
+  }
+})
+
+test('walking follows the waterline where the sea intersects a gentle beach', () => {
+  const beach = surfaceAhead(1.125, 'beach')
+  beach.position.z = 0
+  beach.rotateX(-Math.atan(0.25))
+  const ocean = surfaceAhead(1, 'Ocean flat')
+  ocean.position.z = 0
+  const { camera, movement, input } = createMovement([beach, ocean])
+  camera.position.y += 1.125
+  camera.rotateY(-Math.PI / 4)
+  input.keyDown('ArrowUp')
+  movement.linearVelocity = 6
+  for (let n = 0; n < 30; ++n) {
+    movement.update(1 / 60, null)
+  }
+  assert.ok(camera.position.z >= -0.5 && camera.position.z < -0.49)
+  assert.ok(camera.position.x > 2)
+  assert.ok(Math.abs(camera.position.y - 2.25) < 0.001)
+})
+
+test('free roam slides along the bridge instead of dropping onto flat ground below', () => {
+  const bridge = surfaceAhead(4, 'bridge')
+  bridge.position.z = 9.75
+  const { camera, movement, input } = createMovement([bridge])
+  camera.position.y += 4
+  camera.rotateY(-Math.PI / 4)
+  input.keyDown('ArrowUp')
+  movement.linearVelocity = 6
+  try {
+    settings.freeRoam = true
+    for (let n = 0; n < 30; ++n) {
+      movement.update(1 / 60, null)
+    }
+    assert.ok(camera.position.z >= -0.25 && camera.position.z < -0.24)
+    assert.ok(camera.position.x > 2)
+    assert.ok(Math.abs(camera.position.y - 5.25) < 1e-6)
+  } finally {
+    settings.freeRoam = false
+  }
+})
+
+test('long steps and shoves cannot skip exposed water between dry surfaces', () => {
+  const water = surfaceAhead(0.1, 'Ocean flat')
+  water.scale.y = 0.025
+  water.position.z = -0.5
+  const { camera, movement } = corridor([water])
+  const pushed = movement.constrainDisplacement(camera.position, new Vector3(0.5, 0, -1.5))
+  assert.ok(pushed.z >= -0.25 && pushed.z < -0.24)
+  assert.ok(Math.abs(pushed.x - 0.5) < 1e-6)
+  movement.update(0.25, null)
+  assert.ok(camera.position.z >= -0.25 && camera.position.z < -0.24)
+})
+
+test('walking allows small steps down but not a steep downhill face', () => {
+  const step = surfaceAhead(0.15, 'step')
+  step.position.z = 9.75
+  const { camera, movement, input } = createMovement([step])
+  camera.position.y += 0.15
+  input.keyDown('ArrowUp')
+  movement.linearVelocity = 6
+  movement.update(0.1, null)
+  assert.ok(camera.position.z < -0.25)
+  assert.ok(Math.abs(camera.position.y - 1.25) < 1e-6)
+
+  const slope = new Mesh(new PlaneGeometry(10, 10), new MeshBasicMaterial())
+  slope.rotateX((-5 * Math.PI) / 6)
+  slope.position.y = 4
+  const walker = createMovement([slope])
+  walker.camera.position.y += 4
+  walker.input.keyDown('ArrowUp')
+  walker.movement.linearVelocity = 6
+  walker.movement.update(1 / 60, null)
+  assert.ok(Math.abs(walker.camera.position.z) < 1e-6)
+})
+
+test('walking slides at the seam before a steep downhill path', () => {
+  const { boundaries, movement, camera } = corridor()
+  const slope = boundaries[1]
+  slope.up.set(0, 1, -2, -1)
+  slope.edges[2].pointA.y = -2
+  slope.edges[2].pointB.y = -2
+  camera.rotateY(-Math.PI / 4)
+  movement.update(0.2, null)
+  assert.ok(Math.abs(camera.position.z + 0.5) < 1e-6)
+  assert.ok(Math.abs(camera.position.x - 1.2 / Math.sqrt(2)) < 1e-6)
+  assert.equal(camera.position.y, 1.25)
+})
 
 test('one frame crosses connected paths and stops at the far wall', () => {
   const { movement, camera } = corridor()

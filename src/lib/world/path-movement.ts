@@ -1,5 +1,6 @@
 import { Line3, Quaternion, Vector3 } from 'three'
 import type { Boundary } from '../assets/boundary.ts'
+import { MAX_CLIMB_SLOPE } from './slope-limit.ts'
 
 type PathPosition = { boundary: Boundary; position: Vector3 }
 
@@ -68,7 +69,9 @@ export const locatePath = (boundaries: readonly Boundary[], current: Boundary | 
   return closest
 }
 
-export const moveOnPath = (start: PathPosition, displacement: Vector3): PathPosition => {
+export const walkOnPath = (start: PathPosition, displacement: Vector3): PathPosition => moveOnPath(start, displacement, true)
+
+export const moveOnPath = (start: PathPosition, displacement: Vector3, walking = false): PathPosition => {
   let { boundary, position } = start
   const remaining = displacement.clone()
   for (let n = 0; n < 32 && remaining.lengthSq() > 1e-16; ++n) {
@@ -83,12 +86,16 @@ export const moveOnPath = (start: PathPosition, displacement: Vector3): PathPosi
     const { edge } = hit
     const next = edge.faceA === boundary ? edge.faceB : edge.faceA
     if (next != null && edge.isTraversableFromFace(boundary)) {
-      remaining.applyQuaternion(new Quaternion().setFromUnitVectors(boundary.normal, next.normal))
-      boundary = next
-      position = floorAt(boundary, position) ?? position
-    } else {
-      remaining.projectOnVector(edge.pointB.clone().sub(edge.pointA))
+      const up = next.normal
+      const across = remaining.clone().applyQuaternion(new Quaternion().setFromUnitVectors(boundary.normal, up))
+      if (!walking || across.y >= -1e-8 || up.y >= Math.cos(MAX_CLIMB_SLOPE)) {
+        remaining.copy(across)
+        boundary = next
+        position = floorAt(boundary, position) ?? position
+        continue
+      }
     }
+    remaining.projectOnVector(edge.pointB.clone().sub(edge.pointA))
   }
   return { boundary, position }
 }

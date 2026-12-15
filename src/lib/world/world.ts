@@ -548,7 +548,7 @@ export abstract class World {
     }
 
     const correction = _shoveVel.copy(glided).add(push).sub(playerTo).setY(0)
-    const finalPos = this.playerMovement != null && correction.lengthSq() > 1e-12 ? this.playerMovement.constrainDisplacement(playerTo, correction) : glided.add(push)
+    const finalPos = this.playerMovement != null && correction.lengthSq() > 1e-12 ? this.playerMovement.constrainDisplacement(playerTo, correction, !this.drivingVehicle) : glided.add(push)
     this.camera.position.x = finalPos.x
     this.camera.position.z = finalPos.z
     playerTo.copy(this.camera.position)

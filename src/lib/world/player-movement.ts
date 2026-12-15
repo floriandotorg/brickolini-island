@@ -6,9 +6,10 @@ import { getSettings } from '../settings'
 import { isTwoWheeler, type VehicleType } from '../vehicle-types.ts'
 import { intersectVisible } from '../visible-raycast.ts'
 import type { BoundaryManager } from './boundary-manager'
+import { walkAndSlide } from './ground-movement.ts'
 import { MouseLook, planarMovement } from './mouse-navigation.ts'
 import { NAV_REFERENCE_TICK_HZ, NavController } from './nav-controller.ts'
-import { locatePath, moveOnPath } from './path-movement.ts'
+import { locatePath, moveOnPath, walkOnPath } from './path-movement.ts'
 import { limitClimb, MAX_CLIMB_SLOPE } from './slope-limit.ts'
 import { hasRoadSteering, rollingVelocity, vehicleSteering } from './vehicle-steering.ts'
 import { isWaterSurface } from './water.ts'
@@ -175,9 +176,12 @@ export class PlayerMovement {
     this._externalVelocity.add(velocity)
   }
 
-  public constrainDisplacement(position: THREE.Vector3, displacement: THREE.Vector3): THREE.Vector3 {
-    if (this.boundaryManager == null || this._slewMode || getSettings().freeRoam) {
+  public constrainDisplacement(position: THREE.Vector3, displacement: THREE.Vector3, walking = true): THREE.Vector3 {
+    if (this._slewMode) {
       return position.clone().add(displacement)
+    }
+    if (this.boundaryManager == null || getSettings().freeRoam) {
+      return walking && !this._flightMode ? this._walkFree(position, displacement, false) : position.clone().add(displacement)
     }
     const feet = position.clone()
     feet.y -= this.eyeHeight
@@ -185,7 +189,8 @@ export class PlayerMovement {
     if (start == null) {
       return position.clone()
     }
-    const result = moveOnPath(start, displacement.clone().projectOnPlane(start.boundary.normal))
+    const step = displacement.clone().projectOnPlane(start.boundary.normal)
+    const result = walking && !this._flightMode ? walkAndSlide(start, step, walkOnPath, this._groundProbe()) : moveOnPath(start, step)
     result.position.y += this.eyeHeight
     return result.position
   }
@@ -207,19 +212,29 @@ export class PlayerMovement {
     }
   }
 
-  private _groundHitAt(position: THREE.Vector3, height = 1): THREE.Intersection | undefined {
-    const downRay = new THREE.Raycaster(position.clone().add(new THREE.Vector3(0, height, 0)), new THREE.Vector3(0, -1, 0), 0, 1000)
+  private _groundProbe(height = 1, far = 1000) {
     updateRaycastMatrices(this._groundGroup)
-    return downRay.intersectObjects(this._groundGroup)[0]
+    const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, far)
+    return (position: THREE.Vector3): THREE.Intersection | undefined => {
+      ray.ray.origin.copy(position).y += height
+      return ray.intersectObjects(this._groundGroup)[0]
+    }
+  }
+
+  private _groundHitAt(position: THREE.Vector3, height = 1, far = 1000): THREE.Intersection | undefined {
+    return this._groundProbe(height, far)(position)
   }
 
   private _tryGetGroundPosition(position: THREE.Vector3, offset = new THREE.Vector3(0, CAM_HEIGHT, 0)): THREE.Vector3 | null {
     return this._groundHitAt(position)?.point.add(offset) ?? null
   }
 
-  private _overWater(position: THREE.Vector3): boolean {
-    const hit = this._groundHitAt(position)
-    return hit != null && isWaterSurface(hit.object)
+  private _walkFree(position: THREE.Vector3, displacement: THREE.Vector3, collide: boolean): THREE.Vector3 {
+    const eye = new THREE.Vector3(0, this.eyeHeight, 0)
+    const start = { position: position.clone().sub(eye) }
+    const move = (from: typeof start, step: THREE.Vector3) => ({ position: from.position.clone().add(collide ? this._collideAndSlide(position, step) : step) })
+    const result = walkAndSlide(start, displacement, move, this._groundProbe(1 + this.eyeHeight))
+    return result.position.add(eye)
   }
 
   private _groundNormalAt(position: THREE.Vector3): THREE.Vector3 | null {
@@ -281,9 +296,7 @@ export class PlayerMovement {
       return -(Math.PI / 6)
     }
 
-    const downRay = new THREE.Raycaster(this._camera.position.clone().add(new THREE.Vector3(0, 1, 0)), new THREE.Vector3(0, -1, 0), 0, 10)
-    updateRaycastMatrices(this._groundGroup)
-    const hit = downRay.intersectObjects(this._groundGroup)[0]
+    const hit = this._groundHitAt(this._camera.position, 1, 10)
 
     if (hit?.face != null) {
       const worldNormal = hit.face.normal.clone()
@@ -336,8 +349,8 @@ export class PlayerMovement {
     const direction = (engine.isPresenting ? (engine.xrHeadCamera ?? this._camera) : this._camera).getWorldDirection(new THREE.Vector3()).projectOnPlane(oldUp).normalize()
     direction.applyAxisAngle(oldUp, THREE.MathUtils.degToRad(this._rotVel * delta))
     const displacement = engine.input.mouseWasd ? planarMovement(direction, oldUp, this._linearVel, this._strafeVel, this.navigation.maximumSpeed).multiplyScalar(delta) : direction.clone().multiplyScalar(this._linearVel * delta)
-    let result = moveOnPath(start, displacement)
-    if (!this.canMove(start.position, result.position) || (vehicleType == null && !result.position.equals(start.position) && this._overWater(result.position))) {
+    let result = vehicleType == null && !this._flightMode && displacement.lengthSq() > 0 ? walkAndSlide(start, displacement, walkOnPath, this._groundProbe()) : moveOnPath(start, displacement)
+    if (!this.canMove(start.position, result.position)) {
       result = start
     }
     const { boundary, position: target } = result
@@ -371,10 +384,8 @@ export class PlayerMovement {
     this._roadVehicle = hasCockpit && !this._slewMode && hasRoadSteering(vehicleType) ? vehicleType : null
     this._rollingVelocity = 0
     if (this._externalVelocity.lengthSq() > 0.0001) {
-      const pushed = this.constrainDisplacement(this._camera.position, this._externalVelocity.clone().multiplyScalar(delta))
-      if (vehicleType != null || this._slewMode || this._flightMode || !this._overWater(pushed)) {
-        this._camera.position.copy(pushed)
-      }
+      const pushed = this.constrainDisplacement(this._camera.position, this._externalVelocity.clone().multiplyScalar(delta), vehicleType == null)
+      this._camera.position.copy(pushed)
       this._externalVelocity.multiplyScalar(Math.max(0, 1 - delta * 4))
     }
     const mouseWasd = engine.input.mouseWasd && !engine.isPresenting
@@ -465,7 +476,6 @@ export class PlayerMovement {
     }
 
     const fromPos = this._camera.position.clone()
-    const toPos = fromPos.clone()
     const moveVec = (mouseWasd ? planarMovement(forward, new THREE.Vector3(0, 1, 0), this._linearVel, this._strafeVel, maxVelCurrent) : forward.clone().multiplyScalar(this._linearVel)).multiplyScalar(delta)
     moveVec.y += this._verticalVel * delta
 
@@ -476,25 +486,19 @@ export class PlayerMovement {
       }
     }
 
-    if (moveVec.length() > 0) {
-      if (this._slewMode) {
-        this._camera.position.add(moveVec)
-      } else {
-        const slideMove = this._collideAndSlide(this._camera.position, moveVec)
-        if (slideMove.length() > EPSILON) {
-          toPos.add(slideMove)
-        }
-      }
-    }
-
-    if (!this._slewMode) {
+    if (this._slewMode) {
+      this._camera.position.add(moveVec)
+    } else if (vehicleType == null && !this._flightMode && moveVec.lengthSq() > 0) {
+      this._camera.position.copy(this._walkFree(fromPos, moveVec, true))
+    } else {
+      const toPos = fromPos.clone().add(this._collideAndSlide(fromPos, moveVec))
       if (this._flightMode) {
         this._camera.position.copy(toPos)
       } else {
         const hit = this._groundHitAt(toPos)
         if (hit != null && (vehicleType != null || !isWaterSurface(hit.object))) {
           this._camera.position.copy(hit.point)
-          this._camera.position.y += engine.isPresenting ? 0 : CAM_HEIGHT
+          this._camera.position.y += this.eyeHeight
         }
       }
     }
