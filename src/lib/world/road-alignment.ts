@@ -450,6 +450,30 @@ const alignMeshUvs = (mesh: TexturedMesh, reference: RoadSurface, sample: RoadSu
   uv.needsUpdate = true
 }
 
+const alignBankRoad = (road: TexturedMesh, junction: TexturedMesh): void => {
+  const tile = toSurface(road, () => null)
+  const crossroad = toSurface(junction, () => null)
+  if (tile == null || crossroad == null) {
+    return
+  }
+  const junctionRows = new Map(crossroad.indices.map(n => [positionKey(crossroad.positions[n]), crossroad.uvs[n][1]]))
+  const rows = new Map<string, number>()
+  for (const n of tile.indices) {
+    const row = junctionRows.get(positionKey(tile.positions[n]))
+    if (row != null) {
+      rows.set(tile.uvs[n][1].toFixed(3), row)
+    }
+  }
+  const uv = road.geometry.attributes.uv
+  for (const n of tile.indices) {
+    const row = rows.get(tile.uvs[n][1].toFixed(3))
+    if (row != null) {
+      uv.setY(n, row)
+    }
+  }
+  uv.needsUpdate = true
+}
+
 export const alignRoadTiles = (root: THREE.Object3D): void => {
   const meshes = new Map<string, TexturedMesh>()
   root.traverse(child => {
@@ -470,6 +494,7 @@ export const alignRoadTiles = (root: THREE.Object3D): void => {
   const { width, height, data } = referencePixels.image
   const referenceScale = texelsPerWorld(reference, width, height)
   const referenceMarkings = measureMarkings(data, width, height, referenceScale.u, referenceScale.v)
+  let bankRoad: TexturedMesh | undefined
   for (const name of ROAD_TILES) {
     const mesh = meshes.get(name)
     const texture = mesh?.material.map
@@ -482,14 +507,23 @@ export const alignRoadTiles = (root: THREE.Object3D): void => {
     if (whole == null) {
       continue
     }
+    mesh.geometry = mesh.geometry.clone()
     const outliers = densityOutliers(whole, pixels.image.width, pixels.image.height)
     if (outliers.length > 0) {
-      alignMeshUvs(detachTriangles(mesh, outliers), reference, sample)
+      const detached = detachTriangles(mesh, outliers)
+      alignMeshUvs(detached, reference, sample)
+      if (name === 'road one way') {
+        bankRoad = detached
+      }
     }
     const tile = outliers.length > 0 ? toSurface(mesh, sample) : whole
     if (tile != null && referenceMarkings != null) {
       repaintTexture(mesh, texture, pixels, tile, referenceMarkings, reference)
     }
     alignMeshUvs(mesh, reference, sample)
+  }
+  const junction = meshes.get('road 3way')
+  if (bankRoad != null && junction != null) {
+    alignBankRoad(bankRoad, junction)
   }
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alignRoadMarkings, classifyMarking, densityOutliers, fitMarkingAlignment, type Marking, type MarkingRun, markingRuns, type RoadSurface } from '../src/lib/world/road-alignment.ts'
+import * as THREE from 'three'
+import { alignRoadMarkings, alignRoadTiles, classifyMarking, densityOutliers, fitMarkingAlignment, type Marking, type MarkingRun, markingRuns, type RoadSurface } from '../src/lib/world/road-alignment.ts'
 
 const close = (actual: number, expected: number, tolerance = 0.03) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} != ${expected}`)
 
@@ -139,7 +140,7 @@ test('tiles without a shared seam are left untouched', () => {
   assert.equal(alignRoadMarkings(reference, tile), null)
 })
 
-test('density outliers pick triangles mapped at a different texel density than the rest', () => {
+const mixedDensityRoad = (): RoadSurface => {
   const quad = (x: number, width: number, depth: number, uvWidth: number, uvDepth: number) => ({
     positions: [
       [x, 0, 0],
@@ -155,13 +156,62 @@ test('density outliers pick triangles mapped at a different texel density than t
     ] as const,
   })
   const pieces = [quad(0, 10, 2.8, 2, 0.6), quad(20, 10, 2.8, 2, 0.6), quad(40, 5, 5.6, 0.9, 0.6)]
-  const surface: RoadSurface = {
+  return {
     positions: pieces.flatMap(piece => piece.positions),
     uvs: pieces.flatMap(piece => piece.uvs),
     indices: pieces.flatMap((_, n) => [0, 1, 2, 0, 2, 3].map(index => index + n * 4)),
     marking: () => null,
   }
-  assert.deepEqual(densityOutliers(surface, 512, 512), [4, 5])
+}
+
+test('density outliers pick triangles mapped at a different texel density than the rest', () => {
+  assert.deepEqual(densityOutliers(mixedDensityRoad(), 512, 512), [4, 5])
+})
+
+test('the bank road stays complete and aligned with the three-way junction on repeat visits', t => {
+  class Image {
+    width = 64
+    height = 64
+    data = new Uint8ClampedArray(this.width * this.height * 4)
+  }
+  const image = new Image()
+  const context = { drawImage: () => {}, getImageData: () => image }
+  Object.assign(globalThis, { HTMLImageElement: Image, document: { createElement: () => ({ getContext: () => context }) } })
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'HTMLImageElement')
+    Reflect.deleteProperty(globalThis, 'document')
+  })
+  const road = mixedDensityRoad()
+  const cached = new THREE.BufferGeometry()
+  cached.setAttribute('position', new THREE.Float32BufferAttribute(road.positions.flat(), 3))
+  cached.setAttribute('uv', new THREE.Float32BufferAttribute(road.uvs.flat(), 2))
+  cached.setIndex([...road.indices])
+  const junction = new THREE.BufferGeometry()
+  junction.setAttribute('position', new THREE.Float32BufferAttribute([45, 0, 0, 50, 0, 0, 50, 0, 5.6, 45, 0, 5.6], 3))
+  junction.setAttribute('uv', new THREE.Float32BufferAttribute([1, 0.01, 0, 0.01, 0, 0.59, 1, 0.59], 2))
+  junction.setIndex([0, 1, 2, 0, 2, 3])
+  const material = (name: string) => new THREE.MeshBasicMaterial({ name, map: new THREE.Texture(image) })
+  for (let n = 0; n < 2; ++n) {
+    const island = new THREE.Group()
+    const tile = new THREE.Mesh(cached, material('road one way'))
+    island.add(new THREE.Mesh(new THREE.PlaneGeometry(), material('road straight')), tile, new THREE.Mesh(junction, material('road 3way')))
+    alignRoadTiles(island)
+    const indices: number[] = []
+    tile.traverse(child => {
+      if (child instanceof THREE.Mesh) {
+        indices.push(...child.geometry.index.array)
+      }
+    })
+    assert.deepEqual(indices, road.indices)
+    const bank = tile.children[0]
+    assert.ok(bank instanceof THREE.Mesh)
+    const uv = bank.geometry.attributes.uv
+    for (const vertex of [8, 9, 10, 11]) {
+      close(uv.getY(vertex), vertex < 10 ? 0.01 : 0.59, 1e-6)
+      assert.equal(uv.getX(vertex), cached.attributes.uv.getX(vertex))
+    }
+    assert.deepEqual(tile.geometry.attributes.uv.array, cached.attributes.uv.array)
+  }
 })
 
 test('density outliers are empty when every triangle shares one texel density', () => {
