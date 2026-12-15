@@ -82,7 +82,7 @@ With 3D interiors on, doors and turns need no transition:
 
 Everything else (the info center map and buttons, build bays, races, books, story jumps, a building entered from a vehicle, and every switch with 3D interiors off) uses the mosaic.
 
-`World.stageCameraLocked` keeps the room camera when an animation brings its own camera (garage), so the characters stay where they stand in the room.
+`Garage` plays its animations with `ignoreCamera: true` so the room keeps its configured camera even when a clip contains multiple camera keys.
 
 ## Police station and garage (`rooms/pivot.ts`, `rooms/pivot-room.ts`, `rooms/police-station.ts`, `rooms/gas-station.ts`)
 

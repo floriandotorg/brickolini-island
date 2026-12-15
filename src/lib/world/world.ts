@@ -317,11 +317,9 @@ export abstract class World {
     }
   }
 
-  public stageCameraLocked = false
-
   public setupCameraForAnimation(animationNode: Animation3DNode): void {
     const pose = this.animationCameraPose(animationNode)
-    if (pose == null || this.stageCameraLocked) {
+    if (pose == null) {
       return
     }
     this.setVerticalFOV(pose.fov)

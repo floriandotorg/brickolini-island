@@ -31,7 +31,6 @@ export class Garage extends World {
   public override async init(): Promise<void> {
     await super.init()
     await this._building.init({ world: this, startUpAction: GarageActions._StartUp, backgroundMusic: JBMusic2 })
-    this.stageCameraLocked = this._building.hasInterior
     if (this._building.hasInterior) {
       this._pivot.enable(this._building.interior.model)
     }
@@ -85,7 +84,7 @@ export class Garage extends World {
 
   private play = async (action: RunAnimationAction): Promise<void> => {
     this._current = action
-    await this.playAnimation(action)
+    await this.playAnimation(action, { ignoreCamera: true })
     if (this._current === action) {
       this._current = null
     }
