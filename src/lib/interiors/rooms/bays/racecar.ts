@@ -6,6 +6,7 @@ import { paint, plastic, printed, rubber } from '../../kit/materials.ts'
 import { spot } from '../../kit/room.ts'
 import { inSteps } from '../../kit/steps.ts'
 import { tagControl, tagImage } from '../../tags.ts'
+import { wrenchJaw } from '../garage/tools.ts'
 import { BRICK_COLORS, baseplate, brickWallTexture, decalTiles, facingCamera, infoSign, tileTexture, tireStack, tuneEnvironment, visibleWithControl, wallMaterial, warningTriangle } from './common.ts'
 
 const FLOOR = 0
@@ -327,8 +328,13 @@ const brickPile = (room: THREE.Group): void => {
   room.add(mesh(brickGeometry(2, 2, 3), red, { x: 3.3, y: PLATE_TOP + 0.384, z: 1.95, ry: 0.3 }))
   const wrench = group('wrench', { x: 3.0, y: PLATE_TOP, z: -0.35, ry: -0.5 })
   wrench.add(mesh(roundedBox(1.5, 0.12, 0.22, 0.04), blue, { y: 0.06 }))
-  wrench.add(mesh(roundedBox(0.45, 0.12, 0.5, 0.06), blue, { x: 0.8, y: 0.06 }))
-  wrench.add(mesh(roundedBox(0.35, 0.12, 0.4, 0.06), blue, { x: -0.8, y: 0.06 }))
+  for (const side of [-1, 1]) {
+    const jaw = wrenchJaw()
+      .scale(2, 2, 2)
+      .rotateZ((-side * Math.PI) / 2)
+      .rotateX(-Math.PI / 2)
+    wrench.add(mesh(jaw, blue, { x: side * 0.98, y: 0.06 }))
+  }
   room.add(wrench)
 }
 
@@ -530,24 +536,21 @@ export const buildRaceCarBay = (): Promise<THREE.Group> =>
       room.add(info)
       const exit = warningTriangle(
         0.66,
-        (context, cx, cy, scale) => {
-          const size = 0.07 * scale
-          context.save()
-          context.translate(cx, cy + size * 0.6)
+        (context, cx, cy, radius) => {
+          const check = 0.21
           for (const side of [-1, 1]) {
             context.save()
-            context.rotate(side * 0.5)
-            for (let n = 0; n < 3; ++n) {
-              for (let m = 0; m < 3; ++m) {
-                context.fillStyle = (n + m) % 2 === 0 ? '#111111' : '#f4f4f2'
-                context.fillRect(side * size * 0.4 + (n - 1.5) * size * 0.55, -size * 1.4 + m * size * 0.55, size * 0.55, size * 0.55)
-              }
-            }
+            context.translate(cx, cy + radius * 0.52)
+            context.scale(side * radius, radius)
+            context.rotate(0.5)
             context.fillStyle = '#333333'
-            context.fillRect(side * size * 0.4 - size * 0.1, -size * 1.4, size * 0.08, size * 2.4)
+            context.fillRect(-0.025, -1, 0.05, 1.4)
+            for (let n = 0; n < 9; ++n) {
+              context.fillStyle = n % 2 === 0 ? '#111111' : '#f4f4f2'
+              context.fillRect(0.025 + (n % 3) * check, -1 + Math.floor(n / 3) * check, check, check)
+            }
             context.restore()
           }
-          context.restore()
         },
         { background: '#f4d000', border: '#d0141c' },
       )

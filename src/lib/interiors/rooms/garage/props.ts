@@ -1,10 +1,8 @@
 import * as THREE from 'three'
 import { group, mesh, studs } from '../../kit/bricks.ts'
-import { box, cone, cylinder, extrude, lathe, merge, polygon, reusedGeometry, roundedBox, sweep, transform, tube } from '../../kit/geometry.ts'
+import { box, cylinder, extrude, lathe, merge, polygon, reusedGeometry, roundedBox, sweep, transform, tube } from '../../kit/geometry.ts'
 import { chrome, emissive, paint, plastic, printed, rubber } from '../../kit/materials.ts'
 import { radioPanelTexture } from './textures.ts'
-
-const TOOL_GRAY = '#3c3f43'
 
 const tireCasing = (radius: number, width: number): THREE.BufferGeometry =>
   reusedGeometry(`tire-casing:${radius}:${width}`, () => {
@@ -43,43 +41,6 @@ export const knobbyTire = (radius: number, width: number, options: { hub?: boole
     result.add(mesh(transform(cylinder(radius * 0.4, width * 0.7, 0.02, 48), { rx: Math.PI / 2, z: width * 0.35 }), hub))
     result.add(mesh(transform(cylinder(radius * 0.16, width * 0.82, 0.02, 32), { rx: Math.PI / 2, z: width * 0.41 }), plastic('#8f9396', { roughness: 0.35 })))
   }
-  return result
-}
-
-export const toolRack = (): THREE.Group => {
-  const result = group('tool rack')
-  const yellow = plastic('#f2b90f', { roughness: 0.4 })
-  const tool = plastic(TOOL_GRAY, { roughness: 0.5 })
-  const clip = plastic('#2b2c2f', { roughness: 0.5 })
-  const rack = (y: number, length: number, clips: number[]): void => {
-    result.add(mesh(roundedBox(length, 0.13, 0.08, 0.02), yellow, { y, z: 0.04 }))
-    for (const x of clips) {
-      result.add(mesh(roundedBox(0.09, 0.2, 0.12, 0.025), clip, { x, y, z: 0.08 }))
-    }
-  }
-  rack(0.58, 0.95, [-0.32, -0.12, 0.08, 0.28])
-  rack(-0.18, 0.98, [-0.3, -0.08, 0.14, 0.34])
-  result.add(mesh(roundedBox(0.88, 0.22, 0.03, 0.01), paint('#c9c9c5', 0.6), { y: 0.56, z: 0.015 }))
-  const handle = (x: number, y: number, length: number): THREE.Mesh => mesh(roundedBox(0.075, length, 0.06, 0.025), tool, { x, y, z: 0.12 })
-  result.add(handle(-0.36, 0.62, 0.52))
-  result.add(mesh(roundedBox(0.05, 0.18, 0.04, 0.015), tool, { x: -0.36, y: 0.95, z: 0.12 }))
-  result.add(handle(-0.04, 0.62, 0.52))
-  result.add(mesh(roundedBox(0.3, 0.07, 0.07, 0.02), tool, { x: -0.04, y: 0.9, z: 0.12 }))
-  result.add(handle(0.22, 0.62, 0.48))
-  result.add(mesh(transform(tube(0.13, 0.085, 0.05, 0.01, 40), { rx: Math.PI / 2, z: 0.15 }), tool, { x: 0.22, y: 0.98 }))
-  result.add(handle(0.1, -0.24, 0.42))
-  result.add(mesh(new THREE.TorusGeometry(0.12, 0.025, 12, 32, Math.PI), tool, { x: 0.1, y: 0.06, z: 0.12 }))
-  const drill = group('drill', { x: -0.4, y: -0.02, z: 0.13, rz: -0.22 })
-  drill.add(mesh(roundedBox(0.42, 0.17, 0.12, 0.05), tool))
-  drill.add(mesh(roundedBox(0.12, 0.3, 0.1, 0.04), tool, { x: 0.12, y: -0.18, rz: 0.15 }))
-  drill.add(mesh(transform(cylinder(0.018, 0.34, 0.004, 12), { rz: Math.PI / 2 }), chrome('#8d9195', 0.25), { x: -0.2 }))
-  drill.add(mesh(transform(cone(0.05, 0.03, 0.08, 0.005, 20), { rz: Math.PI / 2 }), tool, { x: -0.21 }))
-  result.add(drill)
-  const nozzle = group('nozzle', { x: 0.58, y: -0.16, z: 0.13 })
-  nozzle.add(mesh(roundedBox(0.16, 0.3, 0.11, 0.04), tool, { x: 0, y: -0.06, rz: -0.12 }))
-  nozzle.add(mesh(roundedBox(0.34, 0.07, 0.07, 0.025), tool, { x: 0.1, y: 0.1, rz: 0.06 }))
-  nozzle.add(mesh(sweep([new THREE.Vector3(0.24, 0.12, 0), new THREE.Vector3(0.4, 0.14, 0), new THREE.Vector3(0.55, 0.1, -0.02), new THREE.Vector3(0.66, 0.08, -0.04)], 0.012, 24, 8), tool))
-  result.add(nozzle)
   return result
 }
 
@@ -300,22 +261,59 @@ export const radio = (width: number, height: number, depth: number): RadioParts 
 
 export const dunebuggy = (): THREE.Group => {
   const result = group('buggy')
-  const red = plastic('#c5121b', { roughness: 0.3 })
-  const white = plastic('#eeeeea', { roughness: 0.3 })
-  const tire = (x: number, z: number): THREE.Group => {
-    const wheel = knobbyTire(0.36, 0.34)
-    wheel.position.set(x, 0.36, z)
-    wheel.rotation.y = Math.PI / 2
-    return wheel
+  const red = plastic('#d71217')
+  const white = plastic('#f4f4ef')
+  const black = plastic('#222328')
+  const silver = plastic('#b7c1c9')
+  const amber = plastic('#ffb700')
+  result.add(mesh(roundedBox(0.86, 0.13, 1.94, 0.024), red, { y: 0.43 }))
+  result.add(mesh(roundedBox(0.78, 0.16, 1.86, 0.018), white, { y: 0.57 }))
+  for (const z of [-0.69, 0.69]) {
+    result.add(mesh(cylinder(0.09, 1.28, 0.01, 16), black, { x: 0.64, y: 0.39, z, rz: Math.PI / 2 }))
+    for (const side of [-1, 1]) {
+      const wheel = knobbyTire(0.37, 0.34, { hub: false })
+      wheel.rotation.y = (side * Math.PI) / 2
+      wheel.position.set(side * 0.6, 0.39, z)
+      wheel.add(mesh(tube(0.148, 0.105, 0.31, 0.012, 32), white, { z: -0.155, rx: Math.PI / 2 }))
+      wheel.add(mesh(cylinder(0.109, 0.21, 0.01, 24), silver, { z: -0.105, rx: Math.PI / 2 }))
+      wheel.add(mesh(cylinder(0.054, 0.05, 0.01, 16), white, { z: 0.1, rx: Math.PI / 2 }))
+      result.add(wheel)
+    }
+    const arch = new THREE.Shape()
+    arch.absarc(0, 0, 0.48, 0.61, Math.PI - 0.61, false)
+    arch.absarc(0, 0, 0.416, Math.PI - 0.61, 0.61, true)
+    const fender = extrude(arch, 0.405, 0.012, 12).rotateY(Math.PI / 2)
+    result.add(mesh(merge([fender.clone().translate(-0.79, 0, 0), fender.translate(0.385, 0, 0)]), red, { y: 0.39, z }))
+    result.add(mesh(roundedBox(0.8, 0.18, 0.57, 0.03), white, { y: 0.73, z }))
+    result.add(mesh(merge(studs(2, 1, 0.82, { offsetZ: z })), white))
   }
-  result.add(tire(0.62, 0.62), tire(-0.62, 0.62), tire(0.62, -0.62), tire(-0.62, -0.62))
-  result.add(mesh(roundedBox(1.0, 0.22, 1.7, 0.05), red, { y: 0.5 }))
-  result.add(mesh(roundedBox(0.9, 0.2, 0.6, 0.05), white, { y: 0.7, z: 0.2 }))
-  result.add(mesh(roundedBox(1.2, 0.1, 0.5, 0.04), red, { y: 0.72, z: -0.75 }))
-  result.add(mesh(roundedBox(1.2, 0.1, 0.5, 0.04), red, { y: 0.72, z: 0.75 }))
-  const bar = sweep([new THREE.Vector3(0.4, 0.6, 0.45), new THREE.Vector3(0.4, 1.25, 0.3), new THREE.Vector3(-0.4, 1.25, 0.3), new THREE.Vector3(-0.4, 0.6, 0.45)], 0.035, 40, 10)
-  result.add(mesh(bar, white))
-  result.add(mesh(box(0.5, 0.3, 0.4), plastic('#2b2b2e'), { y: 0.86, z: -0.2 }))
+  result.add(mesh(roundedBox(0.53, 0.1, 0.6, 0.03), black, { y: 0.68, z: -0.06 }))
+  result.add(mesh(roundedBox(0.53, 0.4, 0.09, 0.04), black, { y: 0.85, z: -0.32, rx: -0.18 }))
+  const bar = sweep([new THREE.Vector3(0.35, 0.72, -0.45), new THREE.Vector3(0.35, 1.23, -0.48), new THREE.Vector3(0.27, 1.31, -0.48), new THREE.Vector3(-0.27, 1.31, -0.48), new THREE.Vector3(-0.35, 1.23, -0.48), new THREE.Vector3(-0.35, 0.72, -0.45)], 0.04, 36, 10)
+  result.add(mesh(bar, silver))
+  result.add(mesh(cylinder(0.036, 0.32, 0.01, 16), black, { y: 0.68, z: 0.39, rx: -0.48 }))
+  result.add(mesh(new THREE.TorusGeometry(0.16, 0.026, 8, 24), black, { y: 0.96, z: 0.24, rx: 1.09 }))
+  result.add(mesh(roundedBox(0.32, 0.045, 0.05, 0.015), black, { y: 0.96, z: 0.24 }))
+  for (const side of [-1, 1]) {
+    result.add(mesh(cylinder(0.091, 0.06, 0.012, 20), amber, { x: side * 0.29, y: 0.715, z: 0.96, rx: Math.PI / 2 }))
+    result.add(mesh(roundedBox(0.12, 0.17, 0.74, 0.014), white, { x: side * 0.35, y: 0.716 }))
+  }
+  result.add(mesh(roundedBox(0.36, 0.14, 0.05, 0.01), black, { y: 0.71, z: 0.97 }))
+  for (const y of [0.675, 0.74]) {
+    result.add(mesh(box(0.32, 0.018, 0.015), silver, { y, z: 1 }))
+  }
+  result.add(mesh(roundedBox(0.9, 0.11, 0.16, 0.025), silver, { y: 0.49, z: 0.99 }))
+  const flag = group('pennant', { x: 0.1, y: 0.82, z: -0.84 })
+  flag.add(mesh(cylinder(0.028, 1.51, 0.005, 12), silver))
+  const pennant = polygon([
+    [0, 0],
+    [0.52, 0],
+    [0.37, 0.16],
+    [0.52, 0.32],
+    [0, 0.32],
+  ])
+  flag.add(mesh(extrude(pennant, 0.032, 0.005), amber, { y: 1.11, ry: 1.4 }))
+  result.add(flag)
   return result
 }
 

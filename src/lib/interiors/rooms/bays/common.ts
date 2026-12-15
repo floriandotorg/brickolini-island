@@ -152,21 +152,24 @@ export const triangleShape = (size: number, radius: number): THREE.Shape => {
   return shape
 }
 
-export const warningTriangle = (size: number, drawIcon: (context: CanvasRenderingContext2D, cx: number, cy: number, scale: number) => void, options: { border?: string; background?: string; frame?: string; thickness?: number } = {}): THREE.Group => {
+export const warningTriangle = (size: number, drawIcon: (context: CanvasRenderingContext2D, cx: number, cy: number, radius: number) => void, options: { border?: string; background?: string; frame?: string; thickness?: number } = {}): THREE.Group => {
   const result = group('warning triangle')
   const thickness = options.thickness ?? 0.05
+  const offset = (size * Math.sqrt(3)) / 12
+  const inset = size * 0.7
   const body = extrude(triangleShape(size, size * 0.08), thickness, thickness * 0.35)
   result.add(mesh(body, plastic(options.frame ?? '#f2f0ea'), { z: thickness, ry: facingCamera }))
   const texture = canvasTexture(1024, 1024, (context, width) => {
     const scale = width / size
-    const center = width / 2
+    const cx = width / 2
+    const cy = cx + offset * scale
     const path = (shape: THREE.Shape): void => {
       context.beginPath()
       for (const [n, point] of shape.getPoints(8).entries()) {
         if (n === 0) {
-          context.moveTo(center + point.x * scale, center - point.y * scale)
+          context.moveTo(cx + point.x * scale, cy - point.y * scale)
         } else {
-          context.lineTo(center + point.x * scale, center - point.y * scale)
+          context.lineTo(cx + point.x * scale, cy - point.y * scale)
         }
       }
       context.closePath()
@@ -174,12 +177,12 @@ export const warningTriangle = (size: number, drawIcon: (context: CanvasRenderin
     path(triangleShape(size * 0.95, size * 0.07))
     context.fillStyle = options.border ?? '#d0141c'
     context.fill()
-    path(triangleShape(size * 0.64, size * 0.03))
+    path(triangleShape(inset, size * 0.03))
     context.fillStyle = options.background ?? '#f7f6f1'
     context.fill()
-    drawIcon(context, center, center + size * 0.03 * scale, scale)
+    drawIcon(context, cx, cy, (inset * scale) / Math.sqrt(12))
   })
-  result.add(mesh(new THREE.PlaneGeometry(size, size), printed(texture, { transparent: true, roughness: 0.3 }), { z: -0.002, ry: facingCamera }))
+  result.add(mesh(new THREE.PlaneGeometry(size, size), printed(texture, { transparent: true, roughness: 0.3 }), { y: offset, z: -0.002, ry: facingCamera }))
   return result
 }
 

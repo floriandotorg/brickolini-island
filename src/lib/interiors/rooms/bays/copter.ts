@@ -502,10 +502,10 @@ export const buildCopterBay = async (): Promise<THREE.Group> => {
       wall.add(info)
       const exit = warningTriangle(
         0.95,
-        (context, cx, cy, scale) => {
-          const size = 0.24 * scale
+        (context, cx, cy, radius) => {
+          const size = radius * 0.9
           context.save()
-          context.translate(cx, cy)
+          context.translate(cx, cy + radius * 0.12)
           context.fillStyle = '#f4f4f2'
           context.beginPath()
           context.moveTo(-size * 0.8, -size * 0.55)

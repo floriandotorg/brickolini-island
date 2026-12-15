@@ -6,6 +6,8 @@ import { paint, plastic, rubber } from '../../kit/materials.ts'
 import { spot } from '../../kit/room.ts'
 import { inSteps } from '../../kit/steps.ts'
 import { tagControl, tagImage } from '../../tags.ts'
+import { drawEmblem } from '../garage/textures.ts'
+import { oilCan, toolRail } from '../garage/tools.ts'
 import { alignBayFloor, BRICK_COLORS, baseplate, brickWallTexture, decalTiles, facingCamera, infoSign, lidGeometry, potGeometry, tileTexture, tireStack, tuneEnvironment, visibleWithControl, wallMaterial, warningTriangle } from './common.ts'
 
 const FLOOR = -2.31
@@ -142,41 +144,10 @@ const monitor = (room: THREE.Group): void => {
 }
 
 const toolRack = (room: THREE.Group): void => {
-  const result = group('tool rack', { x: 4.93, y: -1.18, z: WALL - 0.1 })
-  const stripes = canvasTexture(512, 64, (context, width, height) => {
-    context.fillStyle = '#1d1d1f'
-    context.fillRect(0, 0, width, height)
-    context.fillStyle = '#e8b400'
-    for (let n = 0; n < 6; ++n) {
-      context.fillRect(n * (width / 6) + width / 24, 0, width / 12, height)
-    }
-  })
-  result.add(mesh(roundedBox(1.18, 0.16, 0.12, 0.02), new THREE.MeshPhysicalMaterial({ map: stripes, roughness: 0.4, clearcoat: 0.3 }), {}, 'rack'))
-  const steel = plastic('#4a4e52', { roughness: 0.3 })
-  const handle = plastic('#2a2b2e', { roughness: 0.5 })
-  const xs = [0.45, 0.17, -0.12, -0.39]
-  for (const [n, x] of xs.entries()) {
-    const tool = group('tool', { x, z: -0.1 })
-    tool.add(mesh(roundedBox(0.07, 0.32, 0.06, 0.02), handle, { y: -0.2 }))
-    tool.add(mesh(roundedBox(0.04, 0.32, 0.04, 0.015), steel, { y: 0.12 }))
-    if (n === 1) {
-      tool.add(mesh(roundedBox(0.26, 0.05, 0.04, 0.015), steel, { y: 0.28 }))
-    }
-    if (n === 2) {
-      tool.add(mesh(transform(tube(0.1, 0.06, 0.04, 0.01, 32), { rx: Math.PI / 2 }), steel, { y: 0.34, z: 0.02 }))
-    }
-    if (n === 3) {
-      const jaw = new THREE.Shape()
-      jaw.absarc(0, 0, 0.11, 0, Math.PI, false)
-      jaw.absarc(0, 0, 0.06, Math.PI, 0, true)
-      tool.add(mesh(extrude(jaw, 0.04, 0.01), steel, { y: 0.3, z: 0.02, ry: facingCamera }))
-    }
-    if (n === 0) {
-      tool.add(mesh(cylinder(0.02, 0.1, 0.005, 12), steel, { y: 0.28 }))
-    }
-    result.add(tool)
-  }
-  room.add(result)
+  const rack = toolRail(['screwdriver', 'hammer', 'ring wrench', 'open wrench'])
+  rack.position.set(4.96, -1.18, WALL)
+  rack.rotation.y = facingCamera
+  room.add(rack)
 }
 
 const barrels = (room: THREE.Group): void => {
@@ -197,31 +168,6 @@ const barrels = (room: THREE.Group): void => {
   }
 }
 
-const oilCan = (room: THREE.Group): void => {
-  const result = group('oil can', { x: 4.4, y: FLOOR, z: 3.9, ry: 0.2 })
-  const metal = plastic('#6d8796', { roughness: 0.3 })
-  result.add(
-    mesh(
-      lathe(
-        [
-          [0, 0],
-          [0.16, 0],
-          [0.17, 0.02],
-          [0.17, 0.12],
-          [0.08, 0.26],
-          [0.04, 0.3],
-          [0, 0.3],
-        ],
-        32,
-      ),
-      metal,
-    ),
-  )
-  result.add(mesh(sweep([new THREE.Vector3(0, 0.28, 0), new THREE.Vector3(-0.15, 0.36, 0), new THREE.Vector3(-0.45, 0.42, 0)], 0.018, 24, 8), metal))
-  result.add(mesh(sweep([new THREE.Vector3(0.1, 0.2, 0), new THREE.Vector3(0.22, 0.3, 0), new THREE.Vector3(0.12, 0.38, 0)], 0.02, 16, 8), metal))
-  room.add(result)
-}
-
 const pump = (room: THREE.Group): void => {
   const result = group('air pump', { x: 4.67, y: FLOOR, z: 1.25 })
   const white = plastic('#f4f3ee', { roughness: 0.3 })
@@ -236,7 +182,7 @@ const pump = (room: THREE.Group): void => {
   base.closePath()
   const body = extrude(base, 0.8, 0.05)
   body.translate(0, 0.08, -0.4)
-  const baseGroup = group('pump base')
+  const baseGroup = group('pump base', { sx: 0.89 })
   baseGroup.add(mesh(body, white, {}, 'pump body'))
   baseGroup.add(mesh(roundedBox(1.42, 0.09, 0.82, 0.02), blue, { y: 0.045 }))
   baseGroup.add(mesh(roundedBox(0.05, 0.36, 0.5, 0.01), plastic('#9a1018'), { x: -0.69, y: 0.3 }))
@@ -248,19 +194,20 @@ const pump = (room: THREE.Group): void => {
   }
   baseGroup.add(mesh(merge(studTops), white))
   result.add(tagControl(baseGroup, 'ShelfUp_Ctl', undefined, {}))
-  const hose = group('hose', { x: -0.12, y: 0.56, z: 0 })
+  const hose = group('hose', { x: -0.035, y: 0.56 })
   const black = rubber('#121214')
-  const blackPath = [new THREE.Vector3(0.0, 0, 0), new THREE.Vector3(-0.03, 0.22, 0), new THREE.Vector3(0.03, 0.42, 0), new THREE.Vector3(0.0, 0.62, 0)]
+  const blackPath = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.026, 0.22, 0), new THREE.Vector3(0.044, 0.44, 0), new THREE.Vector3(0, 0.67, 0)]
   hose.add(mesh(sweep(blackPath, 0.05, 32, 12), black))
-  hose.add(mesh(sweep([new THREE.Vector3(-0.14, 0, 0.02), new THREE.Vector3(-0.15, 0.2, 0.02), new THREE.Vector3(-0.1, 0.4, 0.02), new THREE.Vector3(-0.06, 0.6, 0.02)], 0.032, 32, 10), black))
-  const nozzle = group('nozzle', { x: -0.02, y: 0.6, rz: 0.24 })
+  hose.add(mesh(sweep([new THREE.Vector3(-0.15, 0, 0.02), new THREE.Vector3(-0.12, 0.24, 0.02), new THREE.Vector3(-0.075, 0.39, 0.02), new THREE.Vector3(-0.15, 0.625, 0.02)], 0.023, 32, 10), black))
+  const nozzle = group('nozzle', { x: -0.055, y: 0.63, rz: 0.34 })
   const red = plastic('#c8141c', { roughness: 0.3 })
-  nozzle.add(mesh(roundedBox(0.2, 0.36, 0.24, 0.05), red, { y: 0.2 }))
-  nozzle.add(mesh(roundedBox(0.3, 0.24, 0.3, 0.06), red, { y: 0.48, x: 0.02 }))
-  nozzle.add(mesh(roundedBox(0.26, 0.08, 0.28, 0.03), red, { y: 0.04 }))
-  const guard = sweep([new THREE.Vector3(-0.1, 0.05, 0), new THREE.Vector3(-0.2, 0.2, 0), new THREE.Vector3(-0.17, 0.4, 0)], 0.022, 16, 8)
-  nozzle.add(mesh(guard, plastic('#8fa8c4', { roughness: 0.2 })))
-  nozzle.add(mesh(sweep([new THREE.Vector3(-0.03, 0.58, 0), new THREE.Vector3(-0.05, 0.78, 0), new THREE.Vector3(-0.12, 0.96, 0), new THREE.Vector3(-0.25, 1.05, 0)], 0.036, 32, 12), plastic('#7d9bc4', { roughness: 0.2 })))
+  const steel = plastic('#7894b4', { roughness: 0.24 })
+  nozzle.add(mesh(roundedBox(0.105, 0.39, 0.14, 0.022), red, { x: 0.067, y: 0.21 }))
+  nozzle.add(mesh(roundedBox(0.36, 0.18, 0.19, 0.036), red, { y: 0.49 }))
+  nozzle.add(mesh(roundedBox(0.32, 0.066, 0.18, 0.02), red, { y: 0.03 }))
+  nozzle.add(mesh(roundedBox(0.046, 0.39, 0.07, 0.018), steel, { x: -0.13, y: 0.23 }))
+  nozzle.add(mesh(roundedBox(0.032, 0.31, 0.06, 0.012), steel, { x: -0.046, y: 0.27, rz: -0.13 }))
+  nozzle.add(mesh(sweep([new THREE.Vector3(0, 0.56, 0), new THREE.Vector3(-0.015, 0.75, 0), new THREE.Vector3(-0.084, 0.96, 0), new THREE.Vector3(-0.184, 1.095, 0)], 0.038, 32, 12), steel))
   hose.add(nozzle)
   result.add(tagControl(hose, 'ShelfUp_Ctl', undefined, { rotation: [0, 0, -0.6] }))
   room.add(result)
@@ -427,7 +374,12 @@ export const buildDuneCarBay = async (): Promise<THREE.Group> => {
     () => monitor(room),
     () => toolRack(room),
     () => barrels(room),
-    () => oilCan(room),
+    () => {
+      const can = oilCan('#526f82')
+      can.rotation.y = facingCamera
+      can.scale.setScalar(1.09)
+      room.add(place(can, { x: 4.39, y: FLOOR, z: 3.9 }))
+    },
     () => pump(room),
     () => jack(room),
     () => lever(room),
@@ -435,29 +387,16 @@ export const buildDuneCarBay = async (): Promise<THREE.Group> => {
     () => decalBook(cart(room)),
     () => {
       room.add(place(infoSign(0.42), { x: 6.4, y: -0.74, z: WALL - 0.06 }))
-      const exit = warningTriangle(0.86, (context, cx, cy, scale) => {
-        const r = 0.17 * scale
+      const exit = warningTriangle(0.86, (context, cx, cy, radius) => {
         context.save()
-        context.translate(cx, cy + r * 0.25)
-        context.fillStyle = '#c8141c'
-        context.beginPath()
-        context.arc(0, 0, r, 0, Math.PI * 2)
-        context.fill()
-        context.fillStyle = '#0f7a34'
-        context.beginPath()
-        context.arc(0, 0, r, Math.PI * 0.5, Math.PI * 1.5)
-        context.fill()
-        context.fillStyle = '#f7f6f1'
-        context.beginPath()
-        context.moveTo(-r, 0)
-        context.bezierCurveTo(-r * 0.4, -r * 0.9, r * 0.2, r * 0.6, r, -r * 0.1)
-        context.lineTo(r, r * 0.15)
-        context.bezierCurveTo(r * 0.2, r * 0.9, -r * 0.4, -r * 0.5, -r, r * 0.25)
-        context.closePath()
-        context.fill()
+        context.translate(cx, cy + radius * 0.14)
+        context.scale(1, 0.76)
+        const size = radius * 1.84
+        context.translate(-size / 2, -size / 2)
+        drawEmblem(context, size)
         context.restore()
       })
-      room.add(tagControl(place(exit, { x: 4.45, y: -0.4, z: WALL - 0.05 }), 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
+      room.add(tagControl(place(exit, { x: 4.45, y: -0.44, z: WALL - 0.05 }), 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
     },
     () => {
       room.add(mesh(roundedBox(0.3, 0.2, 0.3, 0.03), plastic('#1c48b0'), { x: -1.13, y: FLOOR + 0.1, z: -1.0, ry: 0.4 }, 'blue brick'))

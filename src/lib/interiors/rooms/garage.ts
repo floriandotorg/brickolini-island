@@ -8,8 +8,9 @@ import { spot } from '../kit/room.ts'
 import { inSteps } from '../kit/steps.ts'
 import { tagControl, tagImage, tagPressed } from '../tags.ts'
 import { lightBeam } from './garage/beam.ts'
-import { canShelf, crate, deskChair, dunebuggy, extinguisher, floorJack, knobbyTire, lyingTires, mug, radio, spotHousing, toolCabinet, toolRack } from './garage/props.ts'
-import { calendarTexture, emblemTexture, floorTexture, infoSignTexture, mapBoardTexture, wheelSignTexture } from './garage/textures.ts'
+import { canShelf, crate, deskChair, dunebuggy, extinguisher, floorJack, knobbyTire, lyingTires, mug, radio, spotHousing, toolCabinet } from './garage/props.ts'
+import { emblemTexture, floorTexture, infoSignTexture, mapBoardTexture } from './garage/textures.ts'
+import { toolRack } from './garage/tools.ts'
 import { brickWall, type Rect } from './garage/wall.ts'
 import { frameToMainPoint, GAS_STATION_ROOM, WORKSHOP } from './pivot.ts'
 
@@ -39,7 +40,7 @@ const GANTRY_FRONT = 5.8
 const GANTRY_DEPTH = 0.6
 const LEFT_COLUMN = { inner: 3.9, outer: 4.46 }
 const RIGHT_COLUMN = { inner: -1.03, outer: -1.6 }
-const BEAM_BOTTOM = 2.07
+const BEAM_BOTTOM = 2.15
 const BEAM_TOP = 2.68
 const MAP_FRAME: Rect = { left: -0.84, right: 3.64, bottom: -1.06, top: 1.45 }
 const DOOR_FRAME: Rect = { left: -4.88, right: -2.44, bottom: FLOOR, top: 1.05 }
@@ -216,30 +217,31 @@ const gantry = (room: THREE.Group): void => {
     room.add(mesh(extrude(shape, GANTRY_DEPTH, 0.03, 1), white, { x: outer, y: BEAM_BOTTOM, z: GANTRY_FRONT }, 'corner'))
   }
   const beacon = group('beacon', { x: 1.36, y: 2.42, z: GANTRY_FRONT - 0.12 })
-  const blue = plastic('#1037c4', { roughness: 0.28 })
+  const blue = plastic('#0b3cc4', { roughness: 0.35 })
   beacon.add(mesh(roundedBox(0.36, 0.4, 0.36, 0.04), blue))
   beacon.add(mesh(roundedBox(0.3, 0.14, 0.3, 0.03), plastic('#0b2a9a'), { y: -0.22 }))
   for (const side of [1, -1]) {
-    beacon.add(mesh(transform(new THREE.CylinderGeometry(0.2, 0.09, 0.26, 32), { rz: (side * Math.PI) / 2 }), blue, { x: side * 0.3 }))
+    beacon.add(mesh(transform(new THREE.CylinderGeometry(0.1, 0.16, 0.31, 32), { rz: (side * Math.PI) / 2 }), blue, { x: side * 0.3 }))
   }
   room.add(beacon)
   for (const x of LAMPS) {
     const housing = spotHousing()
+    housing.scale.set(0.78, 1, 0.78)
     housing.position.set(x, BEAM_BOTTOM, GANTRY_FRONT + 0.15)
     room.add(housing)
   }
-  const beamTargets: [number, number, number][] = [
-    [3.1, -1.0, 6.6],
-    [1.4, DESK_TOP, 4.9],
-    [-0.45, -1.0, 6.6],
+  const beamTargets: [number, number, number, string][] = [
+    [3.1, -1.0, 6.6, '#ffccaf'],
+    [1.4, DESK_TOP, 4.9, '#edffaf'],
+    [-0.45, -1.0, 6.6, '#c4e7ff'],
   ]
   for (const [n, x] of LAMPS.entries()) {
-    const [tx, ty, tz] = beamTargets[n]
+    const [tx, ty, tz, color] = beamTargets[n]
     const from = new THREE.Vector3(x, BEAM_BOTTOM - 0.33, GANTRY_FRONT + 0.15)
     const to = new THREE.Vector3(tx, ty, tz)
     const direction = to.clone().sub(from)
     const length = direction.length() * 0.9
-    const beam = lightBeam(0.17, 0.75, length, '#ffe7a6', 0.06)
+    const beam = lightBeam(0.14, 0.75, length, color, 0.055)
     beam.position.copy(from)
     beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), direction.normalize())
     room.add(beam)
@@ -276,13 +278,19 @@ const mapBoard = (room: THREE.Group): void => {
   room.add(board)
 }
 
-const wallDecor = (room: THREE.Group): void => {
-  const calendar = group('calendar', facing({ x: 5.9, y: 2.2, z: BACK - 0.02 }))
-  calendar.add(mesh(new THREE.PlaneGeometry(1.38, 1.62, 8, 1), printed(calendarTexture(), { roughness: 0.7, clearcoat: 0, emissive: 0.12 }), { z: 0.01, rz: 0.01 }))
-  calendar.add(mesh(box(0.06, 0.06, 0.04), plastic('#55585c'), { y: 0.83, z: 0.02 }))
+const wallDecor = (room: THREE.Group, calendarPrint: THREE.Texture): void => {
+  const calendar = group('calendar', facing({ x: 5.96, y: 2.24, z: BACK - 0.03 }))
+  const paper = new THREE.PlaneGeometry(1.4, 1.64, 1, 24)
+  const positions = paper.getAttribute('position')
+  for (let n = 0; n < positions.count; ++n) {
+    const y = Math.max(0, -positions.getY(n))
+    positions.setZ(n, y * (0.08 + 0.07 * Math.sin(y * 8)))
+  }
+  paper.computeVertexNormals()
+  calendar.add(mesh(paper, printed(calendarPrint, { roughness: 0.8, clearcoat: 0, emissive: 0.24 })))
   room.add(calendar)
   const tools = toolRack()
-  tools.position.set(5.8, -0.22, BACK)
+  tools.position.set(5.77, -0.18, BACK)
   tools.scale.setScalar(1.15)
   tools.rotation.y = Math.PI
   room.add(tools)
@@ -294,7 +302,7 @@ const wallDecor = (room: THREE.Group): void => {
   }
 }
 
-const doorBay = (room: THREE.Group): THREE.Group => {
+const doorBay = (room: THREE.Group, buggyPrint: THREE.Texture): THREE.Group => {
   const control = group('buggy door')
   const frame = plastic('#1446d0', { roughness: 0.3 })
   const depth = 0.22
@@ -325,17 +333,18 @@ const doorBay = (room: THREE.Group): THREE.Group => {
     bay.add(mesh(transform(cylinder(y > 0 ? 0.035 : 0.07, bayLeft - bayRight, 0.01, 20), { rz: Math.PI / 2 }), pipe, { x: bayLeft, y, z: bayBack - 0.6 }))
   }
   bay.add(mesh(box(4.0, 0.06, 0.5), plastic('#6c7a8c', { roughness: 0.5 }), { x: -4.1, y: -0.86, z: bayBack - 0.6 }))
-  bay.add(mesh(box(0.8, 0.3, 0.3), plastic('#c9a225', { roughness: 0.4 }), { x: -2.9, y: -0.1, z: bayBack - 0.5 }))
-  const lift = group('lift', { x: -4.0, y: -1.85, z: BACK + 2.1 })
-  lift.add(mesh(box(2.2, 0.12, 2.6), plastic('#4b5462', { roughness: 0.5 })))
-  lift.add(mesh(cylinder(0.12, FLOOR + 1.85, 0.01, 16).rotateX(Math.PI), plastic('#4b5462'), {}))
+  const lift = group('lift', { x: -4.55, y: -2.015, z: BACK + 2.1 })
+  const steel = plastic('#4b5462', { roughness: 0.5 })
+  lift.add(mesh(box(2.2, 0.12, 2.6), steel))
+  lift.add(mesh(cylinder(0.12, lift.position.y - FLOOR, 0.01, 16), steel, { rx: Math.PI }))
   const buggy = dunebuggy()
   buggy.position.y = 0.06
-  buggy.rotation.y = Math.PI / 2 + 0.25
+  buggy.scale.setScalar(0.82)
+  buggy.rotation.y = Math.PI + 0.42
   lift.add(buggy)
   bay.add(lift)
-  const lamp = group('bay lamp', { x: -4.25, y: 0.75, z: BACK + 3.4 })
-  lamp.add(mesh(new THREE.SphereGeometry(0.16, 24, 12), emissive('#f4f8ff', 12)))
+  const lamp = group('bay lamp', { x: -5.64, y: 0.36, z: BACK + 3.4 })
+  lamp.add(mesh(new THREE.SphereGeometry(0.1, 24, 12), emissive('#f4f8ff', 5)))
   const glowTexture = canvasTexture(256, 256, (context, size) => {
     const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
     gradient.addColorStop(0, 'rgba(255,255,255,1)')
@@ -344,18 +353,26 @@ const doorBay = (room: THREE.Group): THREE.Group => {
     context.fillStyle = gradient
     context.fillRect(0, 0, size, size)
   })
-  const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.8), new THREE.MeshBasicMaterial({ map: glowTexture, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }))
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), new THREE.MeshBasicMaterial({ map: glowTexture, opacity: 0.58, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }))
   glow.rotation.y = Math.PI
   glow.position.z = -0.2
   lamp.add(glow)
   bay.add(lamp)
-  bay.add(spot('#dfe8ff', 14, { x: -4.25, y: 0.75, z: BACK + 3.4 }, { x: -4.0, y: FLOOR, z: BACK + 1.6 }, { angle: 75, penumbra: 1, distance: 8 }))
+  bay.add(spot('#dfe8ff', 14, lamp.position, lift.position, { angle: 75, penumbra: 1, distance: 8 }))
   control.add(bay)
-  const sign = group('wheel sign', facing({ x: -3.69, y: 1.94, z: BACK - 0.06 }))
-  sign.add(mesh(transform(cylinder(0.58, 0.08, 0.02, 64), { rx: Math.PI / 2 }), plastic('#5b5f63', { roughness: 0.35 }), { z: 0.0 }))
-  sign.add(mesh(transform(cylinder(0.5, 0.1, 0.01, 64), { rx: Math.PI / 2 }), plastic('#c8cacb', { roughness: 0.35 }), { z: 0.0 }))
-  sign.add(tagPressed(mesh(new THREE.CircleGeometry(0.47, 64), printed(wheelSignTexture(false), { roughness: 0.25, clearcoat: 0.8 }), { z: 0.105 }), false))
-  sign.add(tagPressed(mesh(new THREE.CircleGeometry(0.47, 64), printed(wheelSignTexture(true), { roughness: 0.25, clearcoat: 0.8, emissive: 0.6 }), { z: 0.105 }), true))
+  const sign = group('buggy sign', facing({ x: -3.66, y: 1.91, z: BACK - 0.06 }))
+  for (const pressed of [false, true]) {
+    const dial = group('dial')
+    dial.add(mesh(cylinder(0.58, 0.08, 0.02, 64), plastic(pressed ? '#b20a0f' : '#686966', { roughness: 0.35 }), { rx: Math.PI / 2 }))
+    dial.add(mesh(cylinder(0.515, 0.1, 0.01, 64), plastic(pressed ? '#ff5555' : '#d5d6d3', { roughness: 0.35 }), { rx: Math.PI / 2 }))
+    const face = printed(buggyPrint, { roughness: 0.46, clearcoat: 0.15, emissive: pressed ? 1.5 : 0.18 })
+    if (pressed) {
+      face.color.set('#ff2626')
+      face.emissive.copy(face.color)
+    }
+    dial.add(mesh(new THREE.CircleGeometry(0.495, 64), face, { z: 0.105 }))
+    sign.add(tagPressed(dial, pressed))
+  }
   control.add(sign)
   const hit = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.2), new THREE.MeshBasicMaterial({ visible: false }))
   hit.position.set(-3.66, 1.6, BACK - 0.05)
@@ -438,7 +455,7 @@ const emblem = (room: THREE.Group): void => {
   room.add(mesh(new THREE.CircleGeometry(1.9, 96), decal(emblemTexture(), { roughness: 0.45, clearcoat: 0.3 }), { x: 1.42, y: FLOOR + 0.004, z: -0.28, rx: -Math.PI / 2, ry: Math.PI }, 'emblem'))
 }
 
-export const workshop = (): Promise<THREE.Group> =>
+export const workshop = (calendarPrint: THREE.Texture, buggyPrint: THREE.Texture): Promise<THREE.Group> =>
   inSteps(group('workshop'), [
     floor,
     shell,
@@ -453,8 +470,8 @@ export const workshop = (): Promise<THREE.Group> =>
     desk,
     gantry,
     mapBoard,
-    wallDecor,
-    doorBay,
+    room => wallDecor(room, calendarPrint),
+    room => doorBay(room, buggyPrint),
     room => {
       room.add(infoSign())
       room.add(radioBox())

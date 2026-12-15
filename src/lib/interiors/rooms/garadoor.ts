@@ -6,8 +6,9 @@ import { glass, paint, plastic, printed, rubber } from '../kit/materials.ts'
 import { spot } from '../kit/room.ts'
 import { inSteps, type Step } from '../kit/steps.ts'
 import { tagControl, tagPressed } from '../tags.ts'
-import { canShelf, crate, deskChair, extinguisher, knobbyTire, lyingTires, mug, toolCabinet, toolRack } from './garage/props.ts'
-import { calendarTexture, emblemTexture } from './garage/textures.ts'
+import { canShelf, crate, deskChair, extinguisher, knobbyTire, lyingTires, mug, toolCabinet } from './garage/props.ts'
+import { emblemTexture } from './garage/textures.ts'
+import { toolRack } from './garage/tools.ts'
 import type { Rect } from './garage/wall.ts'
 import { GAS_STATION_ROOM, mainToFramePoint, pivotLayout, WORKSHOP } from './pivot.ts'
 
@@ -348,11 +349,11 @@ const toolBoardTexture = (): THREE.Texture =>
     context.lineWidth = 20
     const wrench = (x: number, y: number, flip: number): void => {
       context.beginPath()
-      context.moveTo(x, y + 40)
+      context.moveTo(x, y + 52)
       context.lineTo(x + flip * 18, y + 150)
       context.stroke()
       context.beginPath()
-      context.arc(x, y + 22, 30, Math.PI * 0.2, Math.PI * 0.8, true)
+      context.arc(x, y + 22, 30, -Math.PI * 0.2, Math.PI * 1.2)
       context.stroke()
     }
     const driver = (x: number, y: number, flip: number): void => {
@@ -431,7 +432,7 @@ const along = <T extends THREE.Object3D>(object: T, x: number, z: number, ry: nu
 const STOCK_RIGHT = CORNER - 0.6
 const STOCK_LEFT = LEFT_END + 0.6
 
-const stock: Step<THREE.Group>[] = [
+const stock = (calendarPrint: THREE.Texture): Step<THREE.Group>[] => [
   site => {
     site.add(along(toolCabinet(), STOCK_RIGHT, 10.4, Math.PI / 2, 1.25))
     site.add(along(canShelf(), STOCK_RIGHT + 0.15, 14.2, Math.PI / 2, 1.2))
@@ -456,7 +457,7 @@ const stock: Step<THREE.Group>[] = [
       rack.scale.setScalar(1.5)
       site.add(rack)
     }
-    const calendar = mesh(new THREE.PlaneGeometry(1.7, 2.0), printed(calendarTexture(), { roughness: 0.7, clearcoat: 0, emissive: 0.12 }), { x: CORNER - 0.02, y: 3.6, z: 8.6, ry: -Math.PI / 2 }, 'calendar')
+    const calendar = mesh(new THREE.PlaneGeometry(1.7, 2.0), printed(calendarPrint, { roughness: 0.7, clearcoat: 0, emissive: 0.12 }), { x: CORNER - 0.02, y: 3.6, z: 8.6, ry: -Math.PI / 2 }, 'calendar')
     site.add(calendar)
   },
   site => {
@@ -495,7 +496,7 @@ const stock: Step<THREE.Group>[] = [
   },
 ]
 
-export const gasStationOffice = (): Promise<THREE.Group> =>
+export const gasStationOffice = (calendarPrint: THREE.Texture): Promise<THREE.Group> =>
   inSteps(group('gas station office'), [
     floor,
     entranceWall,
@@ -504,7 +505,7 @@ export const gasStationOffice = (): Promise<THREE.Group> =>
     ceiling,
     foreground,
     props,
-    stock,
+    stock(calendarPrint),
     site => {
       site.add(new THREE.HemisphereLight('#f4ecdf', '#a39680', 0.62))
       site.add(spot('#fff3e0', 2.6, { x: 11.2, y: 7, z: -20 }, { x: -6.7, y: 0, z: 12 }, { angle: 22, penumbra: 0.25, decay: 0, shadow: true, mapSize: 2048, radius: 2, far: 60 }))

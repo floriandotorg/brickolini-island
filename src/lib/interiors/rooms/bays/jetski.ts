@@ -475,10 +475,10 @@ export const buildJetskiBay = async (): Promise<THREE.Group> => {
       room.add(info)
       const exit = warningTriangle(
         0.78,
-        (context, cx, cy, scale) => {
-          const r = 0.14 * scale
+        (context, cx, cy, radius) => {
+          const r = radius * 0.67
           context.save()
-          context.translate(cx, cy + r * 0.2)
+          context.translate(cx, cy)
           context.lineWidth = r * 0.55
           context.strokeStyle = '#f4f4f2'
           context.beginPath()
