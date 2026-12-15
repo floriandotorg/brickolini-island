@@ -1,10 +1,11 @@
 import * as THREE from 'three'
 import { brickGeometry, group, mesh } from '../../kit/bricks.ts'
-import { canvasTexture, circle, drawInfoGlyph, imageTexture, roundedRectPath } from '../../kit/decals.ts'
+import { canvasTexture, circle, drawInfoGlyph, imageTexture } from '../../kit/decals.ts'
 import { box, cylinder, extrude, merge, polygon, roundedBox, roundedRect, transform } from '../../kit/geometry.ts'
 import { islandMap } from '../../kit/island-map.ts'
 import { decal, emissive, paint, plastic, printed } from '../../kit/materials.ts'
 import { BLUE, domeLamp, floorEmblem, holePath, RED, wallPaint, YELLOW } from './parts.ts'
+import { buildRadio } from './radio.ts'
 import { pixelOnPlane, pixelRectOnPlane } from './view-camera.ts'
 
 const FLOOR = -2.9
@@ -431,80 +432,6 @@ const desk = (room: THREE.Group, controls: Map<string, THREE.Object3D>, pressed:
   return rest
 }
 
-const radioTexture = (on: boolean): THREE.Texture =>
-  canvasTexture(256, 320, (context, width, height) => {
-    const gradient = context.createLinearGradient(0, 0, width, 0)
-    gradient.addColorStop(0, '#5a2a12')
-    gradient.addColorStop(0.5, '#8a4520')
-    gradient.addColorStop(1, '#4a200c')
-    context.fillStyle = gradient
-    context.fillRect(0, 0, width, height)
-    context.fillStyle = '#1c0d06'
-    for (let n = 0; n < 4; ++n) {
-      roundedRectPath(context, width * (0.3 + n * 0.12), height * 0.12, width * 0.06, height * 0.42, width * 0.03)
-      context.fill()
-    }
-    if (on) {
-      context.shadowColor = '#ffac22'
-      context.shadowBlur = 32
-    }
-    circle(context, width * 0.5, height * 0.7, width * 0.2, on ? '#fff799' : '#d7b55c', '#93631c', width * 0.03)
-    context.shadowBlur = 0
-    context.strokeStyle = '#ad1909'
-    context.lineWidth = 6
-    context.beginPath()
-    context.moveTo(width * 0.5, height * 0.75)
-    context.lineTo(width * (on ? 0.59 : 0.41), height * 0.62)
-    context.stroke()
-    context.strokeStyle = on ? '#8a5a00' : '#5d4a20'
-    context.lineWidth = width * 0.012
-    for (let n = 0; n < 12; ++n) {
-      const angle = (n / 12) * Math.PI * 2
-      context.beginPath()
-      context.moveTo(width * 0.5 + Math.cos(angle) * width * 0.1, height * 0.7 + Math.sin(angle) * width * 0.1)
-      context.lineTo(width * 0.5 + Math.cos(angle) * width * 0.14, height * 0.7 + Math.sin(angle) * width * 0.14)
-      context.stroke()
-    }
-  })
-
-const radio = (room: THREE.Group, controls: Map<string, THREE.Object3D>, pressed: Map<string, THREE.Object3D>): void => {
-  const center = 8.48
-  const pedestalHeight = 1.3
-  const pedestal = extrude(
-    polygon([
-      [-0.95, 0],
-      [0.95, 0],
-      [0.62, pedestalHeight],
-      [-0.62, pedestalHeight],
-    ]),
-    1.1,
-    0.03,
-  )
-  room.add(mesh(pedestal, paint('#4a4a4a', 0.6), { x: center, y: FLOOR, z: 1.45 }, 'radio pedestal'))
-  const body = group('Radio_Ctl', { x: center, y: FLOOR + pedestalHeight, z: 2.0 })
-  const width = 1.22
-  const height = 1.5
-  const cabinet = roundedRect(width, height, 0.3, 0, height / 2)
-  const wood = plastic('#7a3a17', { roughness: 0.38, clearcoat: 0.5 })
-  body.add(mesh(extrude(cabinet, 0.6, 0.06), wood, { z: -0.3 }))
-  const faceOff = printed(radioTexture(false), { roughness: 0.4 })
-  const faceOn = printed(radioTexture(true), { roughness: 0.4, emissive: 1.2 })
-  const off = mesh(new THREE.PlaneGeometry(width * 0.86, height * 0.86), faceOff, { y: height / 2, z: -0.305, ry: Math.PI })
-  const on = mesh(new THREE.PlaneGeometry(width * 0.86, height * 0.86), faceOn, { y: height / 2, z: -0.306, ry: Math.PI })
-  body.add(off, on)
-  const trim = plastic('#a25a28', { roughness: 0.32 })
-  for (let n = 0; n < 5; ++n) {
-    body.add(mesh(roundedBox(0.038, 0.57, 0.042, 0.012), trim, { x: (n - 2) * 0.126, y: 0.97, z: -0.32 }))
-  }
-  pressed.set('Radio_Ctl', on)
-  pressed.set('Radio_Ctl:off', off)
-  const knob = plastic(YELLOW, { roughness: 0.25 })
-  body.add(mesh(transform(cylinder(0.13, 0.1, 0.03, 24), { rx: -Math.PI / 2 }), knob, { x: 0.38, y: 0.14, z: -0.3 }))
-  body.add(mesh(transform(cylinder(0.13, 0.1, 0.03, 24), { rx: -Math.PI / 2 }), knob, { x: -0.38, y: 0.14, z: -0.3 }))
-  controls.set('Radio_Ctl', body)
-  room.add(body)
-}
-
 const door = (room: THREE.Group, controls: Map<string, THREE.Object3D>): void => {
   const outerLeft = pixelOnPlane('infomain', 542, 335, 'z', SIDE_WALL)
   const outerRight = pixelOnPlane('infomain', 640, 335, 'z', SIDE_WALL)
@@ -569,7 +496,7 @@ export const buildInfoMainParts = (): InfoMainParts => {
   room.add(mapPanel(controls, images))
   stage(room)
   const bookRest = desk(room, controls, pressed)
-  radio(room, controls, pressed)
+  room.add(buildRadio(controls, pressed))
   door(room, controls)
   const emblem = floorEmblem(1.5, Math.PI)
   emblem.position.set(AXIS, FLOOR + 0.004, -4.64)

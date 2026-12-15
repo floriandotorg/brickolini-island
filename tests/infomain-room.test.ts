@@ -42,15 +42,51 @@ test('the two main railings have mirrored bars and attached arrow controls', () 
   assert.equal(pick(599, 308), 'RightArrow_Ctl')
 })
 
-test('the radio dial is clickable and lights up in front of the cabinet', () => {
+test('the radio has a solid cabinet, five open grille slots and projecting controls', () => {
   const radio = interior.controlObject('Radio_Ctl')
   assert.ok(radio)
+  radio.traverse(object => {
+    if (object instanceof THREE.Mesh) {
+      assert.ok(!(object.geometry instanceof THREE.PlaneGeometry))
+      assert.ok(object.material.map == null)
+    }
+  })
+  const ray = new THREE.Raycaster()
+  const front = (x: number, y: number) => {
+    ray.set(radio.localToWorld(new THREE.Vector3(x, y, -1)), new THREE.Vector3(0, 0, 1).transformDirection(radio.matrixWorld))
+    const hit = ray.intersectObject(radio)[0]
+    assert.ok(hit)
+    return hit.distance
+  }
+  for (let n = -2; n <= 2; ++n) {
+    assert.ok(front(n * 0.135, 1) > front((n + 0.5) * 0.135, 1) + 0.04)
+  }
+  for (const x of [-0.31, 0.31]) {
+    assert.ok(front(x, 0.2) < front(0, 0.2) - 0.1)
+  }
+  for (const [x, y] of [
+    [35, 249],
+    [61, 249],
+    [50, 283],
+    [75, 281],
+    [61, 270],
+  ]) {
+    assert.equal(pick(x, y), 'Radio_Ctl')
+  }
+})
+
+test('the radio lights only the recessed dial when switched on', () => {
+  const radio = interior.controlObject('Radio_Ctl')
+  assert.ok(radio)
+  const ray = new THREE.Raycaster()
+  ray.setFromCamera(new THREE.Vector2(61 / 320 - 1, 1 - 270 / 240), camera)
   for (const pressed of [false, true, false]) {
     interior.setControl('Radio_Ctl', { visible: true, pressed })
-    assert.equal(pick(60, 270), 'Radio_Ctl')
-    const ray = new THREE.Raycaster()
-    ray.setFromCamera(new THREE.Vector2(60 / 320 - 1, 1 - 270 / 240), camera)
-    const face = ray.intersectObject(radio).find(hit => hit.object.visible)
-    assert.equal(face?.object.userData.pressedVariant, pressed)
+    const hits = ray.intersectObject(radio).filter(hit => hit.object.visible && hit.object.userData.pressedVariant != null)
+    assert.equal(hits.length, 1)
+    const dial = hits[0].object
+    assert.equal(dial.userData.pressedVariant, pressed)
+    assert.ok(dial instanceof THREE.Mesh && dial.material instanceof THREE.MeshStandardMaterial)
+    assert.equal(dial.material.emissive.getHex() !== 0, pressed)
   }
 })
