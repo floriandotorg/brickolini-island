@@ -136,34 +136,39 @@ export const starOfLife = (size = 512, color = '#2a6fc9', background: string | n
       context.fillStyle = background
       context.fillRect(0, 0, width, width)
     }
-    const r = width / 2
+    context.scale(width / 200, width / 200)
     context.save()
-    context.translate(r, r)
+    context.translate(100, 100)
     context.fillStyle = color
     for (let n = 0; n < 3; ++n) {
-      context.save()
-      context.rotate((n * Math.PI) / 3)
-      context.fillRect(-r * 0.17, -r * 0.82, r * 0.34, r * 1.64)
-      context.restore()
+      context.fillRect(-28, -95, 56, 190)
+      context.rotate(Math.PI / 3)
     }
-    context.strokeStyle = '#ffffff'
-    context.lineWidth = r * 0.07
-    context.beginPath()
-    context.moveTo(0, -r * 0.62)
-    context.lineTo(0, r * 0.62)
-    context.stroke()
-    context.lineWidth = r * 0.05
-    context.beginPath()
-    for (let n = 0; n <= 24; ++n) {
-      const t = n / 24
-      const y = -r * 0.5 + t * r * 1.05
-      const x = Math.sin(t * Math.PI * 3) * r * 0.16
-      if (n === 0) {
-        context.moveTo(x, y)
-      } else {
-        context.lineTo(x, y)
-      }
-    }
-    context.stroke()
     context.restore()
+
+    const staff = new Path2D('M94 26 A6 6 0 0 1 106 26 L101 178 Q100 181 99 178 Z')
+    const serpent = new Path2D(`
+      M107 39 Q110 43 106 43 Q104 46 99 43
+      C88 37 84 47 87 58 Q88 64 94 69 L94.5 79
+      C74 67 72 43 85 36 Q96 29 107 39 Z
+
+      M106 74 C119 80 114 90 104 100
+      C96 108 90 112 96 118 L96.3 126
+      C74 110 105 98 105.6 85 Z
+
+      M104.6 123 C116 132 105 140 100 147
+      Q95 154 97.4 165 Q87 151 100 139
+      Q104 135 104.3 131 Z
+
+      M103 165 Q109 171 96 177 Q103 171 103 165 Z
+    `)
+    context.fillStyle = '#fff'
+    context.fill(staff)
+    context.strokeStyle = color
+    context.lineWidth = 2
+    context.lineJoin = 'round'
+    context.stroke(serpent)
+    context.fill(serpent)
+    context.fillStyle = color
+    context.fill(new Path2D('M97 36 Q101 36 102 39 Q98 39 97 36 Z'))
   })

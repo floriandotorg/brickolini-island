@@ -12,6 +12,12 @@ const FLOOR = -1.49
 const CEILING = 1.46
 const MAP_WALL = 0
 const LEFT_WALL = 0.5
+const WALL_CORNER = -0.95
+const NICHE_LEFT = WALL_CORNER - 0.02
+const PLINTH_DEPTH = 0.34
+const BASEBOARD_DEPTH = 0.08
+const DESK_RIGHT = -1.6
+const INFO_X = -0.54
 const RIGHT = -5.45
 const WALL = '#ead6a6'
 const BLUE = '#0b2f86'
@@ -27,16 +33,14 @@ const slab = (shape: THREE.Shape, bottom: number, height: number, bevel: number)
   return geometry
 }
 
-const plan = (points: [number, number][]): THREE.Shape => polygon(points)
-
 const shell = (room: THREE.Group): void => {
   const height = CEILING - FLOOR
   const wall = paint(WALL, 0.55)
   room.add(mesh(box(24, 0.2, 24), paint('#7c7a73', 0.8), { x: -1, y: FLOOR - 0.1, z: -6 }, 'floor'))
   room.add(mesh(box(16.6, 0.2, 24), paint('#bdbab4', 0.9), { x: SIDE + 0.3 - 8.3, y: CEILING + 0.1, z: -6 }, 'ceiling'))
-  room.add(mesh(box(4.4, height, 0.3), wall, { x: 1.25, y: FLOOR + height / 2, z: LEFT_WALL + 0.15 }, 'left wall'))
+  room.add(mesh(box(4.4, height, 0.3), wall, { x: WALL_CORNER + 2.2, y: FLOOR + height / 2, z: LEFT_WALL + 0.15 }, 'left wall'))
   room.add(sideWall())
-  const nicheLeft = -0.97
+  const nicheLeft = NICHE_LEFT
   const nicheRight = -4.1
   const nicheTop = 1.0
   const nicheBottom = -0.75
@@ -57,8 +61,8 @@ const shell = (room: THREE.Group): void => {
   trims.add(mesh(roundedBox(8, 0.11, 0.07, 0.02), red, { x: 3.05, y: 1.12, z: LEFT_WALL - 0.035 }))
   trims.add(mesh(roundedBox(4.6, 0.12, 0.08, 0.02), blue, { x: -3.15, y: 1.34, z: MAP_WALL - 0.04 }))
   trims.add(mesh(roundedBox(0.08, 0.12, 9.6, 0.02), blue, { x: RIGHT + 0.04, y: 1.34, z: -4.6 }))
-  trims.add(mesh(roundedBox(0.08, 0.12, 0.5, 0.02), blue, { x: -0.95, y: 1.34, z: (LEFT_WALL + MAP_WALL) / 2 }))
-  trims.add(mesh(roundedBox(8, 0.16, 0.08, 0.02), blue, { x: 3.05, y: FLOOR + 0.08, z: LEFT_WALL - 0.04 }))
+  trims.add(mesh(roundedBox(0.08, 0.12, 0.5, 0.02), blue, { x: WALL_CORNER, y: 1.34, z: (LEFT_WALL + MAP_WALL) / 2 }))
+  trims.add(mesh(roundedBox(8, 0.16, BASEBOARD_DEPTH, 0.02), blue, { x: WALL_CORNER + 4, y: FLOOR + 0.08, z: LEFT_WALL - BASEBOARD_DEPTH / 2 }))
   trims.add(mesh(roundedBox(0.1, 0.16, 9.6, 0.02), blue, { x: RIGHT + 0.05, y: FLOOR + 0.08, z: -4.6 }))
   room.add(trims)
   room.add(door())
@@ -175,7 +179,7 @@ const door = (): THREE.Group => {
 }
 
 const mapWall = (room: THREE.Group): void => {
-  const left = -0.97
+  const left = NICHE_LEFT
   const right = -4.1
   const top = 1.0
   const bottom = -0.75
@@ -200,7 +204,7 @@ const mapWall = (room: THREE.Group): void => {
 
   const blue = plastic(BLUE)
   const plinth = group('stepped plinth')
-  plinth.add(mesh(roundedBox(4.5, 0.3, 0.34, 0.025), blue, { x: -3.2, y: FLOOR + 0.15, z: MAP_WALL - 0.17 }))
+  plinth.add(mesh(roundedBox(DESK_RIGHT - RIGHT, 0.3, PLINTH_DEPTH, 0.025), blue, { x: (DESK_RIGHT + RIGHT) / 2, y: FLOOR + 0.15, z: MAP_WALL - PLINTH_DEPTH / 2 }))
   plinth.add(mesh(roundedBox(0.44, 0.15, 0.3, 0.025), blue, { x: -3.08, y: FLOOR + 0.37, z: MAP_WALL - 0.16 }))
   plinth.add(mesh(roundedBox(0.44, 0.15, 0.3, 0.025), blue, { x: -4.24, y: FLOOR + 0.37, z: MAP_WALL - 0.16 }))
   room.add(plinth)
@@ -236,49 +240,41 @@ const infoSignTexture = (): THREE.Texture =>
 
 const desk = (room: THREE.Group): void => {
   const result = group('desk')
-  const top = -0.25
-  const outline: [number, number][] = [
-    [-0.04, -1.57],
-    [-1.83, -1.09],
-    [-1.86, MAP_WALL],
-    [-0.97, MAP_WALL],
-    [-0.97, LEFT_WALL],
-    [-0.1, LEFT_WALL],
-  ]
-  result.add(mesh(slab(plan(outline), FLOOR, 0.38, 0.04), plastic(BLUE), {}, 'desk base'))
-  const cream = paint('#e2cb9c', 0.5)
-  const bodyBottom = FLOOR + 0.38
-  const bodyHeight = top - 0.14 - bodyBottom
-  const inset: [number, number][] = [
-    [-0.1, -1.0],
-    [-1.6, -1.0],
-    [-1.6, MAP_WALL],
-    [-0.97, MAP_WALL],
-    [-0.97, LEFT_WALL],
-    [-0.1, LEFT_WALL],
-  ]
-  result.add(mesh(slab(plan(inset), bodyBottom, bodyHeight, 0.02), cream))
-  for (const [x, z, r] of [
-    [-0.27, -1.08, 0.25],
-    [-0.8, -1.12, 0.27],
-    [-1.36, -1.08, 0.25],
-  ]) {
-    result.add(mesh(cylinder(r, bodyHeight, 0.02, 48), cream, { x, y: bodyBottom, z }))
-  }
-  result.add(mesh(cylinder(0.22, bodyHeight, 0.02, 48), cream, { x: -0.12, y: bodyBottom, z: -0.62 }))
-  const counter = new THREE.Shape()
-  counter.moveTo(0.05, LEFT_WALL)
-  counter.lineTo(0.05, -1.0)
-  counter.quadraticCurveTo(0.05, -1.4, -0.4, -1.42)
-  counter.quadraticCurveTo(-0.8, -1.5, -1.2, -1.42)
-  counter.quadraticCurveTo(-1.72, -1.36, -1.72, -1.0)
-  counter.lineTo(-1.72, MAP_WALL)
-  counter.lineTo(-0.97, MAP_WALL)
-  counter.lineTo(-0.97, LEFT_WALL)
-  counter.closePath()
-  result.add(mesh(slab(counter, top - 0.14, 0.14, 0.05), plastic(RED), {}, 'counter'))
+  const top = -0.205
+  const baseHeight = 0.16
+  const counterHeight = 0.12
+  const base = polygon([
+    [0, -1.6],
+    [DESK_RIGHT, -1.6],
+    [DESK_RIGHT, MAP_WALL],
+    [WALL_CORNER, MAP_WALL],
+    [WALL_CORNER, LEFT_WALL - BASEBOARD_DEPTH],
+    [0, LEFT_WALL - BASEBOARD_DEPTH],
+  ])
+  result.add(mesh(slab(base, FLOOR, baseHeight, 0.018), plastic(BLUE), {}, 'desk base'))
 
-  const sign = group('info sign', { x: -0.86, y: top, z: 0.2, ry: -0.12 })
+  const outline = new THREE.Shape()
+  outline.moveTo(0, LEFT_WALL)
+  outline.lineTo(0, -0.55)
+  outline.lineTo(-0.2, -0.55)
+  outline.lineTo(-0.2, -0.94)
+  outline.absarc(-0.52, -0.94, 0.32, 0, -Math.PI / 2, true)
+  outline.lineTo(-0.52, -1.44)
+  outline.lineTo(-0.76, -1.44)
+  outline.absarc(-0.76, -0.94, 0.5, -Math.PI / 2, -Math.PI, true)
+  outline.lineTo(-1.26, -0.88)
+  outline.lineTo(DESK_RIGHT, -0.88)
+  outline.lineTo(DESK_RIGHT, MAP_WALL)
+  outline.lineTo(WALL_CORNER, MAP_WALL)
+  outline.lineTo(WALL_CORNER, LEFT_WALL)
+  outline.closePath()
+
+  const bodyBottom = FLOOR + baseHeight
+  const counterBottom = top - counterHeight
+  result.add(mesh(slab(outline, bodyBottom, counterBottom - bodyBottom, 0.012), paint('#e2cb9c', 0.5), {}, 'desk body'))
+  result.add(mesh(slab(outline, counterBottom, counterHeight, 0.018), plastic(RED), {}, 'counter'))
+
+  const sign = group('info sign', { x: INFO_X, y: top, z: 0.2, ry: -0.12 })
   const body = extrude(
     polygon([
       [0.19, 0],
@@ -329,7 +325,7 @@ const columns = (room: THREE.Group): void => {
   far.add(mesh(cylinder(0.48, 0.17, 0.02, 64), plastic(BLUE), { y: 1.29 }))
   room.add(far)
   room.add(roundColumn(-4.62, -0.42, 0.37, 1.18))
-  room.add(mesh(new THREE.PlaneGeometry(0.44, 0.47), printed(starOfLife(512, '#2a5cb8', '#a8c6e8')), { x: -0.86, y: 0.81, z: LEFT_WALL - 0.005, ry: Math.PI }, 'poster'))
+  room.add(mesh(new THREE.PlaneGeometry(0.44, 0.47), printed(starOfLife(512, '#2a5cb8', '#a8c6e8')), { x: INFO_X, y: 0.81, z: LEFT_WALL - 0.005, ry: Math.PI }, 'poster'))
 }
 
 export const buildHospital = async (): Promise<THREE.Group> => {
