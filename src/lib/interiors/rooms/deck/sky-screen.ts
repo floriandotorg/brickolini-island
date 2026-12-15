@@ -88,13 +88,20 @@ const paint = (context: CanvasRenderingContext2D, width: number, height: number,
     }
     circle(context, bodyX, bodyY, radius, '#ffdc2e')
   } else {
-    context.save()
+    const dx = radius * 0.5
+    const dy = -radius * 0.25
+    const innerRadius = radius * 0.85
+    const distance = Math.hypot(dx, dy)
+    const tilt = Math.atan2(dy, dx)
+    const chordOffset = (radius ** 2 - innerRadius ** 2 + distance ** 2) / (2 * distance)
+    const outerAngle = Math.acos(chordOffset / radius)
+    const innerAngle = Math.acos((chordOffset - distance) / innerRadius)
     context.beginPath()
-    context.arc(bodyX, bodyY, radius, 0, Math.PI * 2)
-    context.arc(bodyX + radius * 0.5, bodyY - radius * 0.25, radius * 0.85, 0, Math.PI * 2, true)
+    context.arc(bodyX, bodyY, radius, tilt + outerAngle, tilt - outerAngle)
+    context.arc(bodyX + dx, bodyY + dy, innerRadius, tilt - innerAngle, tilt + innerAngle, true)
+    context.closePath()
     context.fillStyle = '#f4f1d4'
-    context.fill('evenodd')
-    context.restore()
+    context.fill()
   }
   context.fillStyle = '#0c0d12'
   context.beginPath()
