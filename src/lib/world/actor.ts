@@ -180,7 +180,7 @@ export abstract class Actor extends Entity {
       return
     }
 
-    runtime.time = forcedTime ?? advanceCycleTime(runtime.time, delta, this._speed, runtime.duration)
+    runtime.time = forcedTime ?? advanceCycleTime(runtime.time, delta, key === 0 ? 0 : this._speed, runtime.duration)
 
     const baseTransform = new THREE.Matrix4()
     baseTransform.makeRotationFromQuaternion(this.roi.getWorldQuaternion(new THREE.Quaternion()))

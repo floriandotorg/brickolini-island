@@ -140,7 +140,7 @@ export class ExtraActor extends PathActor {
   public override update(delta: number): { from: THREE.Vector3; to: THREE.Vector3 } {
     this._hitBlockCounter = Math.max(0, this._hitBlockCounter - delta * 300)
     const stationary = { from: this.roi.position.clone(), to: this.roi.position.clone() }
-    if (this.borrowed || (this.boundary != null && this._isle.ambient.isBoundaryBusy(this.boundary))) {
+    if (this.borrowed) {
       return stationary
     }
     const reaction = this._reaction
@@ -155,6 +155,12 @@ export class ExtraActor extends PathActor {
         this.applyAnimationAt(reaction.time < 2 ? -21 : -20, (reaction.time < 2 ? reaction.time : reaction.time - 2) * 1000)
       } else {
         this.roi.moveRoiTo(reaction.position.clone().add(new THREE.Vector3(0, 2.5, 0)), reaction.quaternion.clone().multiply(new THREE.Quaternion().setFromAxisAngle(reaction.axis, reaction.time * 21)))
+      }
+      return stationary
+    }
+    if (this.boundary != null && this._isle.ambient.isBoundaryBusy(this.boundary)) {
+      if (this._animationActions.has(0)) {
+        this.updateAnimation(delta, 0)
       }
       return stationary
     }
