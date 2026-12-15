@@ -57,12 +57,17 @@ export class AmbientManager {
     }
   }
 
-  public begin(info: DTA.AnimationInfo, localActors = true): () => void {
+  public begin(info: DTA.AnimationInfo, localActors = true, holdManagedActorNames: readonly string[] = []): () => void {
     this._running.add(info)
     this._lastAction = this._time
     ++info.numPlayed
     this.persist()
-    const returnExtras = localActors ? this._world.extras.borrowForAnimation(info.modelInfo.map(model => model.name)) : () => {}
+    const returnExtras = localActors
+      ? this._world.extras.borrowForAnimation(
+          info.modelInfo.map(model => model.name),
+          holdManagedActorNames,
+        )
+      : () => {}
     return () => {
       returnExtras()
       this._running.delete(info)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { allowedExtraLifetime, extraCycleIndices, initialExtraLocations, needsJailedBrickster, nextExtraPopulation } from '../src/lib/extras-policy.ts'
+import { allowedExtraLifetime, canBorrowExtra, extraCycleIndices, initialExtraLocations, needsJailedBrickster, nextExtraPopulation } from '../src/lib/extras-policy.ts'
 
 test('extra lifetime follows the population limit', () => {
   assert.equal(allowedExtraLifetime(2), 20000)
@@ -40,4 +40,13 @@ test('jail visits and pizza deliveries need the stationary Brickster until the e
   assert.equal(needsJailedBrickster('act1', 'pja132br', [{ name: 'brickstr' }]), false)
   assert.equal(needsJailedBrickster('act2', 'tns002br', [{ name: 'brickstr' }]), false)
   assert.equal(needsJailedBrickster('act1', 'hpz057ma', [{ name: 'mama' }]), false)
+})
+
+test('the pizza offer keeps Papa under animation control until the response ends', () => {
+  const cast = ['Papa', 'Mama']
+  assert.equal(canBorrowExtra('papa', false, cast, ['papa']), false)
+  assert.equal(canBorrowExtra('mama', false, cast, ['papa']), true)
+  assert.equal(canBorrowExtra('papa', true, cast, []), false)
+  assert.equal(canBorrowExtra('papa', false, cast, []), true)
+  assert.equal(canBorrowExtra('nick', false, cast, []), false)
 })

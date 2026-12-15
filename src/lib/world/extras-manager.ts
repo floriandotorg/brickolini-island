@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { IsleBase } from '../../worlds/isle-base'
 import type { Boundary } from '../assets/boundary'
 import { engine } from '../engine'
-import { allowedExtraLifetime, extraCycleIndices, initialExtraLocations, nextExtraPopulation } from '../extras-policy'
+import { allowedExtraLifetime, canBorrowExtra, extraCycleIndices, initialExtraLocations, nextExtraPopulation } from '../extras-policy'
 import { locations } from '../locations'
 import { ExtraActor } from './actors/extra-actor'
 import { CHARACTER_CYCLES, type CharacterName } from './character'
@@ -351,9 +351,9 @@ export class ExtrasManager {
     }
   }
 
-  public borrowForAnimation(names: readonly string[]): () => void {
+  public borrowForAnimation(names: readonly string[], held: readonly string[] = []): () => void {
     this.lastActionTime = this._time
-    const borrowed = this.slots.filter(slot => slot != null && names.some(name => name.toLowerCase() === slot.actor.roi.name))
+    const borrowed = this.slots.filter(slot => slot != null && canBorrowExtra(slot.actor.roi.name, slot.actor.suspended, names, held))
     for (const slot of borrowed) {
       if (slot != null) {
         slot.actor.roi.captureTransform()

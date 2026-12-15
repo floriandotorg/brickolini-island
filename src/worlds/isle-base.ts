@@ -998,7 +998,7 @@ export abstract class IsleBase extends World {
       await this.extras.ensureJailedBrickster()
     }
     this._cameraAnimationPlaying = true
-    const finish = this.ambient.begin(animationInfo, localActors)
+    const finish = this.ambient.begin(animationInfo, localActors, holdManagedActorNames)
     const previousPosition = this.camera.position.clone()
     const previousQuaternion = this.camera.quaternion.clone()
     if (location != null) {
