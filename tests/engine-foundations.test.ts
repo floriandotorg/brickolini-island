@@ -147,6 +147,7 @@ test('non-looping music advances on natural end and ignores stale callbacks', as
     },
   })
   assert.equal(sounds[0].loop, false)
+  assert.equal(sounds[0].gain.value, volumeToGain(79))
   music.update(3)
   sounds[0].onEnded?.()
   assert.equal(ended, 1)

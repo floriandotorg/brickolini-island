@@ -22,7 +22,7 @@ const STAGE_FRONT = 0.75
 const STAGE_HALF_WIDTH = 5.33
 const MAP_FRONT = 3.6
 
-export const REG_BOOK_BODY = 'registration book body'
+export const BOOK_REST = 'book rest'
 export const BIG_INFO_BLINK = 'big info blink'
 
 export interface InfoMainParts {
@@ -31,7 +31,7 @@ export interface InfoMainParts {
   pressed: Map<string, THREE.Object3D>
   images: Map<string, THREE.Object3D>
   surfaces: { map: THREE.Mesh; portraits: THREE.Mesh; name: THREE.Mesh }
-  book: THREE.Object3D
+  bookRest: THREE.Object3D
 }
 
 const mirror = (x: number): number => AXIS * 2 - x
@@ -73,7 +73,7 @@ const pillars = (room: THREE.Group): void => {
     result.add(mesh(wedge, blue, { x: AXIS, y: FLOOR, z: 2.38, sx: sign }, 'pillar foot'))
     const fixture = group('pillar spotlight', { x: AXIS + sign * (6.27 - AXIS), y: 2.0, z: PILLAR_FRONT - 0.18 })
     const yellow = plastic(YELLOW, { roughness: 0.3 })
-    fixture.add(mesh(transform(cylinder(0.13, 0.5, 0.02, 24), { rz: Math.PI / 2, x: 0.25 }), yellow))
+    fixture.add(mesh(transform(cylinder(0.13, 0.5, 0.02, 24), { rz: (Math.PI / 2) * sign, x: 0.25 * sign }), yellow))
     fixture.add(mesh(transform(cylinder(0.15, 0.08, 0.02, 24), { rz: Math.PI / 2, x: -0.33 * sign }), yellow))
     fixture.add(mesh(roundedBox(0.2, 0.24, 0.2, 0.03), yellow, { y: -0.04 }))
     fixture.add(mesh(roundedBox(0.08, 0.22, 0.08, 0.02), yellow, { y: -0.2, z: 0.1 }))
@@ -391,20 +391,6 @@ const bigInfoTexture = (glyph: string): THREE.Texture =>
     drawInfoGlyph(context, r, r + size * 0.02, size * 0.86, glyph)
   })
 
-const bookTexture = (): THREE.Texture =>
-  canvasTexture(256, 128, (context, width, height) => {
-    context.fillStyle = '#f2f1ec'
-    context.fillRect(0, 0, width, height)
-    context.strokeStyle = '#c9c6bd'
-    context.lineWidth = 2
-    for (let y = 8; y < height; y += 7) {
-      context.beginPath()
-      context.moveTo(0, y)
-      context.lineTo(width, y)
-      context.stroke()
-    }
-  })
-
 const desk = (room: THREE.Group, controls: Map<string, THREE.Object3D>, pressed: Map<string, THREE.Object3D>): THREE.Object3D => {
   const result = group('desk', { x: AXIS })
   const blue = plastic(BLUE, { roughness: 0.3 })
@@ -439,18 +425,10 @@ const desk = (room: THREE.Group, controls: Map<string, THREE.Object3D>, pressed:
   controls.set('BigInfo_Ctl', bigInfo)
   result.add(bigInfo)
 
-  const book = group('Book_Ctl', { y: bodyTop + 0.15, z: bodyFront + 0.42 })
-  const body = group(REG_BOOK_BODY, { x: -0.37 })
-  const bookWidth = 0.74
-  const coverHeight = 0.11
-  body.add(mesh(roundedBox(bookWidth, coverHeight, 0.62, 0.02), blue, { x: 0.37, y: coverHeight / 2 }))
-  body.add(mesh(roundedBox(bookWidth - 0.04, 0.2, 0.58, 0.01), printed(bookTexture(), { roughness: 0.6 }), { x: 0.37, y: coverHeight + 0.1, z: 0.01 }))
-  body.add(mesh(brickGeometry(2, 2, 2, { scale: bookWidth / 0.64 }), blue, { x: 0.37, y: coverHeight + 0.2, sz: 0.62 / bookWidth }))
-  book.add(body)
-  controls.set('Book_Ctl', book)
-  result.add(book)
+  const rest = group(BOOK_REST, { x: -0.07, y: bodyTop + 0.15, z: bodyFront + 0.57 })
+  result.add(rest)
   room.add(result)
-  return body
+  return rest
 }
 
 const radioTexture = (on: boolean): THREE.Texture =>
@@ -466,7 +444,18 @@ const radioTexture = (on: boolean): THREE.Texture =>
       roundedRectPath(context, width * (0.3 + n * 0.12), height * 0.12, width * 0.06, height * 0.42, width * 0.03)
       context.fill()
     }
-    circle(context, width * 0.5, height * 0.7, width * 0.17, on ? '#ffe680' : '#c9b36a', '#7a5a14', width * 0.03)
+    if (on) {
+      context.shadowColor = '#ffac22'
+      context.shadowBlur = 32
+    }
+    circle(context, width * 0.5, height * 0.7, width * 0.2, on ? '#fff799' : '#d7b55c', '#93631c', width * 0.03)
+    context.shadowBlur = 0
+    context.strokeStyle = '#ad1909'
+    context.lineWidth = 6
+    context.beginPath()
+    context.moveTo(width * 0.5, height * 0.75)
+    context.lineTo(width * (on ? 0.59 : 0.41), height * 0.62)
+    context.stroke()
     context.strokeStyle = on ? '#8a5a00' : '#5d4a20'
     context.lineWidth = width * 0.012
     for (let n = 0; n < 12; ++n) {
@@ -479,7 +468,7 @@ const radioTexture = (on: boolean): THREE.Texture =>
   })
 
 const radio = (room: THREE.Group, controls: Map<string, THREE.Object3D>, pressed: Map<string, THREE.Object3D>): void => {
-  const center = 8.42
+  const center = 8.48
   const pedestalHeight = 1.3
   const pedestal = extrude(
     polygon([
@@ -499,10 +488,14 @@ const radio = (room: THREE.Group, controls: Map<string, THREE.Object3D>, pressed
   const wood = plastic('#7a3a17', { roughness: 0.38, clearcoat: 0.5 })
   body.add(mesh(extrude(cabinet, 0.6, 0.06), wood, { z: -0.3 }))
   const faceOff = printed(radioTexture(false), { roughness: 0.4 })
-  const faceOn = printed(radioTexture(true), { roughness: 0.4, emissive: 0.35 })
+  const faceOn = printed(radioTexture(true), { roughness: 0.4, emissive: 1.2 })
   const off = mesh(new THREE.PlaneGeometry(width * 0.86, height * 0.86), faceOff, { y: height / 2, z: -0.305, ry: Math.PI })
   const on = mesh(new THREE.PlaneGeometry(width * 0.86, height * 0.86), faceOn, { y: height / 2, z: -0.306, ry: Math.PI })
   body.add(off, on)
+  const trim = plastic('#a25a28', { roughness: 0.32 })
+  for (let n = 0; n < 5; ++n) {
+    body.add(mesh(roundedBox(0.038, 0.57, 0.042, 0.012), trim, { x: (n - 2) * 0.126, y: 0.97, z: -0.32 }))
+  }
   pressed.set('Radio_Ctl', on)
   pressed.set('Radio_Ctl:off', off)
   const knob = plastic(YELLOW, { roughness: 0.25 })
@@ -575,7 +568,7 @@ export const buildInfoMainParts = (): InfoMainParts => {
   room.add(portraits(controls))
   room.add(mapPanel(controls, images))
   stage(room)
-  const book = desk(room, controls, pressed)
+  const bookRest = desk(room, controls, pressed)
   radio(room, controls, pressed)
   door(room, controls)
   const emblem = floorEmblem(1.5, Math.PI)
@@ -589,5 +582,5 @@ export const buildInfoMainParts = (): InfoMainParts => {
   }
   const surfaceMeshes = surfaces()
   room.add(surfaceMeshes.map, surfaceMeshes.portraits, surfaceMeshes.name)
-  return { room, controls, pressed, images, surfaces: surfaceMeshes, book }
+  return { room, controls, pressed, images, surfaces: surfaceMeshes, bookRest }
 }

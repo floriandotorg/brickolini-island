@@ -73,7 +73,7 @@ import { act23Tips, bricksterDialogues, leaveDialogues, mapAnnouncements, return
 import { infoEntry, infoReturnRule } from '../lib/infocenter-rules'
 import { type BookFlight, findBookFlight, poseBookFlight } from '../lib/interiors/rooms/books/flight.ts'
 import { REGBOOK_FLIGHT, regBookNameDisplay } from '../lib/interiors/rooms/books.ts'
-import { BIG_INFO_BLINK, REG_BOOK_BODY } from '../lib/interiors/rooms/rotunda/infomain.ts'
+import { BIG_INFO_BLINK, BOOK_REST } from '../lib/interiors/rooms/rotunda/infomain.ts'
 import { radio } from '../lib/radio'
 import { type PlayerCharacter, PlayerCharacters } from '../lib/save-game'
 import { act1State, helicopterState, infocenterState, vehicleReturn } from '../lib/session-state.ts'
@@ -156,8 +156,7 @@ export class InfoMain extends World {
   private readonly _characterControls: Record<PlayerCharacter, string>
   private _selectedCharacter: SelectedCharacterStates = IdleState
   private _bookWigMovie: MovieSprite | null = null
-  private _bookWiggle: number | null = null
-  private _interiorBook: THREE.Object3D | null = null
+  private _bookRest: THREE.Object3D | null = null
   private _interiorBigInfoBlink: THREE.Object3D | null = null
   private readonly _bookWigInterval = engine.createInterval(3000)
 
@@ -253,7 +252,7 @@ export class InfoMain extends World {
       infocenterState.state = 'notRegistered'
       this._bigInfoBlink = null
       this._building.getControl('BigInfo_Ctl')?.draw()
-      if (startMusic) {
+      if (startMusic && !radio.active) {
         void engine.switchBackgroundMusic(InformationCenter_Music)
       }
       if (engine.currentSaveGame.isUnloaded) {
@@ -471,7 +470,7 @@ export class InfoMain extends World {
     this._walker.onPress = (name, state) => this._building.pressControl(name, state)
     this._walker.onRelease = () => this._building.pointerUp()
     this.motionBlurAlways = this._walker.enabled
-    this._interiorBook = this._building.interior.model?.getObjectByName(REG_BOOK_BODY) ?? null
+    this._bookRest = this._building.interior.model?.getObjectByName(BOOK_REST) ?? null
     this._interiorBigInfoBlink = this._building.interior.model?.getObjectByName(BIG_INFO_BLINK) ?? null
     this._redBackground = createImageSprite(InfoActions.BackgroundRed_Bitmap)
     this._redBackground.position.z = -0.99
@@ -855,12 +854,6 @@ export class InfoMain extends World {
     for (let row = 0; row < 10; ++row) {
       names?.(row, row > 0 && row <= saved.length ? saved[row - 1] : '')
     }
-    this._bookWiggle = null
-    root.visible = true
-    poseBookFlight(book, this._interiorBook, 0)
-    if (this._interiorBook != null) {
-      this._interiorBook.visible = false
-    }
     return new Promise(resolve => {
       this._bookFlight = { book, elapsed: 0, resolve }
     })
@@ -870,27 +863,8 @@ export class InfoMain extends World {
     const flight = this._bookFlight
     this._bookFlight = null
     flight?.resolve()
-    const root = this._building.interior.model?.getObjectByName(REGBOOK_FLIGHT)
-    if (root != null) {
-      root.visible = false
-    }
-    if (this._interiorBook != null) {
-      this._interiorBook.visible = true
-    }
-  }
-
-  private wiggleBook(delta: number): void {
-    if (this._bookWiggle == null) {
-      return
-    }
-    const book = this._interiorBook
-    this._bookWiggle += delta
-    const progress = Math.min(1, (this._bookWiggle * 1000) / BookWig_Flic.duration)
-    if (book != null) {
-      book.rotation.z = Math.sin(progress * Math.PI * 4) * 0.22 * (1 - progress)
-    }
-    if (progress >= 1) {
-      this._bookWiggle = null
+    if (flight != null) {
+      poseBookFlight(flight.book, this._bookRest, 0)
     }
   }
 
@@ -920,20 +894,15 @@ export class InfoMain extends World {
       this._welcomeTimeout = null
       void this.playInfomainAnimation(iicx17in_RunAnim)
     }
-    if (engine.currentSaveGame.isUnloaded && engine.currentSaveGame.act === 1 && this._bookWigInterval.resetExpired()) {
-      if (this._building.hasInterior) {
-        this._bookWiggle = 0
-      } else {
-        this._bookWigMovie?.stop()
-        this._bookWigMovie?.play()
-      }
+    if (engine.currentSaveGame.isUnloaded && engine.currentSaveGame.act === 1 && this._bookWigMovie != null && this._bookWigInterval.resetExpired()) {
+      this._bookWigMovie.stop()
+      this._bookWigMovie.play()
     }
-    this.wiggleBook(delta)
     const flight = this._bookFlight
     if (flight != null) {
       flight.elapsed += delta
       const progress = Math.min(1, flight.elapsed / BOOK_FLIGHT_SECONDS)
-      poseBookFlight(flight.book, this._interiorBook, progress)
+      poseBookFlight(flight.book, this._bookRest, progress)
       if (progress >= 1) {
         flight.resolve()
       }

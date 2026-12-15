@@ -58,7 +58,15 @@ export class BackgroundMusic<Action extends MusicAction> {
           options.onEnded?.()
         }
       }
-      this.adoptPending(audio, action, speed)
+      if (!audio.loop && this._active == null) {
+        this._targetVolume = action.volume
+        this._active = { actionId: action.id, audio, volume: 0 }
+        this._setVolume(this._active, this._suppression > 0 ? 30 : action.volume)
+        this._mode = 'idle'
+        this.onChanged(action.id)
+      } else {
+        this.adoptPending(audio, action, speed)
+      }
       audio.play()
     } finally {
       if (generation === this._generation) {

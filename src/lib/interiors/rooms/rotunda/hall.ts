@@ -102,7 +102,7 @@ const copyHallParts = (source: HallParts): HallParts => {
       pressed: copyMap(source.infomain.pressed),
       images: copyMap(source.infomain.images),
       surfaces: { map: meshCopyOf(source.infomain.surfaces.map), portraits: meshCopyOf(source.infomain.surfaces.portraits), name: meshCopyOf(source.infomain.surfaces.name) },
-      book: copyOf(source.infomain.book),
+      bookRest: copyOf(source.infomain.bookRest),
     },
     controls: { infomain: copyMap(source.controls.infomain), infoscor: copyMap(source.controls.infoscor), infodoor: copyMap(source.controls.infodoor), elevbott: copyMap(source.controls.elevbott) },
   }

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { group } from '../../kit/bricks.ts'
-import { COVER_RIGHT, SPINE } from './book.ts'
+import { COVER_RIGHT, SPINE, SPINE_DEPTH } from './book.ts'
 import type { PixelFrame } from './frame.ts'
 
 export const BOOK_FLIGHT = 'book flight'
@@ -10,8 +10,8 @@ const LEAF_PIVOT_Z = 9
 const CLOSED_SHIFT = (SPINE + COVER_RIGHT) / 2 - 320
 const CLOSED_WIDTH = COVER_RIGHT - SPINE
 const DESK_BOOK_WIDTH = 0.74
-const TRAVEL_END = 0.62
-const OPEN_START = 0.45
+const TRAVEL_END = 0.85
+const OPEN_START = 0.38
 const ARC = 0.35
 
 export interface BookFlight {
@@ -80,7 +80,6 @@ const startQuaternion = new THREE.Quaternion()
 const identity = new THREE.Quaternion()
 const origin = new THREE.Vector3()
 const lift = new THREE.Vector3()
-const deskBox = new THREE.Box3()
 
 export const poseBookFlight = (book: BookFlight, desk: THREE.Object3D | null, t: number): void => {
   const travel = smooth(t / TRAVEL_END)
@@ -101,8 +100,8 @@ export const poseBookFlight = (book: BookFlight, desk: THREE.Object3D | null, t:
     book.flight.scale.setScalar(1)
     return
   }
-  desk.updateWorldMatrix(true, true)
-  deskBox.setFromObject(desk).getCenter(startPosition)
+  desk.getWorldPosition(startPosition)
+  startPosition.y += (SPINE_DEPTH * DESK_BOOK_WIDTH) / CLOSED_WIDTH
   book.frame.worldToLocal(startPosition)
   startQuaternion.copy(frameQuaternion).invert().multiply(deskQuaternion)
   const startScale = DESK_BOOK_WIDTH / (CLOSED_WIDTH * frameScale.x)

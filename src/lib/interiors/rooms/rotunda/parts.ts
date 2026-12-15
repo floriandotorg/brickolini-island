@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { group, mesh } from '../../kit/bricks.ts'
 import { arrowSign, canvasTexture, circle, drawInfoGlyph } from '../../kit/decals.ts'
-import { cone, cylinder, lathe, merge, roundedBox, transform } from '../../kit/geometry.ts'
+import { chamferedProfile, cone, cylinder, lathe, merge, profileSweep, roundedBox, transform } from '../../kit/geometry.ts'
 import { decal, emissive, paint, plastic, printed, translucent } from '../../kit/materials.ts'
 
 export const RED = '#c4141c'
@@ -36,42 +36,6 @@ const pointAt = (path: readonly THREE.Vector2[], distance: number): { point: THR
     remaining -= segment
   }
   return { point: path[0].clone(), angle: 0 }
-}
-
-const SEGMENT_TEMPLATE_LENGTH = 1
-
-const stretchedAlongZ = (template: THREE.BufferGeometry, length: number): THREE.BufferGeometry => {
-  const geometry = new THREE.BufferGeometry().copy(template)
-  const positions = geometry.getAttribute('position')
-  const shift = (length - SEGMENT_TEMPLATE_LENGTH) / 2
-  for (let n = 0; n < positions.count; ++n) {
-    const z = positions.getZ(n)
-    if (Math.abs(z) > 1e-9) {
-      positions.setZ(n, z + Math.sign(z) * shift)
-    }
-  }
-  return geometry
-}
-
-export const railSegments = (path: readonly THREE.Vector2[], y: number, width: number, height: number, overhang: number): THREE.BufferGeometry[] => {
-  const parts: THREE.BufferGeometry[] = []
-  const radius = Math.min(width, height) * 0.25
-  const template = roundedBox(width, height, SEGMENT_TEMPLATE_LENGTH, radius, 2)
-  for (let n = 1; n < path.length; ++n) {
-    const from = path[n - 1]
-    const to = path[n]
-    const length = from.distanceTo(to)
-    if (length < 1e-4) {
-      continue
-    }
-    const extra = n === 1 || n === path.length - 1 ? overhang : width * 0.12
-    const angle = Math.atan2(to.x - from.x, to.y - from.y)
-    const middle = from.clone().add(to).multiplyScalar(0.5)
-    const segment = length + extra > radius * 2.2 ? stretchedAlongZ(template, length + extra) : roundedBox(width, height, length + extra, radius, 2)
-    parts.push(transform(segment, { x: middle.x, y, z: middle.y, ry: angle }))
-  }
-  template.dispose()
-  return parts
 }
 
 export interface RailingOptions {
@@ -141,9 +105,10 @@ export const railing = (path: readonly THREE.Vector2[], floor: number, options: 
   const parts: THREE.BufferGeometry[] = []
   const length = pathLength(path)
   if (uniform) {
-    const topHeight = from.height * 0.1
-    parts.push(...railSegments(path, floor + from.height - topHeight / 2, from.topWidth, topHeight, from.topWidth))
-    parts.push(...railSegments(path, floor + from.height * 0.08, from.topWidth * 0.9, from.height * 0.16, from.topWidth))
+    const extend = (end: THREE.Vector2, neighbor: THREE.Vector2) => end.clone().addScaledVector(end.clone().sub(neighbor).normalize(), from.topWidth / 2)
+    const run = [extend(path[0], path[1]), ...path, extend(path[path.length - 1], path[path.length - 2])]
+    parts.push(profileSweep(run, chamferedProfile(from.topWidth, from.height * 0.13), floor + from.height * 0.935))
+    parts.push(profileSweep(run, chamferedProfile(from.topWidth, from.height * 0.22), floor + from.height * 0.11))
   } else {
     parts.push(...taperedRail(path, length, styleAt, style => ({ y: floor + style.height * 0.95, width: style.topWidth, height: style.height * 0.1 })))
     parts.push(...taperedRail(path, length, styleAt, style => ({ y: floor + style.height * 0.08, width: style.topWidth * 0.9, height: style.height * 0.16 })))

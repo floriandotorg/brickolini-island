@@ -6,19 +6,20 @@ import { type RailingOptions, RED, railing, type SignPostOptions, signPost, smoo
 import { DOOR_SIGN, ELEVATOR_SIGN, type RingView, ringToView, SHARED_SIGN } from './ring.ts'
 import type { RotundaView } from './view-camera.ts'
 
-const AXIS = 1.6
-const RAIL_HEIGHT = 0.72
+const AXIS = 1.69
+const RAIL_HEIGHT = 0.77
 const RING_RAIL_HEIGHT = 0.57
 
 const RAILING_LEFT: [number, number][] = [
-  [4.16, -1.53],
-  [5.91, -1.55],
-  [6.5, -1.6],
-  [6.8, -1.75],
-  [7.0, -2.0],
-  [7.1, -2.4],
-  [7.15, -2.85],
-  [7.2, -3.6],
+  [4.16, -1.62],
+  [5.08, -1.62],
+  [6, -1.62],
+  [6.5, -1.72],
+  [6.96, -2.05],
+  [7.14, -2.55],
+  [7.2, -3.2],
+  [7.26, -4.1],
+  [7.45, -5],
 ]
 
 type Polar = readonly [degrees: number, radius: number]
@@ -75,7 +76,7 @@ const scoreSign = (x: number, z: number): [number, number] => {
   return [point.x, point.z]
 }
 
-const mainStyle: RailingOptions = { height: RAIL_HEIGHT, spacing: 0.3, postEvery: 4, topWidth: 0.14 }
+const mainStyle: RailingOptions = { height: RAIL_HEIGHT, spacing: 0.46, postEvery: 4, topWidth: 0.2 }
 
 const ringStyle = (view: RingView): RailingOptions => {
   const scale = viewScale(view)
@@ -97,7 +98,7 @@ interface Arc {
 const arcs = (): Arc[] => {
   const elevator = ringStyle('elevbott')
   const door = ringStyle('infodoor')
-  const mainLeft = RAILING_LEFT
+  const end = RAILING_LEFT[RAILING_LEFT.length - 1]
   const elevatorRight = ringRail('elevbott', RING_RAILS.elevbottRight)
   const elevatorLeft = ringRail('elevbott', RING_RAILS.elevbottLeft)
   const doorRight = ringRail('infodoor', RING_RAILS.infodoorRight)
@@ -105,10 +106,9 @@ const arcs = (): Arc[] => {
   const elevatorCenter = ringPoint('elevbott', new THREE.Vector3())
   const doorCenter = ringPoint('infodoor', new THREE.Vector3())
   return [
-    { points: [...mainLeft, ...elevatorRight], from: mainStyle, to: elevator, blendFrom: mainLeft.length - 1, blendTo: mainLeft.length, plateFrom: 0, plateTo: 1, centerFrom: elevatorCenter, centerTo: elevatorCenter },
+    { points: [end, ...elevatorRight], from: mainStyle, to: elevator, blendFrom: 0, blendTo: 1, plateFrom: 0, plateTo: 1, centerFrom: elevatorCenter, centerTo: elevatorCenter },
     { points: [...elevatorLeft, ...doorRight], from: elevator, to: door, blendFrom: elevatorLeft.length - 1, blendTo: elevatorLeft.length, plateFrom: 1, plateTo: 1, centerFrom: elevatorCenter, centerTo: doorCenter },
     { points: doorLeft, from: door, to: door, blendFrom: 0, blendTo: 1, plateFrom: 1, plateTo: 1, centerFrom: doorCenter, centerTo: doorCenter },
-    { points: [...mainLeft].reverse().map(mirror), from: mainStyle, to: mainStyle, blendFrom: 0, blendTo: 1, plateFrom: 0, plateTo: 0, centerFrom: doorCenter, centerTo: doorCenter },
   ]
 }
 
@@ -202,8 +202,8 @@ interface SignStyle extends SignPostOptions {
 const ringSign = (view: RingView, direction: 'left' | 'right', position: readonly [number, number]): SignStyle => ({ view, direction, position, radius: 0.2, pole: 0.54, poleRadius: 0.075, base: RING_RAIL_HEIGHT * viewScale(view), scale: viewScale(view) })
 
 const signs = (): SignStyle[] => [
-  { view: 'infomain', direction: 'left', position: [7.03, -2.05], radius: 0.19, pole: 0.55, base: RAIL_HEIGHT, rotation: 0 },
-  { view: 'infomain', direction: 'right', position: [AXIS * 2 - 6.92, -1.85], radius: 0.19, pole: 0.55, base: RAIL_HEIGHT, rotation: 0 },
+  { view: 'infomain', direction: 'left', position: RAILING_LEFT[4], radius: 0.19, pole: 0.48, base: RAIL_HEIGHT, rotation: 0 },
+  { view: 'infomain', direction: 'right', position: mirror(RAILING_LEFT[4]), radius: 0.19, pole: 0.48, base: RAIL_HEIGHT, rotation: 0 },
   { view: 'infoscor', direction: 'left', position: SIGNS.infoscorLeft, radius: 0.3, pole: 0.72, stand: 1.2, base: 0 },
   { view: 'infoscor', direction: 'right', position: SIGNS.infoscorRight, radius: 0.3, pole: 0.72, stand: 1.34, base: 0 },
   ringSign('infodoor', 'left', SIGNS.infodoorLeft),
@@ -219,6 +219,11 @@ export interface RailingParts {
 
 export const buildRailings = (): RailingParts => {
   const root = group('railings')
+  for (const points of [RAILING_LEFT, RAILING_LEFT.map(mirror)]) {
+    const fence = railing(smoothPath(points), HALL_FLOOR, mainStyle)
+    fence.name = 'main railing'
+    root.add(fence)
+  }
   for (const rail of railPaths()) {
     root.add(railing(rail.path, HALL_FLOOR, rail.arc.from, rail.arc.to, rail.blend))
     if (rail.arc.plateFrom > 0 || rail.arc.plateTo > 0) {

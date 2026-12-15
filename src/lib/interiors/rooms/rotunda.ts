@@ -23,7 +23,8 @@ const tagArrow = (name: string, object: THREE.Object3D): boolean => {
 export const buildInfoMain = async (context: RoomContext): Promise<THREE.Group | null> => {
   await prepareInfoCenter()
   const center = buildRotundaRoom('infomain', context.act, 'both')
-  center.room.add((await import('./books.ts')).buildRegBookFlight())
+  const book = (await import('./books.ts')).buildRegBookFlight(center.infomain.bookRest)
+  center.room.add(tagControl(book, 'Book_Ctl', undefined, {}))
   const parts = center.infomain
   for (const [name, object] of center.controls.infomain) {
     if (tagArrow(name, object)) {
@@ -31,8 +32,6 @@ export const buildInfoMain = async (context: RoomContext): Promise<THREE.Group |
     }
     if (name === 'Door_Ctl' || name === 'Radio_Ctl' || CHARACTERS.includes(name)) {
       tagControl(object, name, undefined, {})
-    } else if (name === 'Book_Ctl') {
-      tagControl(object, name, undefined, { offset: [0, 0.06, 0] })
     } else if (name === 'BigInfo_Ctl') {
       tagControl(object, name, undefined, { offset: [0, 0, 0.002] })
     } else {

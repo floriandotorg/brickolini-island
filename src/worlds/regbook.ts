@@ -42,7 +42,7 @@ import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type Sentinel } from '../lib/engine'
 import { type BookFlight, findBookFlight, poseBookFlight } from '../lib/interiors/rooms/books/flight.ts'
 import { BOOK_CURTAIN, regBookKeyPress, regBookNameDisplay } from '../lib/interiors/rooms/books.ts'
-import { REG_BOOK_BODY } from '../lib/interiors/rooms/rotunda/infomain.ts'
+import { BOOK_REST } from '../lib/interiors/rooms/rotunda/infomain.ts'
 import { getScoreHistory } from '../lib/score-history.ts'
 import { infocenterState } from '../lib/session-state.ts'
 import { switchWorld } from '../lib/switch-world'
@@ -415,7 +415,7 @@ export class RegBook extends World {
     if (closing != null) {
       closing.elapsed += delta
       const progress = Math.max(0, 1 - closing.elapsed / BOOK_CLOSE_SECONDS)
-      poseBookFlight(closing.book, this._building.interior.model?.getObjectByName(REG_BOOK_BODY) ?? null, progress)
+      poseBookFlight(closing.book, this._building.interior.model?.getObjectByName(BOOK_REST) ?? null, progress)
       if (progress <= 0) {
         this._closing = null
         void switchWorld({ ending: null }, { transition: 'seamless' })

@@ -5,11 +5,10 @@ import { plastic } from '../kit/materials.ts'
 import { spot } from '../kit/room.ts'
 import { tagControl, tagImage } from '../tags.ts'
 import { BASEPLATE_TOP, openBook, pageBaseplate } from './books/book.ts'
-import { assembleFlight } from './books/flight.ts'
+import { assembleFlight, findBookFlight, poseBookFlight } from './books/flight.ts'
 import { type CameraPose, lookAtPose, type PixelFrame, pixelFrame, roomCameraFrom, verticalFovFromHorizontal } from './books/frame.ts'
 import { GLYPH_BACK, GLYPH_CHECK, GLYPH_CHECK_GREEN, GLYPH_INFO, glyphOf, letterTile, STUD_HEIGHT, scoreBox, setGlyph, type TileKit, tileFace, tileKit } from './books/tiles.ts'
 import type { RoomContext } from './index.ts'
-import { REG_BOOK_BODY } from './rotunda/infomain.ts'
 import { buildRotundaView, prepareInfoCenter } from './rotunda.ts'
 
 const REGBOOK_CAMERA: CameraPose = { position: [1.5946, 0.8307, -11.5418], quaternion: [0.00001, 0.99908, 0.04298, -0.00016], verticalFov: verticalFovFromHorizontal(63) }
@@ -134,7 +133,7 @@ const curtain = (opacity = 0): THREE.Mesh => {
   return result
 }
 
-export const buildRegBookFlight = (): THREE.Group => {
+export const buildRegBookFlight = (rest: THREE.Object3D): THREE.Group => {
   const frame = pixelFrame(REGBOOK_CAMERA, REGBOOK_DEPTH)
   const kit = tileKit()
   regBookContent(frame, kit)
@@ -143,7 +142,11 @@ export const buildRegBookFlight = (): THREE.Group => {
     delete object.userData.image
   })
   const root = group(REGBOOK_FLIGHT, {}, [frame.group])
-  root.visible = false
+  const book = findBookFlight(root)
+  if (book == null) {
+    throw new Error('Missing registration book')
+  }
+  poseBookFlight(book, rest, 0)
   runtimes.set(root, { frame, kit, entries: group('entries') })
   return root
 }
@@ -188,10 +191,6 @@ export const buildRegBook = async (context: RoomContext): Promise<THREE.Group> =
   const { room, frame, kit } = bookRoom('registration book', REGBOOK_CAMERA, REGBOOK_DEPTH, 'infomain', context.act, false)
   regBookContent(frame, kit)
   frame.group.add(curtain())
-  const desk = room.getObjectByName(REG_BOOK_BODY)
-  if (desk != null) {
-    desk.visible = false
-  }
   runtimes.set(room, { frame, kit, entries: group('entries') })
   return room
 }

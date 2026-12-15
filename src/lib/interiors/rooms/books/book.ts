@@ -1,8 +1,7 @@
 import * as THREE from 'three'
 import { group, mesh } from '../../kit/bricks.ts'
-import { canvasTexture, circle, drawInfoGlyph } from '../../kit/decals.ts'
-import { roundedBox } from '../../kit/geometry.ts'
-import { decal, paint, plastic } from '../../kit/materials.ts'
+import { cylinder, merge, roundedBox, transform } from '../../kit/geometry.ts'
+import { paint, plastic } from '../../kit/materials.ts'
 import type { PixelFrame } from './frame.ts'
 import { baseplate } from './tiles.ts'
 
@@ -16,6 +15,8 @@ export const COVER_RIGHT = 573
 const COVER_BOTTOM = 430
 const BLOCK_DEPTH = 13
 const COVER_DEPTH = 5
+const FRONT_DEPTH = 28
+export const SPINE_DEPTH = BLOCK_DEPTH + COVER_DEPTH + 9
 const FALLOFF = 17
 const GUTTER = 7
 const GUTTER_DEPTH = 10
@@ -76,24 +77,21 @@ const pageSurface = (frame: PixelFrame, edge: number): THREE.BufferGeometry => {
   return geometry
 }
 
-const board = (frame: PixelFrame, left: number, right: number, material: THREE.Material): THREE.Mesh => {
+const board = (frame: PixelFrame, left: number, right: number, material: THREE.Material, depth = COVER_DEPTH): THREE.Mesh => {
   const front = -BLOCK_DEPTH + 0.5
   const rect = frame.rect(left, PAGE_TOP + 3, right, COVER_BOTTOM, front)
-  return mesh(roundedBox(rect.width, rect.height, COVER_DEPTH, 1.6, 3), material, { x: rect.x, y: rect.y, z: front - COVER_DEPTH / 2 }, 'cover')
+  return mesh(roundedBox(rect.width, rect.height, depth, 1.6, 3), material, { x: rect.x, y: rect.y, z: front - depth / 2 }, 'cover')
 }
 
-const coverTexture = (): THREE.Texture =>
-  canvasTexture(512, 512, (context, size) => {
-    const r = size / 2
-    circle(context, r, r, r * 0.96, '#f4f4f0', '#0e2f86', size * 0.05)
-    circle(context, r, r, r * 0.7, undefined, '#9aa3b5', size * 0.03)
-    drawInfoGlyph(context, r, r + size * 0.02, size * 0.82, '#c8141c')
-  })
-
-const coverEmblem = (frame: PixelFrame): THREE.Mesh => {
-  const rect = frame.rect(COVER_LEFT, PAGE_TOP + 3, SPINE, COVER_BOTTOM, -BLOCK_DEPTH - COVER_DEPTH)
-  const size = rect.width * 0.5
-  return mesh(new THREE.CircleGeometry(size / 2, 64), decal(coverTexture(), { roughness: 0.35, clearcoat: 0.4 }), { x: rect.x, y: rect.y + rect.height * 0.08, z: -BLOCK_DEPTH - COVER_DEPTH - 0.3, ry: Math.PI }, 'cover emblem')
+const coverStuds = (frame: PixelFrame, material: THREE.Material): THREE.Mesh => {
+  const studs: THREE.BufferGeometry[] = []
+  for (let n = 0; n < 8; ++n) {
+    const x = COVER_LEFT + (n % 2 === 0 ? 70 : 166)
+    const y = PAGE_TOP + 47 + Math.floor(n / 2) * 83
+    const point = frame.at(x, y, -BLOCK_DEPTH - FRONT_DEPTH + 1)
+    studs.push(transform(cylinder(26, 15, 2, 32), { x: point.x, y: point.y, z: point.z, rx: -Math.PI / 2 }))
+  }
+  return mesh(merge(studs), material, {}, 'cover studs')
 }
 
 export const openBook = (frame: PixelFrame): THREE.Group => {
@@ -110,7 +108,7 @@ export const openBook = (frame: PixelFrame): THREE.Group => {
     const block = frame.rect(left, PAGE_TOP + 1, right, PAGE_BOTTOM - 1, -BLOCK_DEPTH + 1)
     book.add(mesh(new THREE.BoxGeometry(block.width, block.height, BLOCK_DEPTH - 2), paper, { x: block.x, y: block.y, z: -BLOCK_DEPTH / 2 }, 'page block'))
   }
-  book.add(board(frame, COVER_LEFT, SPINE + 2, cover), coverEmblem(frame))
+  book.add(board(frame, COVER_LEFT, SPINE + 2, cover, FRONT_DEPTH), coverStuds(frame, cover))
   book.add(board(frame, SPINE - 2, COVER_RIGHT, cover))
   const spine = frame.rect(SPINE - 10, PAGE_TOP + 4, SPINE + 10, COVER_BOTTOM - 1, -BLOCK_DEPTH - COVER_DEPTH)
   book.add(mesh(new THREE.CylinderGeometry(10, 10, spine.height, 24, 1, false, Math.PI / 2, Math.PI), cover, { x: spine.x, y: spine.y, z: -BLOCK_DEPTH - COVER_DEPTH + 1 }, 'spine'))
