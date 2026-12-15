@@ -233,6 +233,10 @@ export abstract class World {
     return this._render.scene
   }
 
+  public renderPreview(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
+    this._render.batched(renderer, () => renderer.render(this.scene, camera))
+  }
+
   public get hasWorldGroup(): boolean {
     return this._worldGroup != null
   }

@@ -1,11 +1,12 @@
 import * as THREE from 'three'
-import { engine, type NormalizedMouseEvent } from '../engine'
+import { engine, type NormalizedMouseEvent, RESOLUTION_RATIO } from '../engine'
 import { type RotundaPortal, takeRotundaArrival } from '../interiors/arrivals.ts'
 import { CABIN_EYE, CABIN_FOV, cabinDoors, setCabinDoors } from '../interiors/rooms/elevator/cabin.ts'
 import { hallPose, hallToView, viewToHall } from '../interiors/rooms/rotunda/layout.ts'
 import { CABIN_SCALE, DOOR_PORTAL, DOOR_REST, DOOR_ROTOR, ELEVATOR_PORTAL, RING_EYE } from '../interiors/rooms/rotunda/ring.ts'
 import { type RotundaView, viewCamera } from '../interiors/rooms/rotunda/view-camera.ts'
-import { cachedWorld, preloadWorld, switchWorld } from '../switch-world'
+import { cachedWorld, preloadWorld, switchWorld, whenPreloaded } from '../switch-world'
+import { DOOR_END, DoorView } from './door-view.ts'
 import { snapshotObject } from './object-snapshot.ts'
 import { Plants } from './plants'
 import { ElevatorEntrance, type World, type WorldSpawn } from './world'
@@ -65,10 +66,7 @@ const DOOR_EXIT: readonly (readonly [Triple, Triple])[] = [
     [-0.45, DOOR_EYE, 1.1],
     [0, 1.3, 5],
   ],
-  [
-    [-0.05, 1.5, 3.4],
-    [0, 1.6, 9],
-  ],
+  [DOOR_END, [0, DOOR_END[1], 9]],
 ]
 
 const DOOR_ENTRY: readonly (readonly [Triple, Triple])[] = [
@@ -165,6 +163,7 @@ export class RotundaWalker {
   private readonly _matrix = new THREE.Matrix4()
   private readonly _local = new THREE.Vector3()
   private _model: THREE.Object3D | null = null
+  private readonly _doorView = new DoorView()
   private _doorPortal: THREE.Object3D | null = null
   private _doorRotor: THREE.Object3D | null = null
   private _cabin: THREE.Object3D | null = null
@@ -299,6 +298,10 @@ export class RotundaWalker {
   }
 
   public deactivate(): void {
+    if (this._doorPortal != null) {
+      this._doorView.dispose()
+      this._host.scene.background = null
+    }
     this._tween?.done()
     this._tween = null
   }
@@ -332,13 +335,27 @@ export class RotundaWalker {
     this._leaving = true
     engine.holdInput()
     if (portal === 'door') {
-      this._revolving = true
-      return this.travel(this.keys(anchor, DOOR_EXIT, this._pose?.fov ?? viewCamera(this.view).fov), 2.6, easeIn)
+      return this.walkOutside(anchor)
     }
     const keys = this.keys(anchor, ELEVATOR_ENTRY, CABIN_FOV)
     keys[0].fov = this._pose?.fov ?? CABIN_FOV
     keys[1].fov = THREE.MathUtils.lerp(keys[0].fov, CABIN_FOV, 0.45)
     return this.travel(keys, 1.6, ease, t => setCabinDoors(this._cabinDoors, ease(Math.min(1, t / 0.4))))
+  }
+
+  private async walkOutside(anchor: THREE.Object3D): Promise<void> {
+    if (cachedWorld('act1') == null) {
+      await whenPreloaded({ spawn: 'infocenterExited' }, 10000)
+    }
+    const island = cachedWorld('act1')
+    if (island == null || engine.currentWorld !== this._host) {
+      return
+    }
+    this._revolving = true
+    const keys = this.keys(anchor, DOOR_EXIT, this._pose?.fov ?? viewCamera(this.view).fov)
+    const aspect = Math.min(1, this._host.camera.aspect / RESOLUTION_RATIO)
+    keys[keys.length - 1].fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(island.camera.fov / 2)) * aspect))
+    await this.travel(keys, 2.6, easeIn)
   }
 
   private async arriveThroughDoor(): Promise<void> {
@@ -507,6 +524,14 @@ export class RotundaWalker {
     camera.updateMatrixWorld()
     if (Math.abs((this._host.referenceFov ?? 0) - pose.fov) > 1e-4) {
       this._host.setReferenceFov(pose.fov)
+    }
+    const portal = this._doorPortal
+    const island = cachedWorld('act1')
+    if (portal != null && island != null && (this.view === 'infodoor' || this._tween != null)) {
+      const outward = this._local.set(0, 0, 1).transformDirection(portal.matrixWorld)
+      if (camera.getWorldDirection(this._forward).dot(outward) > 0) {
+        this._host.scene.background = this._doorView.render(engine.renderer, camera, portal, island, engine.width, engine.height)
+      }
     }
   }
 
