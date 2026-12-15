@@ -217,34 +217,38 @@ export class Boundary {
     return this.planes.every(plane => plane.x * position.x + plane.y * position.y + plane.z * position.z + plane.w >= -epsilon)
   }
 
-  public intersect(from: THREE.Vector3, to: THREE.Vector3): { edge: Edge; crossing: THREE.Vector3; point: THREE.Vector3 } | null {
+  public intersect(from: THREE.Vector3, to: THREE.Vector3): { edge: Edge; crossing: THREE.Vector3 } | null {
     let best = Number.POSITIVE_INFINITY
     let hitEdge: Edge | null = null
-    const delta = to.clone().sub(from)
-    for (let n = 0; n < this.planes.length; ++n) {
+    for (let n = 0; n < this.edges.length; ++n) {
+      const edge = this.edges[n]
+      const a = edge.pointA
+      const dx = edge.pointB.x - a.x
+      const dz = edge.pointB.z - a.z
       const plane = this.planes[n]
-      const targetDistance = plane.x * to.x + plane.y * to.y + plane.z * to.z + plane.w
-      if (targetDistance >= -1e-7) {
+      const sign = Math.sign(dz * plane.x - dx * plane.z)
+      const start = sign * ((from.x - a.x) * dz - (from.z - a.z) * dx)
+      const end = sign * ((to.x - a.x) * dz - (to.z - a.z) * dx)
+      if (end >= -1e-9 || end >= start) {
         continue
       }
-      const startDistance = plane.x * from.x + plane.y * from.y + plane.z * from.z + plane.w
-      const difference = targetDistance - startDistance
-      if (Math.abs(difference) < 1e-9) {
+      const fraction = Math.max(0, start / (start - end))
+      if (fraction > best) {
         continue
       }
-      const fraction = -startDistance / difference
-      if (fraction >= -0.001 && fraction <= 1 && fraction < best) {
-        best = Math.max(0, fraction)
-        hitEdge = this.edges[n]
+      const x = from.x + (to.x - from.x) * fraction
+      const z = from.z + (to.z - from.z) * fraction
+      const along = (x - a.x) * dx + (z - a.z) * dz
+      if (along < -1e-8 || along > dx * dx + dz * dz + 1e-8) {
+        continue
       }
+      if (fraction === best && !edge.isTraversableFromFace(this)) {
+        continue
+      }
+      best = fraction
+      hitEdge = edge
     }
-    if (hitEdge == null) {
-      return null
-    }
-    const a = hitEdge.getCWVertex(this)
-    const b = hitEdge.getCCWVertex(this)
-    const point = new THREE.Line3(a, b).closestPointToPoint(to, true, new THREE.Vector3())
-    return { edge: hitEdge, crossing: from.clone().addScaledVector(delta, best), point }
+    return hitEdge == null ? null : { edge: hitEdge, crossing: from.clone().lerp(to, best) }
   }
 
   public createMesh(): THREE.Mesh {

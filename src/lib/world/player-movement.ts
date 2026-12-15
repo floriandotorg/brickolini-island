@@ -8,7 +8,8 @@ import type { BoundaryManager } from './boundary-manager'
 import type { VehicleType } from './dashboard'
 import { MouseLook, planarMovement } from './mouse-navigation.ts'
 import { NAV_REFERENCE_TICK_HZ, NavController } from './nav-controller.ts'
-import { limitClimb } from './slope-limit.ts'
+import { locatePath, moveOnPath } from './path-movement.ts'
+import { limitClimb, MAX_CLIMB_SLOPE } from './slope-limit.ts'
 import { isWaterSurface } from './water.ts'
 
 const CAM_HEIGHT = 1.25
@@ -45,7 +46,7 @@ export class PlayerMovement {
   public set accelerationMultiplier(value: number) {
     this.navigation.accelerationMultiplier = value
   }
-  public boundaryManager: BoundaryManager | null = null
+  public boundaryManager: Pick<BoundaryManager, 'boundaries'> | null = null
   public canMove: (from: THREE.Vector3, to: THREE.Vector3) => boolean = () => true
   private _boundary: Boundary | null = null
   private _linearVel = 0
@@ -143,9 +144,22 @@ export class PlayerMovement {
   }
 
   public constrainDisplacement(position: THREE.Vector3, displacement: THREE.Vector3): THREE.Vector3 {
-    const target = position.clone().add(displacement)
-    const boundary = this.boundaryManager?.getBoundaryFromPosition(position)
-    return boundary == null || boundary.isInside(target) ? target : position.clone()
+    if (this.boundaryManager == null || this._slewMode || getSettings().freeRoam) {
+      return position.clone().add(displacement)
+    }
+    const feet = position.clone()
+    feet.y -= this.eyeHeight
+    const start = locatePath(this.boundaryManager.boundaries, this._boundary, feet, this._flightMode)
+    if (start == null) {
+      return position.clone()
+    }
+    const result = moveOnPath(start, displacement.clone().projectOnPlane(start.boundary.normal))
+    result.position.y += this.eyeHeight
+    return result.position
+  }
+
+  private get eyeHeight(): number {
+    return this._flightMode || engine.isPresenting ? 0 : CAM_HEIGHT
   }
 
   toggleSlewMode(): void {
@@ -198,8 +212,16 @@ export class PlayerMovement {
 
     for (let n = 0; n < MAX_ITERATIONS && remaining.length() > EPSILON; ++n) {
       const dir = remaining.clone().normalize()
-      const ray = new THREE.Raycaster(pos, dir, 0, remaining.length() + COLLISION_BUFFER)
-      const hit = obstacles.length > 0 ? intersectVisible(ray, obstacles)[0] : ray.intersectObject(this._getBoundaryWalls())[0]
+      const ray = new THREE.Raycaster(pos.clone(), dir, 0, remaining.length() + COLLISION_BUFFER)
+      let hit = obstacles.length > 0 ? intersectVisible(ray, obstacles)[0] : ray.intersectObject(this._getBoundaryWalls())[0]
+      if (obstacles.length > 0 && this.eyeHeight > 0) {
+        ray.ray.origin.y -= this.eyeHeight * 0.5
+        ray.far = hit?.distance ?? ray.far
+        const lower = intersectVisible(ray, obstacles).find(contact => contact.face != null && Math.abs(contact.face.normal.clone().transformDirection(contact.object.matrixWorld).y) < Math.cos(MAX_CLIMB_SLOPE))
+        if (lower != null) {
+          hit = lower
+        }
+      }
 
       if (!hit) {
         totalMove.add(remaining)
@@ -268,55 +290,36 @@ export class PlayerMovement {
 
   private navigateBoundary = (delta: number, vehicleType: VehicleType | null, normalizedSpeed: number): { fromPos: THREE.Vector3; toPos: THREE.Vector3; normalizedSpeed: number } | null => {
     if (this.boundaryManager == null || this._slewMode || getSettings().freeRoam) {
+      this._boundary = null
       return null
     }
     const fromPos = this._camera.position.clone()
-    let boundary = this._boundary
-    if (boundary == null || !boundary.isInside(fromPos) || Math.abs(boundary.normal.dot(fromPos) + boundary.up.w - (this._flightMode ? 0 : CAM_HEIGHT)) > 3) {
-      boundary = this.boundaryManager.getBoundaryFromPosition(fromPos)
+    const feet = fromPos.clone()
+    feet.y -= this.eyeHeight
+    const start = locatePath(this.boundaryManager.boundaries, this._boundary, feet, this._flightMode)
+    if (start == null) {
+      return { fromPos, toPos: fromPos.clone(), normalizedSpeed: 0 }
     }
-    if (boundary == null) {
-      return null
-    }
-    const fromBoundary = boundary
-    const oldUp = boundary.normal
-    const offset = this._flightMode || engine.isPresenting ? 0 : CAM_HEIGHT
-    const position = fromPos.clone().addScaledVector(oldUp, -offset)
-    position.addScaledVector(oldUp, -(oldUp.dot(position) + boundary.up.w))
+    const oldUp = start.boundary.normal
     const direction = (engine.isPresenting ? (engine.xrHeadCamera ?? this._camera) : this._camera).getWorldDirection(new THREE.Vector3()).projectOnPlane(oldUp).normalize()
-    direction.applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(this._rotVel * delta * (oldUp.y < 0 ? -1 : 1)))
+    direction.applyAxisAngle(oldUp, THREE.MathUtils.degToRad(this._rotVel * delta))
     const displacement = engine.input.mouseWasd ? planarMovement(direction, oldUp, this._linearVel, this._strafeVel, this.navigation.maximumSpeed).multiplyScalar(delta) : direction.clone().multiplyScalar(this._linearVel * delta)
-    let target = position.clone().add(displacement)
-    const hit = boundary.intersect(position, target)
-    if (hit != null) {
-      const next = hit.edge.faceA === boundary ? hit.edge.faceB : hit.edge.faceA
-      target = hit.point
-      if (hit.edge.isTraversableFromFace(boundary) && next != null) {
-        boundary = next
-      } else {
-        this.linearVelocity = this._linearVel * 0.8
-        this._strafeVel *= 0.8
-        const push = hit.point.clone().sub(engine.input.mouseWasd ? position.clone().add(displacement) : position.clone().addScaledVector(direction, this._linearVel * delta))
-        if (push.lengthSq() > 1e-9) {
-          direction.addScaledVector(push.normalize(), 0.01).normalize()
-        }
-      }
+    let result = moveOnPath(start, displacement)
+    if (!this.canMove(start.position, result.position) || (vehicleType == null && !result.position.equals(start.position) && this._overWater(result.position))) {
+      result = start
     }
-    if (!this.canMove(position, target) || (vehicleType == null && !target.equals(position) && this._overWater(target))) {
-      boundary = fromBoundary
-      target = position
-    }
+    const { boundary, position: target } = result
     const up = boundary.normal
-    direction.projectOnPlane(up).normalize()
+    direction.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(oldUp, up)).normalize()
     const right = direction.clone().cross(up).normalize()
     const matrix = new THREE.Matrix4().makeBasis(right, up, direction.clone().negate())
     if (!engine.isPresenting) {
       this._camera.quaternion.setFromRotationMatrix(matrix)
     }
-    this._camera.position.copy(target).addScaledVector(up, offset)
+    this._camera.position.copy(target)
+    this._camera.position.y += this.eyeHeight
     const roll = this._updateRoll(vehicleType, this.navigation.maximumSpeed, delta)
     if (roll !== 0) {
-      this._camera.position.addScaledVector(up, CAM_HEIGHT * (Math.cos(roll) - 1)).addScaledVector(right, -CAM_HEIGHT * Math.sin(roll))
       this._camera.rotateZ(roll)
     }
     if (this._flightMode) {
@@ -422,7 +425,7 @@ export class PlayerMovement {
     }
 
     const fromPos = this._camera.position.clone()
-    let toPos = fromPos.clone()
+    const toPos = fromPos.clone()
     const moveVec = (mouseWasd ? planarMovement(forward, new THREE.Vector3(0, 1, 0), this._linearVel, this._strafeVel, maxVelCurrent) : forward.clone().multiplyScalar(this._linearVel)).multiplyScalar(delta)
     moveVec.y += this._verticalVel * delta
 
@@ -452,14 +455,12 @@ export class PlayerMovement {
         if (hit != null && (vehicleType != null || !isWaterSurface(hit.object))) {
           this._camera.position.copy(hit.point)
           this._camera.position.y += engine.isPresenting ? 0 : CAM_HEIGHT
-        } else {
-          toPos = fromPos.clone()
         }
       }
     }
 
     this._camera.rotateY(this._lookYaw)
     this._mouseLook.apply(this._camera)
-    return { fromPos, toPos, normalizedSpeed }
+    return { fromPos, toPos: this._camera.position.clone(), normalizedSpeed }
   }
 }

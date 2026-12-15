@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
-import { Group, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry } from 'three'
+import { Group, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Vector3, Vector4 } from 'three'
+import type { Boundary as PathBoundary } from '../src/lib/assets/boundary.ts'
 import type { InputManager } from '../src/lib/input.ts'
 import type { PlayerMovement as PlayerMovementType } from '../src/lib/world/player-movement.ts'
 
 const playerUrl = new URL('../src/lib/world/player-movement.ts', import.meta.url).href
 const inputUrl = new URL('../src/lib/input.ts', import.meta.url).href
 const engineUrl = `data:text/javascript,${encodeURIComponent(`import { InputManager } from '${inputUrl}'; export const engine = { input: new InputManager(), isPresenting: false, isKeyDown: () => false };`)}`
-const settingsUrl = `data:text/javascript,${encodeURIComponent('export const getSettings = () => ({ gamepad: false, freeRoam: false });')}`
+const boundaryUrl = new URL('../src/lib/assets/boundary.ts', import.meta.url).href
+const settingsUrl = `data:text/javascript,${encodeURIComponent('export const settings = { freeRoam: false }; export const getSettings = () => settings')}`
 const hooks = registerHooks({
   resolve: (specifier, context, nextResolve) => {
     if (context.parentURL === playerUrl && specifier === '../engine') {
@@ -17,14 +19,19 @@ const hooks = registerHooks({
     if (context.parentURL === playerUrl && specifier === '../settings') {
       return { url: settingsUrl, shortCircuit: true }
     }
-    return nextResolve(specifier, context)
+    if (context.parentURL === boundaryUrl && specifier === './load') {
+      return { url: 'data:text/javascript,export const getAction = null', shortCircuit: true }
+    }
+    return nextResolve(specifier === './binary-reader' ? './binary-reader.ts' : specifier, context)
   },
 })
 const { PlayerMovement }: { PlayerMovement: typeof PlayerMovementType } = await import(playerUrl)
 const { engine }: { engine: { input: InputManager } } = await import(engineUrl)
+const { Boundary, Edge }: typeof import('../src/lib/assets/boundary.ts') = await import(boundaryUrl)
+const { settings } = await import(settingsUrl)
 hooks.deregister()
 
-const createMovement = (surfaces: Mesh[] = []) => {
+const createMovement = (surfaces: Mesh[] = [], obstacles: Mesh[] = []) => {
   engine.input.clear()
   engine.input.mouseWasd = false
   const camera = new PerspectiveCamera()
@@ -36,7 +43,7 @@ const createMovement = (surfaces: Mesh[] = []) => {
     camera,
     [ground, ...surfaces],
     () => new Group(),
-    () => [],
+    () => obstacles,
   )
   return { camera, movement, input: engine.input }
 }
@@ -119,4 +126,132 @@ test('releasing WASD clears sub-threshold strafe speed', () => {
   assert.ok(movement.update(0.00001, null).normalizedSpeed > 0)
   input.keyUp('KeyD')
   assert.equal(movement.update(1 / 60, null).normalizedSpeed, 0)
+})
+
+const corridor = () => {
+  const player = createMovement()
+  const boundaries: PathBoundary[] = []
+  for (let n = 0; n < 3; ++n) {
+    const z = 0.5 - n
+    const points = [new Vector3(-1, 0, z), new Vector3(1, 0, z), new Vector3(1, 0, z - 1), new Vector3(-1, 0, z - 1)]
+    const edges = points.map((point, index) => new Edge(4, point, points[(index + 1) % 4], undefined, undefined, new Vector3(), 0))
+    const planes = [new Vector4(0, 0, -1, z), new Vector4(1, 0, 0, 1), new Vector4(0, 0, 1, 1 - z), new Vector4(-1, 0, 0, 1)]
+    const face = new Boundary(String(n), edges, 3, 0, new Vector4(0, 1, 0, 0), planes, new Vector3(), 0, [])
+    for (const edge of edges) {
+      edge.faceA = face
+    }
+    if (n > 0) {
+      edges[0] = boundaries[n - 1].edges[2]
+      edges[0].flags = 15
+      edges[0].faceB = face
+    }
+    boundaries.push(face)
+  }
+  player.movement.boundaryManager = { boundaries }
+  player.input.keyDown('ArrowUp')
+  player.movement.linearVelocity = 6
+  return { ...player, boundaries }
+}
+
+test('one frame crosses connected paths and stops at the far wall', () => {
+  const { movement, camera } = corridor()
+  movement.update(0.35, null)
+  assert.ok(Math.abs(camera.position.z + 2.1) < 1e-6)
+  movement.update(0.35, null)
+  assert.equal(camera.position.z, -2.5)
+})
+
+test('wall sliding preserves tangential travel across seams at different frame rates', () => {
+  for (const frames of [1, 30, 72]) {
+    const { camera, movement } = corridor()
+    camera.position.x = 1
+    camera.rotateY(-Math.PI / 4)
+    for (let n = 0; n < frames; ++n) {
+      movement.update(0.5 / frames, null)
+    }
+    assert.ok(Math.abs(camera.position.z + 3 / Math.sqrt(2)) < 1e-6)
+    assert.equal(camera.position.x, 1)
+  }
+})
+
+test('off-path starts recover with free roam off, including after toggling it', () => {
+  const { camera, movement } = corridor()
+  camera.position.x = 2
+  movement.update(0.01, null)
+  assert.equal(camera.position.x, 1)
+  try {
+    settings.freeRoam = true
+    camera.position.x = 2
+    movement.update(0.01, null)
+    assert.equal(camera.position.x, 2)
+  } finally {
+    settings.freeRoam = false
+  }
+  movement.update(0.01, null)
+  assert.equal(camera.position.x, 1)
+})
+
+test('a tiny rounding error outside a blocked seam cannot bypass its direction flag', () => {
+  const { camera, movement, boundaries } = corridor()
+  boundaries[0].edges[2].flags = 14
+  movement.update(0, null)
+  camera.position.z = -0.500005
+  movement.update(0.0005, null)
+  assert.ok(camera.position.z >= -0.50001)
+})
+
+test('a wall and an opening on the same line only block their own segment', () => {
+  for (const wallFirst of [true, false]) {
+    for (const x of [-0.5, 0.5]) {
+      const { movement, camera, boundaries } = corridor()
+      const face = boundaries[0]
+      const opening = face.edges[2]
+      const wall = new Edge(4, opening.pointA, new Vector3(0, 0, -0.5), undefined, undefined, new Vector3(), 0)
+      wall.faceA = face
+      opening.pointA = wall.pointB
+      face.edges.splice(wallFirst ? 2 : 3, 0, wall)
+      face.planes.splice(2, 0, face.planes[2].clone())
+      camera.position.x = x
+      movement.update(0.2, null)
+      assert.ok(Math.abs(camera.position.z - (x > 0 ? -0.5 : -1.2)) < 1e-6)
+    }
+  }
+})
+
+test('vehicle lean does not accumulate sideways drift', () => {
+  const { movement, camera, input } = corridor()
+  input.keyDown('ArrowLeft')
+  movement.update(0.01, 'bike')
+  assert.ok(Math.abs(camera.position.x) < 0.002)
+})
+
+test('shoves stop at the wall and preserve motion along it', () => {
+  const { movement, camera } = corridor()
+  const pushed = movement.constrainDisplacement(camera.position, new Vector3(3, 0, -1))
+  assert.deepEqual(pushed.toArray(), [1, 1.25, -1])
+})
+
+test('uneven paths meet at the height of their shared edge', () => {
+  const { boundaries, movement, camera } = corridor()
+  boundaries[1].up.w = -0.3
+  movement.update(0.1, null)
+  assert.ok(Math.abs(camera.position.y - 1.25) < 1e-6)
+})
+
+test('free roam respects waist-high walls and slides along them', () => {
+  const wall = new Mesh(new PlaneGeometry(10, 1), new MeshBasicMaterial())
+  wall.position.set(0, 0.5, -1)
+  wall.updateMatrixWorld()
+  const { movement, camera, input } = createMovement([], [wall])
+  camera.rotateY(-Math.PI / 4)
+  input.keyDown('ArrowUp')
+  movement.linearVelocity = 6
+  try {
+    settings.freeRoam = true
+    movement.update(0.5, null)
+    assert.ok(camera.position.z > -1 && camera.position.z < 0)
+    assert.ok(camera.position.x > 2)
+  } finally {
+    settings.freeRoam = false
+  }
 })

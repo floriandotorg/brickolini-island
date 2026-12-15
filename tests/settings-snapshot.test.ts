@@ -134,3 +134,14 @@ test('volume settings preserve the old music mute until music is adjusted', () =
     assert.equal(getSettings().musicVolume, 0.8)
   })
 })
+
+test('free roam stays off by default and restores only an explicit opt-in', () => {
+  withFreshDevice(false, () => {
+    assert.equal(getSettings().freeRoam, false)
+    setSettings({ freeRoam: true })
+    withSettingsSnapshot(() => assert.equal(getSettings().freeRoam, true))
+    setSettings({ freeRoam: false })
+    assert.equal(localStorage.getItem('settings.freeRoam'), 'false')
+    withSettingsSnapshot(() => assert.equal(getSettings().freeRoam, false))
+  })
+})

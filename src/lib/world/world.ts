@@ -545,8 +545,8 @@ export abstract class World {
       roi.actor?.onCollision(null)
     }
 
-    const pushVec = _shoveVel.set(push.x, 0, push.z)
-    const finalPos = this.playerMovement != null && pushVec.lengthSq() > 0 ? this.playerMovement.constrainDisplacement(glided, pushVec) : glided.add(push)
+    const correction = _shoveVel.copy(glided).add(push).sub(playerTo).setY(0)
+    const finalPos = this.playerMovement != null && correction.lengthSq() > 1e-12 ? this.playerMovement.constrainDisplacement(playerTo, correction) : glided.add(push)
     this.camera.position.x = finalPos.x
     this.camera.position.z = finalPos.z
     playerTo.copy(this.camera.position)
