@@ -506,17 +506,31 @@ export class Building {
     if (this._stroll != null) {
       return true
     }
-    if (this._interior.model != null && this._world != null) {
-      const picked = this._interior.pick(this._world.camera, event.ndcX, event.ndcY, name => this._controls.getControl(name)?.visible ?? false)
-      if (picked != null) {
-        return this._controls.press(picked.name, picked.state)
-      }
+    const picked = this.pickInteriorControl(event)
+    if (picked != null) {
+      return this._controls.press(picked.name, picked.state)
     }
     return this._controls.pointerDown(event.normalizedX, event.normalizedY, name => this._interior.hasControl(name))
   }
 
+  private pickInteriorControl(event: NormalizedMouseEvent) {
+    return this._world == null ? null : this._interior.pick(this._world.camera, event.ndcX, event.ndcY, name => this._controls.getControl(name)?.visible ?? false)
+  }
+
+  public pressControlAt(name: string, event: NormalizedMouseEvent): ControlEvent | null {
+    const control = this.getControl(name)
+    if (this._stroll != null || control == null) {
+      return null
+    }
+    const picked = this.pickInteriorControl(event)
+    if (picked != null) {
+      return picked.name === name ? control.press(picked.state) : null
+    }
+    return this._interior.hasControl(name) ? null : control.pointerDown(event.normalizedX, event.normalizedY)
+  }
+
   public hasControlAt(event: NormalizedMouseEvent): boolean {
-    return this._world != null && this._interior.pick(this._world.camera, event.ndcX, event.ndcY, name => this._controls.getControl(name)?.visible ?? false) != null
+    return this.pickInteriorControl(event) != null
   }
 
   public pressControl(name: string, state: number): boolean {

@@ -602,7 +602,20 @@ class Engine {
       if (this._audioListener.context.state !== 'running') {
         void this._audioListener.context.resume()
       }
-      if (event.button !== 0 || this.paused || activePointer != null) {
+      if (this.paused || activePointer != null) {
+        return
+      }
+      if (event.button === 2 && this._world?.onSecondaryPointerDown != null && !this.input.buttonDownActsAsSpace && !this.input.inputDisabled && this._state === 'game') {
+        const position = pointerEvent(event)
+        if (this._world.onSecondaryPointerDown(position)) {
+          event.preventDefault()
+          activePointer = event.pointerId
+          lastPointerEvent = position
+          canvas.setPointerCapture(event.pointerId)
+        }
+        return
+      }
+      if (event.button !== 0) {
         return
       }
       event.preventDefault()
@@ -644,6 +657,10 @@ class Engine {
       }
       activePointer = null
       lastPointerEvent = null
+      if (event.button === 2) {
+        this._world?.pointerUp(pointerEvent(event))
+        return
+      }
       if (event.button === 0 && document.pointerLockElement == null) {
         this._requestPointerLock(event)
       }

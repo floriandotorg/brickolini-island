@@ -256,7 +256,7 @@ export class Carbuild {
   private _tickledControl: string | null = null
   private _shelfMixer: THREE.AnimationMixer | null = null
   private _shelfAction: THREE.AnimationAction | null = null
-  private _shelfMotion: { start: number; elapsed: number } | null = null
+  private _shelfMotion: { start: number; elapsed: number; direction: 1 | -1 } | null = null
   private _startMouse = new THREE.Vector2()
   private readonly _controlBoundObjects: { object: THREE.Object3D; controls: Control[]; inverted: boolean }[] = []
 
@@ -425,6 +425,10 @@ export class Carbuild {
     this._part = engine.currentSaveGame.getVehicleProgress(vehicleType)
     this._world = world
     this._building = building
+    world.onSecondaryPointerDown = event => {
+      const control = building.pressControlAt('ShelfUp_Ctl', event)
+      return control != null && this.handleControl('ShelfUp_Ctl', control, -1)
+    }
     world.onDeactivate(() => {
       this.skipHost()
       this.rotating = false
@@ -702,11 +706,11 @@ export class Carbuild {
     }
   }
 
-  public async shelveUp(): Promise<void> {
+  private moveShelf(direction: 1 | -1): void {
     if (this._state.state !== 'shelfMoving' && this._animation != null && !this.locked) {
       this._returnState()
       this._state = ShelfMovingState
-      this._shelfMotion = { start: this.shelfAnimationTime, elapsed: 0 }
+      this._shelfMotion = { start: this.shelfAnimationTime, elapsed: 0, direction }
       this._shelfUpSound.playAgain()
     }
   }
@@ -737,7 +741,7 @@ export class Carbuild {
     const motion = this._shelfMotion
     if (motion != null && this._animation != null && this._shelfMixer != null && this._shelfAction != null) {
       motion.elapsed += delta
-      this.shelfAnimationTime = shelfFrame(motion.start, this._animation.interval, this._animation.duration, motion.elapsed)
+      this.shelfAnimationTime = shelfFrame(motion.start, this._animation.interval, this._animation.duration, motion.elapsed, motion.direction)
       this._shelfAction.reset().play()
       this._shelfAction.loop = THREE.LoopOnce
       this._shelfAction.clampWhenFinished = true
@@ -928,7 +932,7 @@ export class Carbuild {
     })
   }
 
-  public handleControl(buttonName: string, event: ControlEvent): boolean {
+  public handleControl(buttonName: string, event: ControlEvent, shelfDirection: 1 | -1 = 1): boolean {
     this._missclicks = 0
     this._controlClick = true
     this._introPlaying = false
@@ -952,7 +956,7 @@ export class Carbuild {
         this.rotating = true
         return true
       case 'ShelfUp_Ctl':
-        void this.shelveUp()
+        this.moveShelf(shelfDirection)
         return true
       default: {
         const part: Part | undefined = this._currentPart

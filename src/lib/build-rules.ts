@@ -1,6 +1,12 @@
 export const interchangeablePart = (candidate: string, next: string): boolean => candidate.slice(0, -3).toLowerCase() === next.slice(0, -3).toLowerCase()
 
-export const shelfFrame = (start: number, interval: number, maximum: number, seconds: number): number => (start >= maximum ? 0 : Math.min(maximum, start + (interval * Math.min(10, Math.floor(seconds / 0.04))) / 10))
+export const shelfFrame = (start: number, interval: number, maximum: number, seconds: number, direction: 1 | -1 = 1): number => {
+  const offset = (interval * Math.min(10, Math.floor(seconds / 0.04))) / 10
+  if (direction === -1) {
+    return start <= 0 ? maximum : Math.max(0, start - offset)
+  }
+  return start >= maximum ? 0 : Math.min(maximum, start + offset)
+}
 
 type BlinkWindow = readonly [number, number, number, string]
 const windows: Record<string, readonly BlinkWindow[]> = {

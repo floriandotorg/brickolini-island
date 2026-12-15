@@ -1178,6 +1178,8 @@ export abstract class World {
 
   private _allowClick = false
 
+  public onSecondaryPointerDown?: (event: NormalizedMouseEvent) => boolean
+
   public beginPointer(): void {
     this._allowClick = false
   }
