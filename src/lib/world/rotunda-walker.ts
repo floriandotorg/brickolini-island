@@ -7,15 +7,8 @@ import { CABIN_SCALE, DOOR_PORTAL, DOOR_REST, DOOR_ROTOR, ELEVATOR_PORTAL, RING_
 import { type RotundaView, viewCamera } from '../interiors/rooms/rotunda/view-camera.ts'
 import { cachedWorld, preloadWorld, switchWorld } from '../switch-world'
 import { snapshotObject } from './object-snapshot.ts'
-import type { WorldSpawn } from './world'
-
-export interface RotundaHost {
-  readonly scene: THREE.Scene
-  readonly camera: THREE.PerspectiveCamera
-  readonly referenceFov: number | null
-  readonly isRunningCameraAnimation: boolean
-  setReferenceFov(verticalFovAt4by3: number): void
-}
+import { Plants } from './plants'
+import type { World, WorldSpawn } from './world'
 
 export interface RotundaControlTag {
   view: RotundaView
@@ -150,7 +143,13 @@ const homePose = (view: RotundaView): Pose => {
 
 const keyOf = (pose: Pose): Key => ({ position: pose.position.clone(), target: pose.position.clone().addScaledVector(new THREE.Vector3(0, 0, -1).applyQuaternion(pose.quaternion), LOOK_AHEAD), fov: pose.fov })
 
-const PROXY_SOURCES = /(_world|^plants|^infoman)$/
+const PROXY_SOURCES = /(_world|^infoman)$/
+
+const plantViews = new Map<Plants.World, RotundaView>([
+  [Plants.World.IMAIN, 'infomain'],
+  [Plants.World.IISLE, 'infodoor'],
+  [Plants.World.IELEV, 'elevbott'],
+])
 
 const NEIGHBORS: Record<RotundaView, RotundaView[]> = {
   infomain: ['infoscor', 'elevbott', 'infodoor'],
@@ -187,7 +186,7 @@ export class RotundaWalker {
   public onRelease: () => void = () => {}
 
   public constructor(
-    private readonly _host: RotundaHost,
+    private readonly _host: World,
     public readonly view: RotundaView,
   ) {
     this._toView = hallToView(view)
@@ -203,7 +202,23 @@ export class RotundaWalker {
     return this._leaving || this._tween != null
   }
 
-  public enable(model: THREE.Object3D | null): void {
+  public async enable(model: THREE.Object3D | null): Promise<void> {
+    let mask = 0
+    for (const [flag, view] of plantViews) {
+      if (model != null || view === this.view) {
+        mask |= flag
+      }
+    }
+    if (mask !== 0) {
+      const plants = await Plants.place(this._host, mask)
+      for (const [index, plant] of Plants.plants.entries()) {
+        const view = plantViews.get(plant.worlds)
+        if (view != null && view !== this.view) {
+          Plants.getPlacement(this._host, index)?.group.applyMatrix4(hallToView(this.view).multiply(viewToHall(view)))
+        }
+      }
+      this._host.scene.add(plants)
+    }
     this._model = model
     this._doorPortal = model?.getObjectByName(DOOR_PORTAL) ?? null
     this._doorRotor = model?.getObjectByName(DOOR_ROTOR) ?? null
@@ -228,6 +243,7 @@ export class RotundaWalker {
   }
 
   public activate(): void {
+    Plants.refresh(this._host)
     if (this._model == null) {
       return
     }

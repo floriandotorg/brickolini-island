@@ -81,7 +81,6 @@ import { getSettings } from '../lib/settings'
 import { discardCachedWorlds, discardWorld, getPreviousWorldName, preloadWorld, rememberPreviousWorld, restorePreviousWorld, switchToPreviousWorld, switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
 import { registerShadowCaster } from '../lib/world/lighting.ts'
-import { Plants } from '../lib/world/plants'
 import { RotundaWalker } from '../lib/world/rotunda-walker'
 import { World, type WorldSpawn } from '../lib/world/world'
 import { Name } from './regbook'
@@ -468,7 +467,7 @@ export class InfoMain extends World {
       noLights: true,
     })
 
-    this._walker.enable(this._building.interior.model)
+    await this._walker.enable(this._building.interior.model)
     this._walker.onPress = (name, state) => this._building.pressControl(name, state)
     this._walker.onRelease = () => this._building.pointerUp()
     this.motionBlurAlways = this._walker.enabled
@@ -545,8 +544,6 @@ export class InfoMain extends World {
       registerShadowCaster(light, getSettings().graphics.shadows)
       light.shadow.radius = 1.5
     }
-
-    this.scene.add(await Plants.place(this, Plants.World.IMAIN))
 
     ;(await this.getCharacter('infoman')).onClicked = () => {
       if (infocenterState.state === 'selectedCharacterAndDestination' || infocenterState.state === 'exiting') {

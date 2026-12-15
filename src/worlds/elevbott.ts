@@ -6,7 +6,6 @@ import { engine, type NormalizedMouseEvent } from '../lib/engine'
 import { refreshCabinView } from '../lib/interiors/rooms/elevator/view.ts'
 import { preloadWorld, switchWorld, whenPreloaded } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
-import { Plants } from '../lib/world/plants'
 import { RotundaWalker } from '../lib/world/rotunda-walker'
 import { ElevatorEntrance, World } from '../lib/world/world'
 
@@ -54,8 +53,7 @@ export class ElevBott extends World {
       backgroundMusic: InformationCenter_Music,
     })
 
-    this.scene.add(await Plants.place(this, Plants.World.IELEV))
-    this._walker.enable(this._building.interior.model)
+    await this._walker.enable(this._building.interior.model)
     this._walker.onPress = (name, state) => this._building.pressControl(name, state)
     this._walker.onRelease = () => this._building.pointerUp()
     this.motionBlurAlways = this._walker.enabled

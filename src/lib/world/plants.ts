@@ -128,7 +128,14 @@ export namespace Plants {
   type PlantInfo = { worlds: Plants.World; variant: Variant; color: Color; locationAndDirection: LocationAndDirection }
 
   const roiList: Roi3D[] = []
-  const worldPlants = new WeakMap<WorldType, Map<number, { group: THREE.Group; roi: Roi3D }>>()
+  type Placement = { group: THREE.Group; roi: Roi3D; refresh: () => Promise<void> }
+  const worldPlants = new WeakMap<WorldType, Map<number, Placement>>()
+
+  export const refresh = (world: WorldType): void => {
+    for (const placement of worldPlants.get(world)?.values() ?? []) {
+      void placement.refresh()
+    }
+  }
 
   export const getPlacement = (world: WorldType, index: number): { group: THREE.Group; roi: Roi3D } | null => worldPlants.get(world)?.get(index) ?? null
   export const getRoi = (index: number): Roi3D => roiList[index]
@@ -264,10 +271,9 @@ export namespace Plants {
   }
 
   export const place = async (world: WorldType, plantWorld: World): Promise<THREE.Group> => {
-    const save = engine.currentSaveGame
-    const plantStates = getStates(save)
-    statesBySave.set(save, plantStates)
-    const placed = new Map<number, { group: THREE.Group; roi: Roi3D }>()
+    const plantStates = getStates()
+    const inInfoCenter = (plantWorld & (World.IMAIN | World.IISLE | World.IELEV)) !== 0
+    const placed = new Map<number, Placement>()
     worldPlants.set(world, placed)
     const group = new THREE.Group()
     group.name = 'plants'
@@ -279,7 +285,7 @@ export namespace Plants {
     }
     for (let n = 0; n < plantStates.length; ++n) {
       const plantInfo = plants[n]
-      const plantState = plantStates[n]
+      let plantState = plantStates[n]
 
       if ((plantInfo.worlds & plantWorld) === 0 || plantState.counter === 0) {
         continue
@@ -299,47 +305,60 @@ export namespace Plants {
       mesh.add(animationRoot)
       const roi = await getGlobalPart(plantName, null, null)
       roiList[n] = roi
-      placed.set(n, { group: mesh, roi })
-      let currentRoi = roi
+      const refresh = async (): Promise<void> => {
+        plantState = getStates()[n]
+        const name = partName(plantState.variant, plantState.color)
+        if (placement.roi.name === name) {
+          return
+        }
+        const updated = await getGlobalPart(name, null, null)
+        if (name === partName(plantState.variant, plantState.color)) {
+          roiList[n] = updated
+          placement.roi = updated
+          animationRoot.clear().add(updated.model)
+        }
+      }
+      const placement = { group: mesh, roi, refresh }
+      placed.set(n, placement)
       animationRoot.add(roi.model)
       group.add(mesh)
       let animating = false
       const click = async (): Promise<void> => {
-        const player = engine.currentSaveGame.player
-        Object.assign(plantState, advanceClickState(plantState, player, 'plant'))
-        if (player === 'pepper' && plantState.counter === -1) {
-          plantState.variant = nextVariant(plantState.variant)
-        } else if (player === 'nick') {
-          plantState.color = nextColor(plantState.color)
-        }
-        save.plants = plantStates
-        const feedback = !animating
-        if (feedback) {
-          animating = true
-        }
-        const roi = await getGlobalPart(partName(plantState.variant, plantState.color), null, null)
-        roiList[n] = roi
-        currentRoi = roi
-        placed.set(n, { group: mesh, roi })
-        animationRoot.clear().add(roi.model)
-        if (feedback) {
-          try {
-            if (player === 'laura') {
-              void world.playPositionalAudio((plantState.mood & 1) === 0 ? Sound17 : Sound18, mesh)
-            }
-            await animate()
-          } finally {
-            animating = false
+        const save = engine.currentSaveGame
+        const player = save.playerUnsafe
+        if (player != null) {
+          const states = getStates(save)
+          plantState = states[n]
+          Object.assign(plantState, advanceClickState(plantState, player, 'plant'))
+          if (player === 'pepper' && plantState.counter === -1) {
+            plantState.variant = nextVariant(plantState.variant)
+          } else if (player === 'nick') {
+            plantState.color = nextColor(plantState.color)
           }
+          save.plants = states
+        }
+        if (animating) {
+          await refresh()
+          return
+        }
+        animating = true
+        try {
+          await refresh()
+          if (player === 'laura') {
+            void world.playPositionalAudio((plantState.mood & 1) === 0 ? Sound17 : Sound18, mesh)
+          }
+          await animate()
+        } finally {
+          animating = false
         }
       }
-      world.addClickListener(mesh, () => (canCustomize(world) ? click : null))
+      world.addClickListener(mesh, () => (canCustomize(world) || (inInfoCenter && engine.currentSaveGame.playerUnsafe == null) ? click : null))
       const animate = async (): Promise<void> => {
         const animationRoot = mesh.getObjectByName('animation')
         if (animationRoot == null) {
           return
         }
-        const roi = currentRoi
+        const roi = placement.roi
         const animation = await getAnimation(
           animations[plantState.variant][plantState.move],
           new Map([

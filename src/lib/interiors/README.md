@@ -30,7 +30,7 @@ The original pictures do not describe one consistent hall, so everything a singl
 
 `RotundaWalker` drives the camera in those worlds. There is no free movement, the camera only follows scripted moves:
 
-- Arrow signs turn the camera 90° (with motion blur) to the next view and then switch worlds with the `seamless` transition. Neighbouring views are preloaded, and their original objects (score cube, infoman, plants) are mirrored as static proxies so nothing pops in.
+- Arrow signs turn the camera 90° (with motion blur) to the next view and then switch worlds with the `seamless` transition. Neighbouring views are preloaded, and the score cube and infoman are mirrored as static proxies. Each view places all six interactive plants in the shared hall and refreshes their appearance on activation.
 - Clicking a control of another view turns to that view and presses it there.
 - `leaveThrough('door')` walks through the revolving door (the wings follow the camera) before the island takes over. `leaveThrough('elevator')` opens the cabin doors and walks to the panel before the ride takes over. `callElevator()` opens the doors right away; the walk starts as soon as the ride world is preloaded and the frame rate is steady again, so nothing loads during the walk.
 - `arriveThrough('door' | 'elevator')` (`arrivals.ts`) makes the next info center world start inside the door or the cabin and walk to its standpoint. The island sets it when the info center is clicked, the elevator when it reaches the ground floor.

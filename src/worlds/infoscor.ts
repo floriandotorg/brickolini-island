@@ -37,7 +37,7 @@ export class InfoScor extends World {
   public override async init(): Promise<void> {
     await super.init()
     await this._building.init({ world: this, startUpAction: _StartUp })
-    this._walker.enable(this._building.interior.model)
+    await this._walker.enable(this._building.interior.model)
     this._walker.onPress = (name, state) => this._building.pressControl(name, state)
     this._walker.onRelease = () => this._building.pointerUp()
     this.motionBlurAlways = this._walker.enabled
@@ -169,9 +169,10 @@ export class InfoScor extends World {
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (!this._leaving && !this._walker.busy && !this._building.pointerDown(event)) {
-      this._walker.pointerDown(event)
+    if (this._leaving || this._walker.busy || this._building.pointerDown(event) || this._walker.pointerDown(event)) {
+      return
     }
+    await super.pointerDown(event)
   }
 
   public override pointerUp(_event: NormalizedMouseEvent): void {
