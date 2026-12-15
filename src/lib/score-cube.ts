@@ -4,7 +4,7 @@ import { configureTextureFiltering } from './assets/mesh.ts'
 import type { SaveGame } from './save-game.ts'
 import { getCubeCells } from './score-layout.ts'
 
-export const paintScoreCube = async (root: THREE.Object3D, save: SaveGame): Promise<THREE.Texture> => {
+export const createScoreCube = async (root: THREE.Object3D) => {
   const image = await new THREE.ImageLoader().loadAsync(getFileUrl('world/model_textures/bigcube.gif.png'))
   const canvas = document.createElement('canvas')
   canvas.width = image.width
@@ -14,10 +14,6 @@ export const paintScoreCube = async (root: THREE.Object3D, save: SaveGame): Prom
     throw new Error('Score cube canvas unavailable')
   }
   context.drawImage(image, 0, 0)
-  for (const cell of getCubeCells(save.getHighScore)) {
-    context.fillStyle = cell.color
-    context.fillRect((cell.x * image.width) / 256, (cell.y * image.height) / 256, (cell.width * image.width) / 256, (cell.height * image.height) / 256)
-  }
   const texture = new THREE.CanvasTexture(canvas)
   texture.name = 'bigcube.gif'
   texture.colorSpace = THREE.SRGBColorSpace
@@ -35,5 +31,18 @@ export const paintScoreCube = async (root: THREE.Object3D, save: SaveGame): Prom
       }
     }
   })
-  return texture
+  let lastColors: string[] = []
+  const update = (save: SaveGame): void => {
+    const cells = getCubeCells(save.getHighScore)
+    if (cells.every((cell, n) => cell.color === lastColors[n])) {
+      return
+    }
+    for (const cell of cells) {
+      context.fillStyle = cell.color
+      context.fillRect((cell.x * image.width) / 256, (cell.y * image.height) / 256, (cell.width * image.width) / 256, (cell.height * image.height) / 256)
+    }
+    lastColors = cells.map(cell => cell.color)
+    texture.needsUpdate = true
+  }
+  return { update, dispose: () => texture.dispose() }
 }

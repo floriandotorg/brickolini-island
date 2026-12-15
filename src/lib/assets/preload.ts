@@ -1,29 +1,13 @@
-import { type AnimationAction, isAnimationAction, isAudioAction, isPositionalAudioAction } from '../action-types'
+import { isAnimationAction, isAudioAction, isPositionalAudioAction } from '../action-types'
+import { loadAnimation } from './animation'
 import { loadAudioBuffer } from './audio'
-import { getAction, getActionFileUrl } from './load'
-
-const animationBuffers = new Map<string, Promise<ArrayBuffer>>()
-
-export const getAnimationBuffer = (action: AnimationAction): Promise<ArrayBuffer> => {
-  const url = getActionFileUrl(action)
-  const existing = animationBuffers.get(url)
-  if (existing != null) {
-    return existing
-  }
-  const loading = getAction(action).catch(error => {
-    animationBuffers.delete(url)
-    throw error
-  })
-  animationBuffers.set(url, loading)
-  return loading
-}
 
 const hasFile = (action: unknown): boolean => action != null && typeof action === 'object' && 'fileType' in action && action.fileType != null
 
 export const preloadAction = (action: unknown): void => {
   if (hasFile(action)) {
     if (isAnimationAction(action)) {
-      void getAnimationBuffer(action).catch(() => undefined)
+      void loadAnimation(action).catch(() => undefined)
     } else if (isAudioAction(action) || isPositionalAudioAction(action)) {
       void loadAudioBuffer(action).catch(() => undefined)
     }

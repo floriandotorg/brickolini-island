@@ -18,10 +18,9 @@ import {
   type RunAnimationAction,
   type SerialAction,
 } from '../action-types'
-import { parse3DAnimation } from '../assets/animation'
+import { loadAnimation } from '../assets/animation'
 import { createImageSprite } from '../assets/canvas-sprite'
 import { type Control, type ControlEvent, ControlsCollection } from '../assets/control'
-import { getAction } from '../assets/load'
 import { getWorld } from '../assets/model'
 import type { SpawnLocation } from '../assets/spawn-location'
 import { createTextureAsync } from '../assets/texture'
@@ -245,12 +244,7 @@ export class Building {
       }
 
       if (isAnimationAction(child) && child.name === 'ConfigAnimation') {
-        initPromises.push(
-          getAction(child).then(action => {
-            const animation = parse3DAnimation(action)
-            world.setupCameraForAnimation(animation.tree)
-          }),
-        )
+        initPromises.push(loadAnimation(child).then(animation => world.setupCameraForAnimation(animation.tree)))
       }
 
       if (isControlAction(child)) {

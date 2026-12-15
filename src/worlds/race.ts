@@ -1,11 +1,10 @@
 import * as THREE from 'three'
 import { type ActionBase, type ActorAction, type EntityAction, getExtraValue, type ImageAction, isAnimationAction, isAudioAction, isBoundaryAction, isControlAction, isImageAction, isMeterAction, type SerialAction, splitExtraValue } from '../lib/action-types'
-import { type Animation3D, type Animation3DNode, parse3DAnimation } from '../lib/assets/animation'
+import { type Animation3D, type Animation3DNode, loadAnimation } from '../lib/assets/animation'
 import type { Boundary, Edge } from '../lib/assets/boundary'
 import { createImageSprite } from '../lib/assets/canvas-sprite'
 import { ControlsCollection } from '../lib/assets/control'
 import type { DtaWorldName } from '../lib/assets/dta'
-import { getAction } from '../lib/assets/load'
 import type { WdbWorldName } from '../lib/assets/model'
 import { crossesEdge } from '../lib/edge-crossing.ts'
 import { type Composer, Render2D } from '../lib/effect/composer'
@@ -389,7 +388,7 @@ export abstract class Race extends IsleBase {
       throw new Error('No hide animation defined')
     }
 
-    this._hideAnimation = parse3DAnimation(await getAction(hideAnimationAction))
+    this._hideAnimation = await loadAnimation(hideAnimationAction)
   }
 
   public override async handleActorAction(action: ActorAction | EntityAction): Promise<Actor | null> {

@@ -207,21 +207,33 @@ export const isWarmedUp = (name: WorldName): boolean => {
 const idle = (): Promise<void> => new Promise(resolve => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => resolve(), { timeout: 300 }) : setTimeout(resolve, 16)))
 
 const preloading = new PreloadQueue<WorldName>()
-const compiling = new WeakMap<World, Promise<void>>()
+const compiling = new WeakMap<World, { done: Promise<void>; warmHidden: boolean }>()
 
-const compileWorld = (world: World): Promise<void> => {
+const compileWorld = (world: World, seamless = false): Promise<void> => {
   const pending = compiling.get(world)
   if (pending != null) {
-    return pending
+    if (seamless) {
+      pending.warmHidden = false
+    }
+    return pending.done
   }
-  const task = world
-    .precompile()
+  const task = { done: Promise.resolve(), warmHidden: !seamless }
+  task.done = world
+    .precompile(() => task.warmHidden)
     .then(() => {
       precompiled.add(world)
     })
     .finally(() => compiling.delete(world))
   compiling.set(world, task)
-  return task
+  return task.done
+}
+
+export const prepareSeamlessWorld = async (spawn: WorldSpawn | NormalWorld): Promise<void> => {
+  const target = normalize(spawn)
+  const world = await ensureWorld(target, engine.currentWorld.name)
+  if (!precompiled.has(world)) {
+    await compileWorld(world)
+  }
 }
 
 export const whenPreloaded = async (spawn: WorldSpawn | NormalWorld, timeoutMs: number): Promise<boolean> => {
@@ -352,7 +364,7 @@ const loadWorld = async (normalizedSpawn: WorldSpawnInner, options: SwitchOption
   currentWorld = normalizedSpawn
 
   if (!seamless || !precompiled.has(world)) {
-    await Promise.all([transition, compileWorld(world)])
+    await Promise.all([transition, compileWorld(world, seamless)])
   }
 
   const param = (() => {

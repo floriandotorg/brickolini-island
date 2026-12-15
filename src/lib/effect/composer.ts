@@ -477,7 +477,7 @@ export class Render3D extends Render {
     }
   }
 
-  public async precompile(renderer: THREE.WebGLRenderer): Promise<void> {
+  public async precompile(renderer: THREE.WebGLRenderer, warmHidden: () => boolean = () => true): Promise<void> {
     const breathe = timeSlicer()
     if (this._globalIllumination) {
       await warmSurfaceAlbedo(this.scene)
@@ -541,7 +541,7 @@ export class Render3D extends Render {
     }
     await programsLinked(renderer)
     await warmTextures(renderer, this.scene)
-    await this._warmSlices(renderer)
+    await this._warmSlices(renderer, warmHidden)
     await programsLinked(renderer)
   }
 
@@ -601,12 +601,12 @@ export class Render3D extends Render {
     return { total, next }
   }
 
-  private async _warmSlices(renderer: THREE.WebGLRenderer): Promise<void> {
+  private async _warmSlices(renderer: THREE.WebGLRenderer, wanted: () => boolean): Promise<void> {
     let start = 0
     let total = 1
     let size = WARM_SLICE_SIZE
     let fresh = WARM_FRESH_MATERIALS
-    while (start < total) {
+    while (start < total && wanted()) {
       const background = inBackground()
       const began = performance.now()
       const slice = this._warmSlice(renderer, start, size, background ? fresh : Number.POSITIVE_INFINITY)

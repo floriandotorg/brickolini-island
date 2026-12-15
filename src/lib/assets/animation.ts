@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import type { AnimationAction } from '../action-types'
+import { timeSlicer } from '../time-slice.ts'
+import { animationTimes, getBeforeAndAfter } from './animation-keys.ts'
 import { BinaryReader } from './binary-reader'
-import { getAction } from './load'
+import { getAction, getActionFileUrl } from './load'
 import type { Roi3D } from './model'
 import { WDB } from './wdb'
 
@@ -52,16 +54,31 @@ export const parse3DAnimation = (buffer: ArrayBuffer): Animation3D => {
   }
 }
 
-export const getBeforeAndAfter = <T extends { timeAndFlags: { time: number } }>(keys: T[], time: number): { before: T; after: T | null } => {
-  let idx = keys.findIndex(k => k.timeAndFlags.time > time)
-  if (idx < 0) {
-    idx = keys.length
+export { getBeforeAndAfter }
+
+const animations = new Map<string, Promise<Animation3D>>()
+const MAX_CACHED_ANIMATIONS = 64
+
+export const loadAnimation = (action: AnimationAction): Promise<Animation3D> => {
+  const url = getActionFileUrl(action)
+  const existing = animations.get(url)
+  if (existing != null) {
+    return existing
   }
-  const before = keys[Math.max(0, idx - 1)]
-  if (before == null) {
-    throw new Error('No keyframes found')
+  const loading = getAction(action)
+    .then(parse3DAnimation)
+    .catch(error => {
+      if (animations.get(url) === loading) {
+        animations.delete(url)
+      }
+      throw error
+    })
+  animations.set(url, loading)
+  const oldest = animations.keys().next()
+  if (animations.size > MAX_CACHED_ANIMATIONS && !oldest.done) {
+    animations.delete(oldest.value)
   }
-  return { before, after: keys[idx] }
+  return loading
 }
 
 export type AnimationActor = { type: WDB.ActorType; object: THREE.Object3D; children: Map<string, THREE.Object3D>; roi: Roi3D }
@@ -200,70 +217,33 @@ export const getVisibilityAtTime = (node: Animation3DNode, actors: Map<string, A
   return result
 }
 
-export const animationToTracks = (animation: Animation3DNode, actors: Map<string, AnimationActor>, baseTransform = new THREE.Matrix4()): THREE.KeyframeTrack[] => {
-  const getDurationMs = (animation: Animation3DNode): number => Math.max(animation.translationKeys.at(-1)?.timeAndFlags.time ?? 0, animation.rotationKeys.at(-1)?.timeAndFlags.time ?? 0, animation.scaleKeys.at(-1)?.timeAndFlags.time ?? 0, ...animation.children.map(getDurationMs))
-
-  const duration = getDurationMs(animation)
-  const getNextTime = (animation: Animation3DNode, start: number, keys: ('translationKeys' | 'rotationKeys' | 'scaleKeys' | 'morphKeys')[]): number => {
-    let next = Number.POSITIVE_INFINITY
-    for (const key of keys.map(k => animation[k])) {
-      const nextKey = key.find(k => k.timeAndFlags.time > start)
-      if (nextKey != null) {
-        next = Math.min(next, nextKey.timeAndFlags.time)
-      }
-    }
-    return Math.min(next, ...animation.children.map(c => getNextTime(c, start, keys)))
-  }
-  const times = []
-  for (let start = 0; start <= duration; start = getNextTime(animation, start, ['translationKeys', 'rotationKeys', 'scaleKeys'])) {
-    times.push(start)
-  }
+export const animationToTracks = async (animation: Animation3DNode, actors: Map<string, AnimationActor>, baseTransform = new THREE.Matrix4()): Promise<THREE.KeyframeTrack[]> => {
+  const { transforms: times, visibility: morphTimes } = animationTimes(animation)
   const skipRoot = !actors.has(animation.name)
-  const valueMap = new Map<string, number[]>()
-  for (const time of times) {
-    const transforms = skipRoot ? getChildTransformsAtTime(animation, actors, baseTransform, time) : getTransformsAtTime(animation, actors, baseTransform, time)
-    for (const [uuid, { position, quaternion, scale }] of transforms) {
-      const push = (key: string, values: number[]) => {
-        const existing = valueMap.get(key)
-        if (existing == null) {
-          valueMap.set(key, values)
-        } else {
-          existing.push(...values)
-        }
+  const sample = skipRoot ? getChildTransformsAtTime : getTransformsAtTime
+  const values = new Map<string, { position: Float32Array; quaternion: Float32Array; scale: Float32Array }>()
+  const yieldIfNeeded = timeSlicer(4)
+  for (let n = 0; n < times.length; ++n) {
+    if (n > 0 && n % 16 === 0) {
+      await yieldIfNeeded()
+    }
+    for (const [uuid, transform] of sample(animation, actors, baseTransform, times[n])) {
+      let tracks = values.get(uuid)
+      if (tracks == null) {
+        tracks = { position: new Float32Array(times.length * 3), quaternion: new Float32Array(times.length * 4), scale: new Float32Array(times.length * 3) }
+        values.set(uuid, tracks)
       }
-      push(`${uuid}.position`, position.toArray())
-      push(`${uuid}.quaternion`, quaternion.toArray())
-      push(`${uuid}.scale`, scale.toArray())
+      transform.position.toArray(tracks.position, n * 3)
+      transform.quaternion.toArray(tracks.quaternion, n * 4)
+      transform.scale.toArray(tracks.scale, n * 3)
     }
   }
 
-  const timesSec = times.map(t => t / 1_000)
-  const result = Array.from(valueMap.entries()).map(([name, values]) => {
-    if (name.includes('position')) {
-      return new THREE.VectorKeyframeTrack(name, timesSec, values)
-    }
-    if (name.includes('quaternion')) {
-      return new THREE.QuaternionKeyframeTrack(name, timesSec, values)
-    }
-    if (name.includes('scale')) {
-      return new THREE.VectorKeyframeTrack(name, timesSec, values)
-    }
-    throw new Error(`Unknown track: ${name}`)
-  })
-
-  const addZeroMorphKey = (animation: Animation3DNode): void => {
-    if (animation.morphKeys.length > 0 && animation.morphKeys[0].timeAndFlags.time > 0) {
-      animation.morphKeys.unshift({
-        timeAndFlags: { time: 0, flags: 0 },
-        visible: true,
-      })
-    }
-
-    for (const child of animation.children) {
-      addZeroMorphKey(child)
-    }
+  const timesSec = Float32Array.from(times, time => time / 1_000)
+  const result: THREE.KeyframeTrack[] = []
+  for (const [uuid, tracks] of values) {
+    result.push(new THREE.VectorKeyframeTrack(`${uuid}.position`, timesSec, tracks.position), new THREE.QuaternionKeyframeTrack(`${uuid}.quaternion`, timesSec, tracks.quaternion), new THREE.VectorKeyframeTrack(`${uuid}.scale`, timesSec, tracks.scale))
   }
-  addZeroMorphKey(animation)
 
   const getMorph = (animation: Animation3DNode, time: number, valueMap: Map<string, boolean[]>, name: string, parent: boolean, path: string[] = []): void => {
     const push = (key: string, value: boolean) => {
@@ -275,7 +255,8 @@ export const animationToTracks = (animation: Animation3DNode, actors: Map<string
       }
     }
 
-    const visible = animation.morphKeys.length < 1 ? parent : getBeforeAndAfter(animation.morphKeys, time).before.visible
+    const first = animation.morphKeys[0]
+    const visible = first == null ? parent : first.timeAndFlags.time > time || getBeforeAndAfter(animation.morphKeys, time).before.visible
 
     const uuid = getUuid(name, path, actors)
     if (uuid != null) {
@@ -287,12 +268,12 @@ export const animationToTracks = (animation: Animation3DNode, actors: Map<string
     }
   }
 
-  const morphTimes: number[] = []
-  for (let start = 0; start <= duration; start = getNextTime(animation, start, ['morphKeys'])) {
-    morphTimes.push(start)
-  }
   const morphValueMap = new Map<string, boolean[]>()
-  for (const time of morphTimes) {
+  for (let n = 0; n < morphTimes.length; ++n) {
+    if (n > 0 && n % 16 === 0) {
+      await yieldIfNeeded()
+    }
+    const time = morphTimes[n]
     if (skipRoot) {
       for (const child of animation.children) {
         getMorph(child, time, morphValueMap, child.name, true, [animation.name])
@@ -302,21 +283,14 @@ export const animationToTracks = (animation: Animation3DNode, actors: Map<string
     }
   }
 
-  const morphResult = Array.from(morphValueMap.entries()).map(
-    ([name, values]) =>
-      new THREE.BooleanKeyframeTrack(
-        name,
-        morphTimes.map(t => t / 1_000),
-        values,
-      ),
-  )
-
-  result.push(...morphResult)
-
+  const morphSeconds = Float32Array.from(morphTimes, time => time / 1_000)
+  for (const [name, values] of morphValueMap) {
+    result.push(new THREE.BooleanKeyframeTrack(name, morphSeconds, values))
+  }
   return result
 }
 
 export const getAnimation = async (action: AnimationAction, actors: Map<string, AnimationActor>): Promise<THREE.AnimationClip> => {
-  const animation = parse3DAnimation(await getAction(action))
-  return new THREE.AnimationClip(action.name, -1, animationToTracks(animation.tree, actors))
+  const animation = await loadAnimation(action)
+  return new THREE.AnimationClip(action.name, -1, await animationToTracks(animation.tree, actors))
 }

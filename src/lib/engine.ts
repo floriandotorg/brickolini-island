@@ -1041,7 +1041,9 @@ class Engine {
     if (this._pointerMode === 'cursor') {
       this._positionCursor(this._canvas.getBoundingClientRect())
     }
-    this._renderer.setSize(size.width, size.height, false)
+    if (this._canvas.width !== size.width || this._canvas.height !== size.height) {
+      this._renderer.setSize(size.width, size.height, false)
+    }
     this._composer.resize(size.width, size.height)
     this._cutsceneComposer.resize(size.width, size.height)
     this._world?.resize(width, height)

@@ -2,11 +2,11 @@ import * as THREE from 'three'
 import { Action } from '../../actions/types'
 import { type AnimationAction, type AudioAction, getExtraValue, isAnimationAction, isAudioAction, isNestedAnimationAction, isPositionalAudioAction, isRunAnimationAction, type NestedAnimationAction, type PositionalAudioAction, type RunAnimationAction, splitExtraValue } from '../action-types'
 import { type ManagedAnimation, skipDecision } from '../animation-skip.ts'
-import { type Animation3D, type Animation3DNode, type AnimationActor, animationToTracks, findRecursively, getBeforeAndAfter, getTransformsAtTime, parse3DAnimation } from '../assets/animation'
+import { type Animation3D, type Animation3DNode, type AnimationActor, animationToTracks, findRecursively, getBeforeAndAfter, getTransformsAtTime, loadAnimation } from '../assets/animation'
 import type { Audio } from '../assets/audio'
 import { getActionFileUrl } from '../assets/load'
 import { calculateTransformationMatrix, forgetModelLods, getGlobalPart, Roi3D, RoiModel } from '../assets/model'
-import { getAnimationBuffer, preloadAction } from '../assets/preload'
+import { preloadAction } from '../assets/preload'
 import type { SpawnLocation } from '../assets/spawn-location'
 import { WDB } from '../assets/wdb'
 import { type Composer, Render3D } from '../effect/composer'
@@ -728,7 +728,7 @@ export abstract class World {
       throw new Error(`Expected animation action, got ${animationAction.type}`)
     }
 
-    const animation = parse3DAnimation(await getAnimationBuffer(animationAction))
+    const animation = await loadAnimation(animationAction)
 
     const substitution = getExtraValue(animationAction, 'subst')
     const parts = substitution != null ? splitExtraValue(substitution) : []
@@ -817,7 +817,10 @@ export abstract class World {
       }
     }
 
-    const tracks = [...animationToTracks(animation.tree, animationActors, animationTransform), ...(extraTracks ?? [])]
+    const tracks = await animationToTracks(animation.tree, animationActors, animationTransform)
+    if (extraTracks != null) {
+      tracks.push(...extraTracks)
+    }
 
     if (animation.cameraAnimation != null) {
       const cameraTranslationValues: number[] = []
@@ -1458,12 +1461,12 @@ export abstract class World {
     this._precompileListeners.add(callback)
   }
 
-  public precompile(): Promise<void> {
+  public precompile(warmHidden?: () => boolean): Promise<void> {
     this.applyGraphicsSettings()
     for (const callback of this._precompileListeners) {
       callback()
     }
-    return this._render.precompile(engine.renderer).then(async () => {
+    return this._render.precompile(engine.renderer, warmHidden).then(async () => {
       engine.precompileOutput(this._render)
       await warmPrograms(engine.renderer)
       await warmTextures(engine.renderer, this.scene)

@@ -1,8 +1,7 @@
 import * as THREE from 'three'
 import * as actions from '../../actions/sndanim'
 import { isAnimationAction, isPositionalAudioAction } from '../action-types'
-import { animationToTracks, parse3DAnimation } from '../assets/animation'
-import { getAction } from '../assets/load'
+import { animationToTracks, loadAnimation } from '../assets/animation'
 import type { Roi3D } from '../assets/model'
 import { WDB } from '../assets/wdb'
 import { type ClickKind, type ClickState, clickSoundIds } from '../customization-rules'
@@ -38,10 +37,10 @@ export const playCustomizationFeedback = async (world: World, roi: Roi3D, kind: 
     if (action == null || !isAnimationAction(action)) {
       return
     }
-    const animation = parse3DAnimation(await getAction(action))
+    const animation = await loadAnimation(action)
     const aliases = kind === 'actor' ? ['actor_01', roi.name] : kind === 'building' ? ['haus1', roi.name] : ['flwrred', 'flwrgrn', 'tree', 'bush', 'palm', roi.name]
     const bindings = new Map(aliases.map(name => [name, { type: kind === 'actor' ? WDB.ActorType.ManagedActor : WDB.ActorType.Unknown, object: roi.model, roi, children: new Map(roi.children.map(child => [child.name, child.model])) }]))
-    const clip = new THREE.AnimationClip(action.name, -1, animationToTracks(animation.tree, bindings, roi.getWorldBoundsMatrix()))
+    const clip = new THREE.AnimationClip(action.name, -1, await animationToTracks(animation.tree, bindings, roi.getWorldBoundsMatrix()))
     await world.playAnimationClip(world.scene, clip)
   } finally {
     actor?.resume()

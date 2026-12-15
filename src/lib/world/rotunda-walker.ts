@@ -5,7 +5,7 @@ import { CABIN_EYE, CABIN_FOV, cabinDoors, setCabinDoors } from '../interiors/ro
 import { hallPose, hallToView, viewToHall } from '../interiors/rooms/rotunda/layout.ts'
 import { CABIN_SCALE, DOOR_PORTAL, DOOR_REST, DOOR_ROTOR, ELEVATOR_PORTAL, RING_EYE } from '../interiors/rooms/rotunda/ring.ts'
 import { type RotundaView, viewCamera } from '../interiors/rooms/rotunda/view-camera.ts'
-import { cachedWorld, preloadWorld, switchWorld } from '../switch-world'
+import { cachedWorld, preloadWorld, prepareSeamlessWorld, switchWorld } from '../switch-world'
 import { snapshotObject } from './object-snapshot.ts'
 import { Plants } from './plants'
 import { ElevatorEntrance, type World, type WorldSpawn } from './world'
@@ -313,11 +313,12 @@ export class RotundaWalker {
     this._leaving = true
     if (view === 'elevbott') {
       preloadWorld({ floor: ElevatorEntrance.First }, true)
-      preloadWorld('elevbott', true)
     }
     pendingPress = press
     engine.holdInput()
-    void this.rotateTo(homePose(view), TURN_DURATION).then(() => switchWorld(spawnOf(view), { transition: 'seamless' }))
+    const target = spawnOf(view)
+    void prepareSeamlessWorld(target).catch(error => console.warn(`Preparing ${view} failed`, error))
+    void this.rotateTo(homePose(view), TURN_DURATION).then(() => switchWorld(target, { transition: 'seamless' }))
     return true
   }
 

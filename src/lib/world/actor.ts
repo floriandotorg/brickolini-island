@@ -1,8 +1,7 @@
 import * as THREE from 'three'
 import type { IsleBase } from '../../worlds/isle-base'
 import type { AnimationAction } from '../action-types'
-import { type Animation3D, type AnimationActor, getChildTransformsAtTime, getTransformsAtTime, getVisibilityAtTime, parse3DAnimation } from '../assets/animation'
-import { getAction } from '../assets/load'
+import { type Animation3D, type AnimationActor, getChildTransformsAtTime, getTransformsAtTime, getVisibilityAtTime, loadAnimation } from '../assets/animation'
 import type { Roi3D } from '../assets/model'
 import { WDB } from '../assets/wdb'
 import { advanceCycleTime, selectSpeedTier } from '../locomotion.ts'
@@ -97,7 +96,7 @@ export abstract class Actor extends Entity {
   }
 
   private async _prepareRuntime(runtime: AnimationRuntime): Promise<void> {
-    const animation = parse3DAnimation(await getAction(runtime.action))
+    const animation = await loadAnimation(runtime.action)
     const animationActors = new Map<string, AnimationActor>()
     for (const entry of animation.actors) {
       const name = entry.name.toLowerCase()
