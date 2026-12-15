@@ -47,7 +47,7 @@ export abstract class EnterableBuilding extends Entity {
       return
     }
     this._watch = PRELOAD_INTERVAL
-    if (getSettings().interiors3d && this._isle.canExit && hasRoom(worldName(this.world)) && this._isle.camera.getWorldPosition(new THREE.Vector3()).distanceTo(this.roi.model.getWorldPosition(new THREE.Vector3())) < PRELOAD_DISTANCE) {
+    if (getSettings().buildingInteriors3d && this._isle.canExit && hasRoom(worldName(this.world)) && this._isle.camera.getWorldPosition(new THREE.Vector3()).distanceTo(this.roi.model.getWorldPosition(new THREE.Vector3())) < PRELOAD_DISTANCE) {
       this._preloaded = true
       preloadWorld(this.world)
     }
@@ -66,7 +66,7 @@ export abstract class EnterableBuilding extends Entity {
       return null
     }
     return async () => {
-      if (getSettings().interiors3d) {
+      if (getSettings().buildingInteriors3d) {
         preloadWorld(this.world)
       }
       const approach = this._isle.currentVehicle == null && hasRoom(worldName(this.world)) ? this._isle.approach(this.roi.model, this.exit) : Promise.resolve(false)

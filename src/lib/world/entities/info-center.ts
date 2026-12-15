@@ -10,14 +10,14 @@ export class InfoCenter extends EnterableBuilding {
 
   override clickAction(): ClickAction {
     return async () => {
-      if (getSettings().interiors3d) {
+      if (getSettings().buildingInteriors3d) {
         preloadWorld(this.world)
       }
       const approach = this._isle.currentVehicle == null ? this._isle.approach(this.roi.model, this.exit) : Promise.resolve(false)
       this._isle.abortMission()
       this._isle.toggleManagedAnimations(false)
       this._isle.currentVehicle?.exit()
-      arriveThrough(getSettings().interiors3d ? 'door' : null)
+      arriveThrough(getSettings().buildingInteriors3d ? 'door' : null)
       await this.enter(approach)
     }
   }

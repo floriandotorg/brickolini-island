@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { shadowFilterFunctions } from '../effect/shadow-filter.ts'
 import { accelerateRaycasts } from '../raycast-mesh.ts'
-import { isTwoWheeler, type VehicleType } from '../vehicle-types.ts'
+import type { VehicleType } from '../vehicle-types.ts'
+import { hasRoadSteering, vehicleSteering } from '../world/vehicle-steering.ts'
 import { buildCockpit } from './cockpits/index.ts'
 import { resetMaterialCache } from './kit/materials.ts'
 import { disposeObject, isPressMotion } from './tags.ts'
@@ -440,8 +441,9 @@ export class VehicleInterior {
     for (const { object, radius } of cockpit.wheels) {
       object.rotation.x = (object.rotation.x - (velocity * delta) / radius) % (2 * Math.PI)
     }
-    this._lean = isTwoWheeler(cockpit.type) ? THREE.MathUtils.damp(this._lean, target * MAX_LEAN, LEAN_RESPONSE, delta) : 0
-    this._steer = THREE.MathUtils.damp(this._steer, target, STEER_RESPONSE, delta)
+    const road = hasRoadSteering(cockpit.type) ? vehicleSteering(cockpit.type, target, velocity) : null
+    this._lean = THREE.MathUtils.damp(this._lean, (road?.lean ?? 0) * MAX_LEAN, LEAN_RESPONSE, delta)
+    this._steer = road?.steer ?? THREE.MathUtils.damp(this._steer, target, STEER_RESPONSE, delta)
     for (const steer of cockpit.steers) {
       steer.object.quaternion.copy(steer.rest).multiply(this._steerRotation.setFromAxisAngle(steer.axis, this._steer * steer.angle))
     }

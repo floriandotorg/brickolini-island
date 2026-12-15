@@ -535,7 +535,7 @@ export abstract class Race extends IsleBase {
         this._playerJump = null
       }
     } else {
-      const movement = this._playerMovement.update(delta, this._config.vehicleType, this._config.maxSpeed)
+      const movement = this._playerMovement.update(delta, this._config.vehicleType, this._dashboard.hasCockpit, this._config.maxSpeed)
       normalizedSpeed = movement.normalizedSpeed
       toPos = movement.toPos
       for (const ramp of this._ramps) {
@@ -573,7 +573,7 @@ export abstract class Race extends IsleBase {
     void this.updateActors(delta, fromPos, toPos)
 
     this._speedMeter?.draw(normalizedSpeed)
-    this._dashboard.update(normalizedSpeed, RACE_FUEL, this._playerMovement.turn, delta, this._playerMovement.linearVelocity)
+    this._dashboard.update(normalizedSpeed, RACE_FUEL, this._playerMovement.turn, delta, this._playerMovement.wheelVelocity)
     const meterProgress = this._playerProgress.progress === 0 ? 0.036 : this._playerProgress.progress * this._config.distance.scale + this._config.distance.offset
     this._distanceMeter?.draw(meterProgress)
 

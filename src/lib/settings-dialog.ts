@@ -2,7 +2,7 @@ import { engine } from './engine'
 import { type GraphicsSettings, type GraphicsToggle, getSettings, graphicsToggleKeys, isPreset, setPreset, setSettings } from './settings'
 import { enhanceSelect } from './win98-select'
 
-const optionToggleKeys = ['interiors3d', 'pauseOnBlur', 'freeRoam', 'fill'] as const
+const optionToggleKeys = ['buildingInteriors3d', 'vehicleInteriors3d', 'pauseOnBlur', 'freeRoam', 'fill'] as const
 type OptionToggle = (typeof optionToggleKeys)[number]
 
 const element = <T extends HTMLElement>(id: string, type: { new (): T; prototype: T }): T => {
@@ -38,7 +38,8 @@ const graphicsToggle = (key: GraphicsToggle): HTMLInputElement => {
   return checkbox
 }
 const optionToggles: Record<OptionToggle, HTMLInputElement> = {
-  interiors3d: element('interiors-3d-checkbox', HTMLInputElement),
+  buildingInteriors3d: element('building-interiors-3d-checkbox', HTMLInputElement),
+  vehicleInteriors3d: element('vehicle-interiors-3d-checkbox', HTMLInputElement),
   pauseOnBlur: element('pause-on-blur-checkbox', HTMLInputElement),
   freeRoam: element('free-roam-checkbox', HTMLInputElement),
   fill: element('fill-checkbox', HTMLInputElement),
@@ -117,7 +118,8 @@ const readGraphics = (): GraphicsSettings => {
 const saveSettings = (): void => {
   setSettings({
     graphics: readGraphics(),
-    interiors3d: optionToggles.interiors3d.checked,
+    buildingInteriors3d: optionToggles.buildingInteriors3d.checked,
+    vehicleInteriors3d: optionToggles.vehicleInteriors3d.checked,
     pauseOnBlur: optionToggles.pauseOnBlur.checked,
     freeRoam: optionToggles.freeRoam.checked,
     fill: optionToggles.fill.checked,

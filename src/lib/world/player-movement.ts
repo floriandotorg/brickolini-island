@@ -10,6 +10,7 @@ import { MouseLook, planarMovement } from './mouse-navigation.ts'
 import { NAV_REFERENCE_TICK_HZ, NavController } from './nav-controller.ts'
 import { locatePath, moveOnPath } from './path-movement.ts'
 import { limitClimb, MAX_CLIMB_SLOPE } from './slope-limit.ts'
+import { hasRoadSteering, rollingVelocity, vehicleSteering } from './vehicle-steering.ts'
 import { isWaterSurface } from './water.ts'
 
 const CAM_HEIGHT = 1.25
@@ -57,6 +58,10 @@ export class PlayerMovement {
   private _pitchVel = 0
   private _externalVelocity = new THREE.Vector3()
   private _lookYaw = 0
+  private _hasCockpit = false
+  private _roadVehicle: VehicleType | null = null
+  private _rollingVelocity = 0
+  private _lean = 0
   private _steer = 0
   private _roll = 0
   private _slewMode = false
@@ -111,7 +116,24 @@ export class PlayerMovement {
     return this._linearVel
   }
 
+  get wheelVelocity(): number {
+    return this._roadVehicle == null ? this._linearVel : this._rollingVelocity
+  }
+
+  private roadTurn(distance: number, delta: number): number {
+    if (this._roadVehicle == null) {
+      return 0
+    }
+    this._rollingVelocity = rollingVelocity(this._linearVel, distance, delta)
+    const { lean, yawRate } = vehicleSteering(this._roadVehicle, this.turn, this._rollingVelocity)
+    this._lean = lean
+    return THREE.MathUtils.degToRad(yawRate * delta)
+  }
+
   get turn(): number {
+    if (this._roadVehicle != null) {
+      return this.navigation.rotationalVelocity / 20
+    }
     return this._linearVel > 0 ? (this.navigation.rotationalVelocity / 20) * Math.min(1, this._linearVel / this.navigation.maximumSpeed) : 0
   }
 
@@ -125,15 +147,21 @@ export class PlayerMovement {
     this._verticalVel = 0
     this._pitchVel = 0
     this._steer = 0
+    this._rollingVelocity = 0
+    this._lean = 0
     this._roll = 0
   }
 
   private _updateRoll(vehicleType: VehicleType | null, maximumSpeed: number, delta: number): number {
-    if (getSettings().interiors3d && !isTwoWheeler(vehicleType)) {
+    if (this._hasCockpit && !isTwoWheeler(vehicleType)) {
       this._roll = 0
       return 0
     }
     const ratio = leanRatio(vehicleType)
+    if (this._roadVehicle != null && ratio != null) {
+      this._roll = THREE.MathUtils.damp(this._roll, THREE.MathUtils.degToRad((20 * this._lean) / ratio), LEAN_RESPONSE, delta)
+      return this._roll
+    }
     const target = ratio == null || this._linearVel <= 0 ? 0 : (-this.navigation.rotationalVelocity * this._linearVel) / (maximumSpeed * ratio)
     if (!engine.input.vehicleMode) {
       this._roll = THREE.MathUtils.degToRad(Math.trunc(target))
@@ -313,6 +341,9 @@ export class PlayerMovement {
       result = start
     }
     const { boundary, position: target } = result
+    if (this._roadVehicle != null) {
+      direction.applyAxisAngle(oldUp, this.roadTurn(start.position.distanceTo(target), delta))
+    }
     const up = boundary.normal
     direction.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(oldUp, up)).normalize()
     const right = direction.clone().cross(up).normalize()
@@ -335,7 +366,10 @@ export class PlayerMovement {
     return { fromPos, toPos: this._camera.position.clone(), normalizedSpeed }
   }
 
-  update(delta: number, vehicleType: VehicleType | null, maximumSpeed?: number): { fromPos: THREE.Vector3; toPos: THREE.Vector3; normalizedSpeed: number } {
+  update(delta: number, vehicleType: VehicleType | null, hasCockpit = false, maximumSpeed?: number): { fromPos: THREE.Vector3; toPos: THREE.Vector3; normalizedSpeed: number } {
+    this._hasCockpit = hasCockpit
+    this._roadVehicle = hasCockpit && !this._slewMode && hasRoadSteering(vehicleType) ? vehicleType : null
+    this._rollingVelocity = 0
     if (this._externalVelocity.lengthSq() > 0.0001) {
       const pushed = this.constrainDisplacement(this._camera.position, this._externalVelocity.clone().multiplyScalar(delta))
       if (vehicleType != null || this._slewMode || this._flightMode || !this._overWater(pushed)) {
@@ -383,14 +417,14 @@ export class PlayerMovement {
     } else {
       this.navigation.maximumSpeed = maxLinearVel
       this.navigation.update(delta, flags, pad)
-      if (engine.input.vehicleMode) {
+      if (engine.input.vehicleMode || this._roadVehicle != null) {
         this._steer = THREE.MathUtils.damp(this._steer, this.navigation.rotationalVelocity, STEER_RESPONSE, delta)
         this.navigation.rotationalVelocity = Math.abs(this._steer) < 0.01 ? 0 : this._steer
       } else {
         this._steer = this.navigation.rotationalVelocity
       }
       this._linearVel = this.navigation.linearVelocity
-      this._rotVel = this.navigation.rotationalVelocity * 0.4 * NAV_REFERENCE_TICK_HZ
+      this._rotVel = this._roadVehicle != null ? 0 : this.navigation.rotationalVelocity * 0.4 * NAV_REFERENCE_TICK_HZ
       this._verticalVel = this._calculateNewVel(targetVerticalVel, this._verticalVel, linearAccel, delta)
       this._pitchVel = this._calculateNewVel(targetPitchVel, this._pitchVel, pitchAccel, delta)
     }
@@ -419,7 +453,9 @@ export class PlayerMovement {
     } else {
       this._camera.rotation.x = this._calculateSlopeTilt()
     }
-    this._camera.rotation.z = this._updateRoll(vehicleType, maxLinearVel, delta)
+    if (this._roadVehicle == null) {
+      this._camera.rotation.z = this._updateRoll(vehicleType, maxLinearVel, delta)
+    }
 
     const forward = new THREE.Vector3()
     ;(engine.isPresenting ? (engine.xrHeadCamera ?? this._camera) : this._camera).getWorldDirection(forward)
@@ -463,6 +499,10 @@ export class PlayerMovement {
       }
     }
 
+    if (this._roadVehicle != null) {
+      this._camera.rotation.y += this.roadTurn(fromPos.distanceTo(this._camera.position), delta)
+      this._camera.rotation.z = this._updateRoll(vehicleType, maxLinearVel, delta)
+    }
     this._camera.rotateY(this._lookYaw)
     this._mouseLook.apply(this._camera)
     return { fromPos, toPos: this._camera.position.clone(), normalizedSpeed }

@@ -50,7 +50,7 @@ export class Act3Dashboard {
       this._dots.push(sprite)
       this._render.scene.add(sprite)
     }
-    if (await this._interior.show('helicopter', getSettings().interiors3d, { variants: ['act3'], disabledActions: ['exit'], paint: paintInterior })) {
+    if (await this._interior.show('helicopter', getSettings().vehicleInteriors3d, { variants: ['act3'], disabledActions: ['exit'], paint: paintInterior })) {
       this._render.scene.visible = false
     }
   }

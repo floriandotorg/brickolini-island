@@ -315,9 +315,9 @@ export class Building {
   }
 
   private async showInterior(world: World): Promise<boolean> {
-    world.interiorPreference = getSettings().interiors3d
+    world.interiorPreference = getSettings().buildingInteriors3d
     world.fixedAspectRatio = true
-    if (!hasBuildingInterior(world.name, getSettings().interiors3d)) {
+    if (!hasBuildingInterior(world.name, getSettings().buildingInteriors3d)) {
       return false
     }
     const model = await this._interior.show(world.name, { act: engine.currentSaveGame.act })

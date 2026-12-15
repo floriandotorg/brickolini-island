@@ -417,7 +417,7 @@ export abstract class IsleBase extends World {
     if (settings.graphics.pbrMaterials) {
       await manager.whenIdle()
       this._reserveEnvironment()
-      if (settings.interiors3d && (this.name === 'act1' || this.name === 'elevride' || this.name === 'observe')) {
+      if (settings.buildingInteriors3d && (this.name === 'act1' || this.name === 'elevride' || this.name === 'observe')) {
         this._captureAfterCompile = true
         return
       }
@@ -1342,7 +1342,7 @@ export abstract class IsleBase extends World {
   }
 
   public async approach(building: THREE.Object3D, exit: SpawnLocation | null): Promise<boolean> {
-    if (!getSettings().interiors3d || this.currentVehicle != null) {
+    if (!getSettings().buildingInteriors3d || this.currentVehicle != null) {
       return false
     }
     engine.holdInput()

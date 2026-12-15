@@ -86,7 +86,7 @@ export interface SwitchOptions {
 
 const normalize = (spawn: WorldSpawn | NormalWorld): WorldSpawnInner => {
   if (typeof spawn === 'string') {
-    const name = getSettings().interiors3d ? roomWorld(spawn) : spawn
+    const name = getSettings().buildingInteriors3d ? roomWorld(spawn) : spawn
     if (name === 'elevride' || name === 'act1' || name === 'infomain') {
       throw new Error(`World ${name} needs a spawn`)
     }
@@ -152,7 +152,7 @@ const ensureWorld = async (normalizedSpawn: WorldSpawnInner, previousName: World
     worlds.delete(normalizedSpawn.name)
   }
   const cached = worlds.get(normalizedSpawn.name)
-  if (cached?.interiorPreference != null && cached.interiorPreference !== getSettings().interiors3d && previousName !== normalizedSpawn.name && initializing.get(normalizedSpawn.name) == null) {
+  if (cached?.interiorPreference != null && cached.interiorPreference !== getSettings().buildingInteriors3d && previousName !== normalizedSpawn.name && initializing.get(normalizedSpawn.name) == null) {
     discardWorld(normalizedSpawn.name)
   }
   if (!worlds.has(normalizedSpawn.name)) {
@@ -262,7 +262,7 @@ export const preloadWorld = (spawn: WorldSpawn | NormalWorld, priority = false):
             return
           }
           const cached = cachedWorld(name)
-          if (cached != null && warmedUp.has(cached) && (cached.interiorPreference == null || cached.interiorPreference === getSettings().interiors3d)) {
+          if (cached != null && warmedUp.has(cached) && (cached.interiorPreference == null || cached.interiorPreference === getSettings().buildingInteriors3d)) {
             return
           }
           await idle()
@@ -359,7 +359,7 @@ const createWorld = (normalizedSpawn: WorldSpawnInner): Promise<World> =>
 
 const loadWorld = async (normalizedSpawn: WorldSpawnInner, options: SwitchOptions) => {
   const previousName = engine.hasWorld ? engine.currentWorld.name : null
-  const seamless = previousName != null && seamlessSwitch(previousName, normalizedSpawn.name, getSettings().interiors3d, options.transition === 'seamless', cachedWorld(normalizedSpawn.name) != null)
+  const seamless = previousName != null && seamlessSwitch(previousName, normalizedSpawn.name, getSettings().buildingInteriors3d, options.transition === 'seamless', cachedWorld(normalizedSpawn.name) != null)
   const transition = engine.hasWorld ? startTransition(seamless ? 'seamless' : 'mosaic') : Promise.resolve()
   const world = await ensureWorld(normalizedSpawn, previousName)
   currentWorld = normalizedSpawn

@@ -1150,11 +1150,11 @@ export class Act1 extends Isle {
       return
     }
 
-    const { fromPos, toPos, normalizedSpeed } = this._playerMovement.update(delta, this.currentVehicle?.type ?? null)
+    const { fromPos, toPos, normalizedSpeed } = this._playerMovement.update(delta, this.currentVehicle?.type ?? null, this._dashboard.hasCockpit)
 
     this.updateActors(delta, fromPos, toPos)
 
-    this._dashboard.update(normalizedSpeed, this.currentVehicle?.fuel ?? 0, this._playerMovement.turn, delta, this._playerMovement.linearVelocity)
+    this._dashboard.update(normalizedSpeed, this.currentVehicle?.fuel ?? 0, this._playerMovement.turn, delta, this._playerMovement.wheelVelocity)
 
     this.boundaryManager.update(fromPos, toPos, null)
   }

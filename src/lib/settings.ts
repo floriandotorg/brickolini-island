@@ -34,14 +34,15 @@ export interface Settings {
   graphics: GraphicsSettings
   masterVolume: number
   musicVolume: number
-  interiors3d: boolean
+  buildingInteriors3d: boolean
+  vehicleInteriors3d: boolean
   mouseWasd: boolean
   pauseOnBlur: boolean
   freeRoam: boolean
   fill: boolean
 }
 
-const optionKeys = ['interiors3d', 'mouseWasd', 'pauseOnBlur', 'freeRoam', 'fill'] as const
+const optionKeys = ['buildingInteriors3d', 'vehicleInteriors3d', 'mouseWasd', 'pauseOnBlur', 'freeRoam', 'fill'] as const
 
 export const isPreset = (value: string | null): value is Preset => value === 'original' || value === 'hd' || value === 'next-gen' || value === 'custom'
 
@@ -183,7 +184,7 @@ export const setPreset = (preset: Preset) => {
     return
   }
   const graphics = { preset, ...presets[preset] }
-  setSettings(preset === 'next-gen' ? { graphics, fill: true, interiors3d: true } : { graphics })
+  setSettings(preset === 'next-gen' ? { graphics, fill: true, buildingInteriors3d: true, vehicleInteriors3d: true } : { graphics })
 }
 
 const interiorsOverride = (): boolean | null => {
@@ -217,6 +218,8 @@ export const getSettings = (): Settings => {
     return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1
   }
 
+  const legacyInteriors = flag('settings.interiors3d', true)
+  const override = interiorsOverride()
   const settings: Settings = {
     graphics:
       preset === 'next-gen'
@@ -247,7 +250,8 @@ export const getSettings = (): Settings => {
           },
     masterVolume: volume('master'),
     musicVolume: flag('settings.music', true) ? volume('music') : 0,
-    interiors3d: interiorsOverride() ?? flag('settings.interiors3d', true),
+    buildingInteriors3d: override ?? flag('settings.buildingInteriors3d', legacyInteriors),
+    vehicleInteriors3d: override ?? flag('settings.vehicleInteriors3d', legacyInteriors),
     mouseWasd: flag('settings.mouseWasd', !isTouchDevice()),
     pauseOnBlur: flag('settings.pauseOnBlur', true),
     freeRoam: flag('settings.freeRoam', false),

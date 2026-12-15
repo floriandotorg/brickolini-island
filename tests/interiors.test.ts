@@ -377,6 +377,16 @@ test('only two-wheelers lean into turns', async () => {
     await interior.show(type, true)
     interior.drive(1, 0.1, 0)
     assert.ok(interior.model)
+    assert.equal(Math.abs(interior.model.rotation.z), 0)
+    if (type === 'bike' || type === 'moto') {
+      const bars = interior.model.getObjectByName('steering')
+      assert.ok(bars && bars.rotation.y > 0)
+      const parked = bars.rotation.y
+      interior.drive(1, 1, 20)
+      assert.ok(bars.rotation.y < parked)
+    } else {
+      interior.drive(1, 1, 20)
+    }
     assert.equal(interior.model.rotation.z !== 0, type === 'bike' || type === 'moto', type)
   }
   interior.dispose()
@@ -389,6 +399,11 @@ for (const type of ['dunecar', 'racecar', 'ambul', 'towtk'] as const) {
     assert.ok(interior.model)
     const wheels = interior.model.getObjectsByProperty('name', 'rolling wheel')
     assert.equal(wheels.length, 2)
+    interior.drive(1, 0.1, 0)
+    for (const wheel of wheels) {
+      assert.ok(wheel.parent && wheel.parent.rotation.y > 0)
+      assert.equal(wheel.rotation.x, 0)
+    }
     interior.drive(1, 0.1, 2)
     for (const wheel of wheels) {
       assert.ok(wheel.parent && wheel.parent.rotation.y > 0)

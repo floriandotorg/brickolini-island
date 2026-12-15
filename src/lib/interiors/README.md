@@ -1,6 +1,6 @@
 # 3D interiors
 
-With the **3D interiors** setting (`interiors3d`), every building interior and every vehicle dashboard is a real 3D model instead of the original pre-rendered 640x480 bitmap. The models are built procedurally in TypeScript and matched to the original backgrounds through the original cameras, so at 4:3 they line up with the original artwork. Wider screens reveal more of the room (hor+), narrower screens more floor and ceiling (vert+). Movies and other 2D pictures that sit on a surface are projected onto that surface in 3D.
+The **3D building interiors** (`buildingInteriors3d`) and **3D vehicle interiors** (`vehicleInteriors3d`) settings independently enable 3D rooms and cockpits. The models are built procedurally in TypeScript and matched to the original backgrounds through the original cameras, so at 4:3 they line up with the original artwork. Wider screens reveal more of the room (hor+), narrower screens more floor and ceiling (vert+). Movies and other 2D pictures that sit on a surface are projected onto that surface in 3D.
 
 ## Rooms (`rooms/`, `building-interior.ts`, `overlay-surfaces.ts`)
 

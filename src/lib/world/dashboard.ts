@@ -371,6 +371,10 @@ export class Dashboard {
   public onFlightModeClick: (mode: 'taking-off' | 'landing') => void = _ => {}
   public onHornToggle: ((on: boolean) => void) | null = null
 
+  public get hasCockpit(): boolean {
+    return this._interior.interior.model != null
+  }
+
   public replaces(part: InteriorAction | InteriorMeter): boolean {
     const interior = this._interior.interior
     return interior.model != null && (part === 'speed' || part === 'fuel' ? interior.hasMeter(part) : interior.hasAction(part))
@@ -459,7 +463,7 @@ export class Dashboard {
   }
 
   public prepare(vehicle: Vehicle): void {
-    if (getSettings().interiors3d) {
+    if (getSettings().vehicleInteriors3d) {
       this._interior.prepare(engine.renderer, vehicle.type, getInteriorOptions(vehicle))
     }
   }
@@ -468,7 +472,7 @@ export class Dashboard {
     this.clear()
     const generation = this._generation
     try {
-      const shown = await this._interior.show(vehicle.type, getSettings().interiors3d, getInteriorOptions(vehicle), engine.renderer)
+      const shown = await this._interior.show(vehicle.type, getSettings().vehicleInteriors3d, getInteriorOptions(vehicle), engine.renderer)
       if (generation !== this._generation || shown) {
         return
       }

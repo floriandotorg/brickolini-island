@@ -97,7 +97,7 @@ export class MobileControls {
 
   public setWorld(name: string): void {
     this.reset()
-    this._movement.hidden = !['act1', 'act2', 'act3', 'carrace', 'jetrace'].includes(name) && !(name === 'observe' && getSettings().interiors3d)
+    this._movement.hidden = !['act1', 'act2', 'act3', 'carrace', 'jetrace'].includes(name) && !(name === 'observe' && getSettings().buildingInteriors3d)
     this._keyboard.hidden = name !== 'regbook'
   }
 
