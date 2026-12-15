@@ -3,9 +3,17 @@ import { group, mesh, STUD, studs } from '../../kit/bricks.ts'
 import { canvasTexture, circle, drawInfoGlyph } from '../../kit/decals.ts'
 import { cylinder, extrude, lathe, merge, planarUv, roundedBox, roundedRect, transform, tube } from '../../kit/geometry.ts'
 import { type Color, colorOf, plastic, printed } from '../../kit/materials.ts'
+import { compensateLightScale } from '../../kit/room.ts'
 import { tagControl, tagImage } from '../../tags.ts'
 
 export const facingCamera = Math.PI
+
+export const alignBayFloor = (room: THREE.Group, camera: readonly [number, number, number], floor: number, ground: number): void => {
+  const scale = (camera[1] - ground) / (camera[1] - floor)
+  room.scale.setScalar(scale)
+  room.position.set(...camera).multiplyScalar(1 - scale)
+  compensateLightScale(room, scale)
+}
 
 export interface Area {
   x0: number

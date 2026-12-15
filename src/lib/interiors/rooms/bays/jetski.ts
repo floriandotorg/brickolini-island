@@ -3,10 +3,10 @@ import { group, mesh } from '../../kit/bricks.ts'
 import { canvasTexture } from '../../kit/decals.ts'
 import { box, cylinder, extrude, lathe, merge, polygon, roundedBox, sphere, sweep, transform, tube } from '../../kit/geometry.ts'
 import { paint, plastic, printed } from '../../kit/materials.ts'
-import { compensateLightScale, spot } from '../../kit/room.ts'
+import { spot } from '../../kit/room.ts'
 import { inSteps } from '../../kit/steps.ts'
 import { tagControl, tagImage, tagSurface } from '../../tags.ts'
-import { BRICK_COLORS, baseplate, facingCamera, infoSign, tileTexture, tuneEnvironment, visibleWithControl, warningTriangle } from './common.ts'
+import { alignBayFloor, BRICK_COLORS, baseplate, facingCamera, infoSign, tileTexture, tuneEnvironment, visibleWithControl, warningTriangle } from './common.ts'
 
 const FLOOR = -2.31
 const PLATE_TOP = -2.17
@@ -19,12 +19,10 @@ const PLATE_BACK = 2.2
 const BACKDROP = 9.5
 const COLOR_BOOK = 'jetski.65'
 const STUD_ORIGIN = [0.042, 0.178] as const
-const CAMERA = { x: 1.3762, y: -0.1366, z: -9.33 }
+const CAMERA = [1.3762, -0.1366, -9.33] as const
 const DECAL_FRAME = 'jetski.94'
-const GROUND = -2.63
 const PARTS_PORTHOLE = 0.95
 const PARTS_MOVIE_RECT = [21, 30, 117, 123] as const
-const GROUND_SCALE = (CAMERA.y - GROUND) / (CAMERA.y - FLOOR)
 
 const leftInner = (y: number): number => 4.02 + (y - 1.34) * 0.1526
 const rightInner = (y: number): number => -1.34 - (y - 1.34) * 0.161
@@ -356,7 +354,7 @@ const paddle = (room: THREE.Group): void => {
 
 const decalFrame = (room: THREE.Group): void => {
   const pull = 0.66
-  const panel = group('decal panel', { x: CAMERA.x * (1 - pull), y: CAMERA.y * (1 - pull), z: CAMERA.z * (1 - pull), s: pull })
+  const panel = group('decal panel', { x: CAMERA[0] * (1 - pull), y: CAMERA[1] * (1 - pull), z: CAMERA[2] * (1 - pull), s: pull })
   room.add(panel)
   const frame = group('decal frame', { x: -1.96, y: -1.06, z: 2.5 })
   const loop = (cy: number, width: number, height: number): THREE.Vector3[] => {
@@ -497,8 +495,6 @@ export const buildJetskiBay = async (): Promise<THREE.Group> => {
   room.add(spot('#e8f0ff', 90, { x: -6, y: 5, z: -7 }, { x: -1, y: -1.5, z: 3 }, { angle: 40, penumbra: 1 }))
   room.add(spot('#7dffd2', 60, { x: 1.4, y: 3, z: 8.5 }, { x: 1.4, y: -1, z: 3 }, { angle: 50, penumbra: 1 }))
   tuneEnvironment(room, 0.2)
-  room.scale.setScalar(GROUND_SCALE)
-  room.position.set(CAMERA.x, CAMERA.y, CAMERA.z).multiplyScalar(1 - GROUND_SCALE)
-  compensateLightScale(room, GROUND_SCALE)
+  alignBayFloor(room, CAMERA, FLOOR, -2.63)
   return room
 }

@@ -6,7 +6,7 @@ import { plastic, printed, rubber } from '../../kit/materials.ts'
 import { spot } from '../../kit/room.ts'
 import { inSteps } from '../../kit/steps.ts'
 import { tagControl, tagImage } from '../../tags.ts'
-import { BRICK_COLORS, baseplate, brickWallTexture, decalTiles, facingCamera, infoSign, type PixelArea, pixelCanvas, type ReferenceView, screenMappedPlane, tileTexture, tuneEnvironment, visibleWithControl, wallMaterial, warningTriangle } from './common.ts'
+import { alignBayFloor, BRICK_COLORS, baseplate, brickWallTexture, decalTiles, facingCamera, infoSign, type PixelArea, pixelCanvas, type ReferenceView, screenMappedPlane, tileTexture, tuneEnvironment, visibleWithControl, wallMaterial, warningTriangle } from './common.ts'
 
 const FLOOR = -2.5
 const PLATFORM = -2.56
@@ -537,5 +537,6 @@ export const buildCopterBay = async (): Promise<THREE.Group> => {
   room.add(spot('#ffffff', 25, { x: 1.0, y: 3.8, z: 1.5 }, { x: 0.95, y: 0.2, z: CHART }, { angle: 30, penumbra: 0.7 }))
   room.add(spot('#7f8cff', 90, { x: -8, y: 1.5, z: -4 }, { x: 2, y: -2.5, z: 2 }, { angle: 50, penumbra: 1 }))
   tuneEnvironment(room, 0.25)
+  alignBayFloor(room, VIEW.position, PLATFORM, -2.896)
   return room
 }

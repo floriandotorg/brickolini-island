@@ -6,7 +6,7 @@ import { paint, plastic, rubber } from '../../kit/materials.ts'
 import { spot } from '../../kit/room.ts'
 import { inSteps } from '../../kit/steps.ts'
 import { tagControl, tagImage } from '../../tags.ts'
-import { BRICK_COLORS, baseplate, brickWallTexture, decalTiles, facingCamera, infoSign, lidGeometry, potGeometry, tileTexture, tireStack, tuneEnvironment, visibleWithControl, wallMaterial, warningTriangle } from './common.ts'
+import { alignBayFloor, BRICK_COLORS, baseplate, brickWallTexture, decalTiles, facingCamera, infoSign, lidGeometry, potGeometry, tileTexture, tireStack, tuneEnvironment, visibleWithControl, wallMaterial, warningTriangle } from './common.ts'
 
 const FLOOR = -2.31
 const WALL = 4.45
@@ -481,6 +481,7 @@ export const buildDuneCarBay = async (): Promise<THREE.Group> => {
   room.add(spot('#dfe6ff', 30, { x: -6, y: 3, z: -9 }, { x: 0, y: -1.5, z: 3 }, { angle: 40, penumbra: 1 }))
   room.add(spot('#ff9c8a', 12, { x: 1.0, y: -0.2, z: 3.6 }, { x: 1.0, y: -1.8, z: 8.5 }, { angle: 55, penumbra: 1 }))
   tuneEnvironment(room, 0.15)
+  alignBayFloor(room, [1.1054, -0.1774, -9.3294], FLOOR, -2.66)
   return room
 }
 
