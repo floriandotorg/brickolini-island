@@ -5,12 +5,15 @@ import { Effect } from './effect.ts'
 import screenSpaceBlurFrag from './shader/screen-space-blur.glsl'
 import screenSpaceShadingFrag from './shader/screen-space-shading.glsl'
 import worldShadingFrag from './shader/world-shading.glsl'
+import { shadowFilterFunctions } from './shadow-filter.ts'
 
 const fullScreenVertex = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }'
 
 const createTarget = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })
 
 export type WorldShadingOptions = { ambientOcclusion: boolean; toneMapping: boolean; plasticEdges: boolean; contactShadows: boolean; autoExposure: boolean }
+
+const sunShadowCascades = 3
 
 const meterColumns = 24
 const meterRows = 14
@@ -54,6 +57,12 @@ export class WorldShadingEffect extends Effect {
   private readonly _contact = { value: false }
   private readonly _atmosphere = { value: false }
   private readonly _indoorReach = { value: 0 }
+  private readonly _sunShadowMaps = Array.from({ length: sunShadowCascades }, (): { value: THREE.Texture | null } => ({ value: null }))
+  private readonly _sunShadowMatrices = { value: Array.from({ length: sunShadowCascades }, () => new THREE.Matrix4()) }
+  private readonly _sunShadowTexels = { value: new THREE.Vector3() }
+  private readonly _sunShadowBias = { value: new THREE.Vector3() }
+  private readonly _sunShadowNormalBias = { value: new THREE.Vector3() }
+  private readonly _sunShadowCount = { value: 0 }
   private readonly _fogColor = new THREE.Color()
   private readonly _fogSun = new THREE.Color()
   private readonly _grading = ['dawn', 'noon', 'dusk'].map(mood => {
@@ -106,7 +115,7 @@ export class WorldShadingEffect extends Effect {
     this._shadingMaterial = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: fullScreenVertex,
-      fragmentShader: screenSpaceShadingFrag,
+      fragmentShader: `${shadowFilterFunctions}\n${screenSpaceShadingFrag}`,
       uniforms: {
         tDepth: { value: _depth },
         uProjection: { value: _camera.projectionMatrix },
@@ -116,6 +125,15 @@ export class WorldShadingEffect extends Effect {
         uContactShadows: this._contact,
         uIndoorReach: this._indoorReach,
         uSize: { value: this._size },
+        uCameraWorld: { value: _camera.matrixWorld },
+        tSunShadow0: this._sunShadowMaps[0],
+        tSunShadow1: this._sunShadowMaps[1],
+        tSunShadow2: this._sunShadowMaps[2],
+        uSunShadowMatrices: this._sunShadowMatrices,
+        uSunShadowTexels: this._sunShadowTexels,
+        uSunShadowBias: this._sunShadowBias,
+        uSunShadowNormalBias: this._sunShadowNormalBias,
+        uSunShadowCount: this._sunShadowCount,
       },
       depthTest: false,
       depthWrite: false,
@@ -219,6 +237,23 @@ export class WorldShadingEffect extends Effect {
       this._sunDirection.subVectors(sun.position, sun.target.position).normalize().transformDirection(this._camera.matrixWorldInverse)
       this._fogSun.copy(sun.color).multiplyScalar(sun.intensity * sunScatter)
     }
+  }
+
+  public updateSunShadows(lights: readonly THREE.DirectionalLight[]): void {
+    let count = 0
+    for (const [n, map] of this._sunShadowMaps.entries()) {
+      const shadow = lights[n]?.shadow
+      map.value = shadow?.map?.depthTexture ?? null
+      if (shadow == null || map.value == null || count !== n) {
+        continue
+      }
+      this._sunShadowMatrices.value[n].copy(shadow.matrix)
+      this._sunShadowTexels.value.setComponent(n, 1 / shadow.mapSize.x)
+      this._sunShadowBias.value.setComponent(n, shadow.bias)
+      this._sunShadowNormalBias.value.setComponent(n, shadow.normalBias)
+      ++count
+    }
+    this._sunShadowCount.value = count
   }
 
   public renderScreenSpace(renderer: THREE.WebGLRenderer): void {

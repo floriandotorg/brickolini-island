@@ -679,6 +679,7 @@ export class Render3D extends Render {
     waitingForPrograms(() => probes?.irradiance.gather(renderer, this._depth, this.camera))
     this._worldShading?.measureExposure(renderer, this._renderTarget.texture)
     this._worldShading?.updateSun(this.scene)
+    this._worldShading?.updateSunShadows(this.shadowLights)
     this._worldShading?.renderScreenSpace(renderer)
     this._bloom?.bloom.render(renderer, this._renderTarget.texture)
     const focused = this._dof?.render(renderer, this._renderTarget.texture, this._temporal != null) ?? null

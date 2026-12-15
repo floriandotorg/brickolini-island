@@ -8,6 +8,15 @@ uniform bool uAmbientOcclusion;
 uniform bool uContactShadows;
 uniform float uIndoorReach;
 uniform vec2 uSize;
+uniform mat4 uCameraWorld;
+uniform sampler2DShadow tSunShadow0;
+uniform sampler2DShadow tSunShadow1;
+uniform sampler2DShadow tSunShadow2;
+uniform mat4 uSunShadowMatrices[3];
+uniform vec3 uSunShadowTexels;
+uniform vec3 uSunShadowBias;
+uniform vec3 uSunShadowNormalBias;
+uniform int uSunShadowCount;
 
 out vec4 outColor;
 
@@ -39,9 +48,6 @@ float bayer(ivec2 pixel) {
 }
 
 float ambientVisibility(vec2 uv, vec3 position, vec3 normal, float sliceJitter, float stepJitter) {
-  if (dot(normal, -position) < 0.0) {
-    normal = -normal;
-  }
   float radius = 1.2;
   float projectedRadius = min(radius * uProjection[1][1] * 0.5 / max(-position.z, 0.1), 0.05);
   vec2 aspect = vec2(depthTexel.x / depthTexel.y, 1.0);
@@ -97,12 +103,43 @@ float sunContactVisibility(vec3 position, vec3 normal, float stepJitter) {
     float depth = texture(tDepth, sampleUv).r;
     vec3 occluder = viewPosition(sampleUv, depth);
     float separation = occluder.z - samplePosition.z;
-    if (depth < 0.999999 && separation > 0.015 && separation < 0.16 && dot(occluder - position, normal) > 0.02) {
+    float hit = smoothstep(0.01, 0.025, separation) * (1.0 - smoothstep(0.12, 0.16, separation));
+    if (depth < 0.999999 && hit > 0.0 && dot(occluder - position, normal) > 0.02) {
       float border = smoothstep(0.0, 0.04, min(min(sampleUv.x, sampleUv.y), min(1.0 - sampleUv.x, 1.0 - sampleUv.y)));
-      visibility = min(visibility, 1.0 - 0.45 * border * (1.0 - distance / 0.6));
+      visibility = min(visibility, 1.0 - 0.45 * hit * border * (1.0 - distance / 0.6));
     }
   }
   return visibility;
+}
+
+float sunShadowCascade(sampler2DShadow shadowMap, int cascade, vec3 world, vec3 worldNormal, inout bool found) {
+  float texel = uSunShadowTexels[cascade];
+  vec3 coord = (uSunShadowMatrices[cascade] * vec4(world + worldNormal * uSunShadowNormalBias[cascade], 1.0)).xyz;
+  found = all(greaterThan(coord.xy, vec2(texel * 3.0))) && all(lessThan(coord.xy, vec2(1.0 - texel * 3.0))) && coord.z > 0.0 && coord.z < 1.0;
+  if (!found) {
+    return 1.0;
+  }
+  coord.z += uSunShadowBias[cascade];
+  return filterShadowMap(shadowMap, coord, vec3(0.0), vec3(0.0), vec2(texel), vec2(texel), 0.0);
+}
+
+float sunShadowVisibility(vec3 position, vec3 normal) {
+  vec3 world = (uCameraWorld * vec4(position, 1.0)).xyz;
+  vec3 worldNormal = normalize(mat3(uCameraWorld) * normal);
+  bool found = false;
+  float visibility = uSunShadowCount > 0 ? sunShadowCascade(tSunShadow0, 0, world, worldNormal, found) : 1.0;
+  if (!found && uSunShadowCount > 1) {
+    visibility = sunShadowCascade(tSunShadow1, 1, world, worldNormal, found);
+  }
+  if (!found && uSunShadowCount > 2) {
+    visibility = sunShadowCascade(tSunShadow2, 2, world, worldNormal, found);
+  }
+  return visibility;
+}
+
+float sunContactShadow(vec3 position, vec3 normal, float stepJitter) {
+  float visibility = sunContactVisibility(position, normal, stepJitter);
+  return visibility < 1.0 ? mix(1.0, visibility, sunShadowVisibility(position, normal)) : 1.0;
 }
 
 void main() {
@@ -117,6 +154,9 @@ void main() {
   }
   vec3 position = viewPosition(uv, depth);
   vec3 normal = surfaceNormal(uv, position);
+  if (dot(normal, -position) < 0.0) {
+    normal = -normal;
+  }
   ivec2 pixel = ivec2(gl_FragCoord.xy);
   float sliceJitter = bayer(pixel);
   float stepJitter = bayer(pixel.yx + ivec2(1, 2));
@@ -124,6 +164,6 @@ void main() {
   float ambientFade = smoothstep(0.5, 1.0, -position.z / min(200.0, far * 0.8));
   float contactFade = smoothstep(0.5, 1.0, -position.z / min(120.0, far * 0.8));
   float ambient = uAmbientOcclusion && ambientFade < 1.0 ? mix(ambientVisibility(uv, position, normal, sliceJitter, stepJitter), 1.0, ambientFade) : 1.0;
-  float contact = uContactShadows && contactFade < 1.0 && length(position) > uIndoorReach ? mix(sunContactVisibility(position, normal, stepJitter), 1.0, contactFade) : 1.0;
+  float contact = uContactShadows && contactFade < 1.0 && length(position) > uIndoorReach ? mix(sunContactShadow(position, normal, stepJitter), 1.0, contactFade) : 1.0;
   outColor = vec4(ambient, contact, -position.z, 1.0);
 }
