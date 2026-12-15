@@ -478,16 +478,14 @@ export const getWorld = async (name: WdbWorldName): Promise<THREE.Group> => {
 }
 
 const getPart = async (name: string, part: WDB.Part, color: WDB.Color | null, texture: string | THREE.Texture | null): Promise<Roi3D> => {
+  const result = new Roi3D(new RoiModel(), name.toLowerCase())
+  result.model.name = result.name
   const lod = selectLod(part.lods)
-  if (!lod) {
-    throw new Error(`Couldn't find lod and children for part ${name}`)
+  if (lod == null) {
+    return result
   }
-  const result = new Roi3D(new RoiModel(), name)
-  const meshes: THREE.Mesh[] = []
-  result.name = name.toLowerCase()
-  result.model.name = name.toLowerCase()
-  result.model.roi3d = result
   result.model.hasLod = true
+  const meshes: THREE.Mesh[] = []
   let n = 0
   for (const [geometry, material] of createGeometryAndMaterials(lod, color, texture, 'part')) {
     await breathe()
