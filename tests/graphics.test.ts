@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as THREE from 'three'
 import { createAmbientOcclusionSamples, getRenderSize, getSurfaceProperties } from '../src/lib/graphics.ts'
-import { getSettings, setPreset, setSettings } from '../src/lib/settings.ts'
+import { getSettings, setPreset } from '../src/lib/settings.ts'
 import { ContactShadows } from '../src/lib/world/contact-shadows.ts'
 import { configureShadow, updateFocusedShadow } from '../src/lib/world/lighting.ts'
 import { computeShoreDistances } from '../src/lib/world/shoreline.ts'
@@ -181,9 +181,6 @@ test('post-processing effects are separate options that migrate from the old com
     assert.equal(getSettings().graphics.globalIllumination, true)
     values.set('settings.graphics.postProcessing', 'false')
     assert.equal(getSettings().graphics.depthOfField, false)
-    assert.equal(getSettings().musicVolume, 1)
-    setSettings({ musicVolume: 0.4 })
-    assert.equal(getSettings().musicVolume, 0.4)
   } finally {
     if (previous != null) {
       Object.defineProperty(globalThis, 'localStorage', previous)

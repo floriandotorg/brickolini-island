@@ -26,7 +26,6 @@ import type { VehicleType } from './world/dashboard'
 import type { World } from './world/world'
 
 export const RESOLUTION_RATIO = 4 / 3
-const BACKGROUND_MUSIC_FADE_TIME_SETTINGS = 0.5
 
 export const ORIGINAL_TOTAL_WIDTH: number = 640
 export const ORIGINAL_TOTAL_HEIGHT: number = 480
@@ -113,7 +112,6 @@ export const normalizeRect = (x: number, y: number, w: number, h: number, totalS
 
 export const AudioTypes = ['music', 'effects', 'speech', 'animations', 'cutscene'] as const
 export type AudioType = (typeof AudioTypes)[number]
-const AUDIO_MIX: Record<AudioType, number> = { music: 1, effects: 1, speech: 1, animations: 1, cutscene: 1 }
 
 export type Timeout = {
   get isExpired(): boolean
@@ -430,23 +428,12 @@ class Engine {
     this._musicVideos.delete(video)
   }
 
-  public updateVolumes(fadeMusic = true): void {
-    this.music.setEnabled(getSettings().music)
-    if (!this.music.enabled) {
-      this._backgroundLowerSentinels.clear()
-      for (const stop of this._musicVideos.values()) {
-        stop()
-      }
-    }
-    const volumes: Record<AudioType, number> = { ...AUDIO_MIX, music: getSettings().musicVolume }
-    for (const audioType of AudioTypes) {
-      const volume = volumes[audioType]
-      const gain = this._gains[audioType].gain
-      if (audioType === 'music' && fadeMusic) {
-        gain.setTargetAtTime(volume, this._audioListener.context.currentTime, BACKGROUND_MUSIC_FADE_TIME_SETTINGS / 3)
-      } else {
-        gain.value = volume
-      }
+  public updateVolumes(): void {
+    const { masterVolume, musicVolume } = getSettings()
+    this._audioListener.setMasterVolume(this._muted ? 0 : masterVolume)
+    for (const type of AudioTypes) {
+      const muted = this._state === 'cutscene' && type !== 'cutscene'
+      this._gains[type].gain.value = muted ? 0 : type === 'music' ? musicVolume : 1
     }
   }
 
@@ -795,12 +782,9 @@ class Engine {
       this._notifyBackgroundMusicChanged(id)
     }
 
-    this.updateVolumes(false)
+    this.updateVolumes()
 
     this.debugMode = getURLParam('debug') === 'true'
-    if (this._muted) {
-      this._audioListener.setMasterVolume(0)
-    }
   }
 
   public respawnVehicle(vehicleType: VehicleType): void {
@@ -945,18 +929,7 @@ class Engine {
     this.input.buttonDownActsAsSpace = true
     this._restoreCursor()
 
-    const savedGains: Partial<Record<AudioType, number>> = {}
-    for (const type of AudioTypes) {
-      if (type === 'cutscene') continue
-      savedGains[type] = this._gains[type].gain.value
-      this._gains[type].gain.value = 0
-    }
-    const restoreAudio = () => {
-      for (const type of AudioTypes) {
-        if (type === 'cutscene') continue
-        this._gains[type].gain.value = savedGains[type] ?? 1
-      }
-    }
+    this.updateVolumes()
 
     this._cutsceneAudio = await this.getAudio(action.children[1], 'cutscene')
     this._cutsceneVideo.src = getActionFileUrl(action.children[0])
@@ -974,7 +947,7 @@ class Engine {
         this._restoreCursor()
         this._endCutscene = null
         this._cutsceneAudio?.stop()
-        restoreAudio()
+        this.updateVolumes()
         resolve(result)
       }
 

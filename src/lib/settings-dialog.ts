@@ -2,7 +2,7 @@ import { engine } from './engine'
 import { type GraphicsSettings, type GraphicsToggle, getSettings, graphicsToggleKeys, isPreset, setPreset, setSettings } from './settings'
 import { enhanceSelect } from './win98-select'
 
-const optionToggleKeys = ['music', 'interiors3d', 'pauseOnBlur', 'freeRoam', 'fill'] as const
+const optionToggleKeys = ['interiors3d', 'pauseOnBlur', 'freeRoam', 'fill'] as const
 type OptionToggle = (typeof optionToggleKeys)[number]
 
 const element = <T extends HTMLElement>(id: string, type: { new (): T; prototype: T }): T => {
@@ -38,12 +38,27 @@ const graphicsToggle = (key: GraphicsToggle): HTMLInputElement => {
   return checkbox
 }
 const optionToggles: Record<OptionToggle, HTMLInputElement> = {
-  music: element('music-checkbox', HTMLInputElement),
   interiors3d: element('interiors-3d-checkbox', HTMLInputElement),
   pauseOnBlur: element('pause-on-blur-checkbox', HTMLInputElement),
   freeRoam: element('free-roam-checkbox', HTMLInputElement),
   fill: element('fill-checkbox', HTMLInputElement),
 }
+
+const volumeControls = (['masterVolume', 'musicVolume'] as const).map(key => {
+  const id = kebab(key)
+  const slider = element(id, HTMLInputElement)
+  const output = element(`${id}-value`, HTMLOutputElement)
+  const showValue = () => {
+    output.value = `${slider.value}%`
+    slider.setAttribute('aria-valuetext', output.value)
+  }
+  slider.addEventListener('input', () => {
+    showValue()
+    setSettings({ [key]: slider.valueAsNumber / 100 })
+    engine.updateVolumes()
+  })
+  return { key, slider, showValue }
+})
 
 const syncSelects = [presetSelect, controlSchemeSelect].map(enhanceSelect)
 
@@ -75,6 +90,10 @@ const updateDerivedControls = (): void => {
 
 const updateControlsFromSettings = (): void => {
   const settings = getSettings()
+  for (const { key, slider, showValue } of volumeControls) {
+    slider.valueAsNumber = Math.round(settings[key] * 100)
+    showValue()
+  }
   presetSelect.value = settings.graphics.preset
   toneMappingCheckbox.checked = settings.graphics.toneMapping === 'filmic'
   for (const key of graphicsToggleKeys) {
@@ -98,14 +117,12 @@ const readGraphics = (): GraphicsSettings => {
 const saveSettings = (): void => {
   setSettings({
     graphics: readGraphics(),
-    music: optionToggles.music.checked,
     interiors3d: optionToggles.interiors3d.checked,
     pauseOnBlur: optionToggles.pauseOnBlur.checked,
     freeRoam: optionToggles.freeRoam.checked,
     fill: optionToggles.fill.checked,
     mouseWasd: controlSchemeSelect.value === 'mouse-wasd',
   })
-  engine.updateVolumes()
   updateDerivedControls()
 }
 

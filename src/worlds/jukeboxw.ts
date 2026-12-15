@@ -123,6 +123,6 @@ export class JukeBox extends World {
 
   private adjustVolume(delta: number): void {
     setSettings({ musicVolume: Math.min(1, Math.max(0, getSettings().musicVolume + delta)) })
-    engine.updateVolumes(false)
+    engine.updateVolumes()
   }
 }

@@ -386,6 +386,23 @@ body {
   max-width: 100%;
 }
 
+#settings-dialog .volume-row {
+  display: grid;
+  grid-template-columns: 7em minmax(0, 1fr) 3em;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+#settings-dialog .volume-row input {
+  width: 100%;
+  min-width: 0;
+}
+
+#settings-dialog .volume-row output {
+  text-align: right;
+}
+
 #mobile-controls {
   position: fixed;
   inset: 0;
@@ -492,6 +509,7 @@ body {
 
 @media (pointer: coarse) {
   #settings-dialog button:not(.settings-x),
+  #settings-dialog .volume-row input,
   #settings-dialog .checkbox {
     min-height: 44px;
   }

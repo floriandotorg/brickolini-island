@@ -24,9 +24,9 @@ test('frame settings share one read and refresh after writes or the next frame',
       assert.equal(reads, count)
       withSettingsSnapshot(() => {
         assert.equal(getSettings(), first)
-        setSettings({ music: false })
+        setSettings({ masterVolume: 0 })
       })
-      assert.equal(getSettings().music, false)
+      assert.equal(getSettings().masterVolume, 0)
     })
     assert.equal(getSettings().mouseWasd, true)
     setSettings({ mouseWasd: true })
@@ -34,8 +34,8 @@ test('frame settings share one read and refresh after writes or the next frame',
     assert.equal(getSettings().mouseWasd, true)
     setSettings({ mouseWasd: false })
     assert.equal(getSettings().mouseWasd, false)
-    storage.set('settings.music', 'true')
-    withSettingsSnapshot(() => assert.equal(getSettings().music, true))
+    storage.set('settings.volume.master', '1')
+    withSettingsSnapshot(() => assert.equal(getSettings().masterVolume, 1))
     assert.throws(
       () =>
         withSettingsSnapshot(() => {
@@ -43,8 +43,8 @@ test('frame settings share one read and refresh after writes or the next frame',
         }),
       /frame failed/,
     )
-    storage.set('settings.music', 'false')
-    assert.equal(getSettings().music, false)
+    storage.set('settings.volume.master', '0')
+    assert.equal(getSettings().masterVolume, 0)
   } finally {
     if (previous != null) {
       Object.defineProperty(globalThis, 'localStorage', previous)
@@ -58,7 +58,7 @@ const withFreshDevice = (coarsePointer: boolean, callback: () => void): void => 
   const storage = new Map<string, string>()
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   const previousMatchMedia = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia')
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) } })
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } })
   Object.defineProperty(globalThis, 'matchMedia', { configurable: true, value: (query: string) => ({ matches: coarsePointer && query === '(any-pointer: coarse)' }) })
   try {
     callback()
@@ -117,5 +117,20 @@ test('new touch players start with original graphics and original controls', () 
     assert.equal(settings.interiors3d, true)
     assert.equal(settings.mouseWasd, false)
     assert.equal(settings.freeRoam, false)
+  })
+})
+
+test('volume settings preserve the old music mute until music is adjusted', () => {
+  withFreshDevice(false, () => {
+    assert.equal(getSettings().masterVolume, 1)
+    assert.equal(getSettings().musicVolume, 1)
+    setSettings({ musicVolume: 0.6 })
+    assert.equal(getSettings().musicVolume, 0.6)
+    localStorage.setItem('settings.music', 'false')
+    setSettings({ masterVolume: 0.4 })
+    assert.equal(getSettings().musicVolume, 0)
+    setSettings({ musicVolume: 0.8 })
+    assert.equal(getSettings().masterVolume, 0.4)
+    assert.equal(getSettings().musicVolume, 0.8)
   })
 })

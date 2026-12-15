@@ -32,8 +32,8 @@ export type GraphicsSettings = Record<GraphicsToggle, boolean> & {
 
 export interface Settings {
   graphics: GraphicsSettings
+  masterVolume: number
   musicVolume: number
-  music: boolean
   interiors3d: boolean
   mouseWasd: boolean
   pauseOnBlur: boolean
@@ -41,7 +41,7 @@ export interface Settings {
   fill: boolean
 }
 
-const optionKeys = ['music', 'interiors3d', 'mouseWasd', 'pauseOnBlur', 'freeRoam', 'fill'] as const
+const optionKeys = ['interiors3d', 'mouseWasd', 'pauseOnBlur', 'freeRoam', 'fill'] as const
 
 export const isPreset = (value: string | null): value is Preset => value === 'original' || value === 'hd' || value === 'next-gen' || value === 'custom'
 
@@ -150,7 +150,11 @@ export const setSettings = (settings: Partial<Settings>) => {
       localStorage.setItem(`settings.${key}`, String(settings[key]))
     }
   }
+  if (settings.masterVolume != null) {
+    localStorage.setItem('settings.volume.master', String(settings.masterVolume))
+  }
   if (settings.musicVolume != null) {
+    localStorage.removeItem('settings.music')
     localStorage.setItem('settings.volume.music', String(settings.musicVolume))
   }
   if (settings.graphics != null) {
@@ -208,7 +212,10 @@ export const getSettings = (): Settings => {
   const graphicsOption = (key: string, fallback: boolean): boolean => flag(`settings.graphics.${key}`, fallback)
   const postProcessing = graphicsOption('postProcessing', preset === 'next-gen')
   const pbrMaterials = graphicsOption('pbrMaterials', false)
-  const musicVolume = Number.parseFloat(localStorage.getItem('settings.volume.music') ?? '1')
+  const volume = (channel: 'master' | 'music'): number => {
+    const value = Number.parseFloat(localStorage.getItem(`settings.volume.${channel}`) ?? '1')
+    return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1
+  }
 
   const settings: Settings = {
     graphics:
@@ -238,8 +245,8 @@ export const getSettings = (): Settings => {
             filmGrain: graphicsOption('filmGrain', postProcessing),
             temporalAntiAliasing: graphicsOption('temporalAntiAliasing', enhanced),
           },
-    musicVolume: Number.isNaN(musicVolume) ? 1 : musicVolume,
-    music: flag('settings.music', true),
+    masterVolume: volume('master'),
+    musicVolume: flag('settings.music', true) ? volume('music') : 0,
     interiors3d: interiorsOverride() ?? flag('settings.interiors3d', true),
     mouseWasd: flag('settings.mouseWasd', !isTouchDevice()),
     pauseOnBlur: flag('settings.pauseOnBlur', true),
