@@ -35,6 +35,7 @@ import { createTexture } from '../lib/assets/texture'
 import type { Composer } from '../lib/effect/composer'
 import { prefilterInSteps, reserveEnvironment } from '../lib/effect/environment.ts'
 import { engine, getURLParam, type NormalizedMouseEvent } from '../lib/engine'
+import { needsJailedBrickster } from '../lib/extras-policy.ts'
 import { type Location, locations } from '../lib/locations'
 import { applyLights, NUM_ORIGINAL_LIGHTS } from '../lib/original-lights'
 import { getSettings } from '../lib/settings'
@@ -993,6 +994,9 @@ export abstract class IsleBase extends World {
 
     this.playerMovement?.resetVelocities()
 
+    if (localActors && needsJailedBrickster(this.name, animationInfo.name, animationInfo.modelInfo)) {
+      await this.extras.ensureJailedBrickster()
+    }
     this._cameraAnimationPlaying = true
     const finish = this.ambient.begin(animationInfo, localActors)
     const previousPosition = this.camera.position.clone()

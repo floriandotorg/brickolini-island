@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { allowedExtraLifetime, extraCycleIndices, initialExtraLocations, nextExtraPopulation } from '../src/lib/extras-policy.ts'
+import { allowedExtraLifetime, extraCycleIndices, initialExtraLocations, needsJailedBrickster, nextExtraPopulation } from '../src/lib/extras-policy.ts'
 
 test('extra lifetime follows the population limit', () => {
   assert.equal(allowedExtraLifetime(2), 20000)
@@ -31,4 +31,13 @@ test('population adapts within quality limits', () => {
   assert.equal(nextExtraPopulation(2, 10, 0.3, 0.4).count, 2)
   assert.equal(nextExtraPopulation(10, 10, 0.1, 0.02).count, 10)
   assert.equal(nextExtraPopulation(5, 20, 0.1, 0.02).count, 6)
+})
+
+test('jail visits and pizza deliveries need the stationary Brickster until the escape', () => {
+  for (const name of ['sja001br', 'sja018br', 'pja126br', 'pja127br', 'pja129br', 'pja130br', 'pja131br']) {
+    assert.equal(needsJailedBrickster('act1', name, [{ name: 'brickstr' }]), true)
+  }
+  assert.equal(needsJailedBrickster('act1', 'pja132br', [{ name: 'brickstr' }]), false)
+  assert.equal(needsJailedBrickster('act2', 'tns002br', [{ name: 'brickstr' }]), false)
+  assert.equal(needsJailedBrickster('act1', 'hpz057ma', [{ name: 'mama' }]), false)
 })

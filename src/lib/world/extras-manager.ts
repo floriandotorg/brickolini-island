@@ -22,6 +22,7 @@ export class ExtrasManager {
   private _spawnInterval = 5
   private _smoothed = 0.1
   private _selector = 0
+  private _bricksterPlacement: Promise<void> | null = null
   private _adding = false
   private _initialized = false
   private _suspended = false
@@ -279,7 +280,16 @@ export class ExtrasManager {
 
   public async placeBrickster(position: THREE.Vector3 | null = null): Promise<void> {
     if (position == null || position.distanceToSquared(new THREE.Vector3(-98.875, 0, -46.1564)) < 800) {
-      await this.placeExtra('brickstr', 'EDG02_95', 1, 0.5, 3, 0.5, 0.5)
+      this._bricksterPlacement ??= this.placeExtra('brickstr', 'EDG02_95', 1, 0.5, 3, 0.5, 0.5).finally(() => {
+        this._bricksterPlacement = null
+      })
+      await this._bricksterPlacement
+    }
+  }
+
+  public async ensureJailedBrickster(): Promise<void> {
+    if (!this.slots.some(slot => slot?.actor.roi.name === 'brickstr' && slot.duration < 0)) {
+      await this.placeBrickster()
     }
   }
 

@@ -21,3 +21,5 @@ export const nextExtraPopulation = (count: number, maximum: number, smoothed: nu
   }
   return { count, smoothed }
 }
+
+export const needsJailedBrickster = (world: string, animation: string, models: readonly { name: string }[]): boolean => world === 'act1' && animation.toLowerCase() !== 'pja132br' && models.some(model => model.name.toLowerCase() === 'brickstr')
