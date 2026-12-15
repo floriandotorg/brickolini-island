@@ -25,27 +25,64 @@ const TINTS: Record<Kind, readonly (readonly [THREE.ColorRepresentation, number]
   lamp: [['#ffdfa2', 6.4]],
 }
 
-const LAMP_LIGHT = '#ffd49a'
-const LAMP_POWER = 34
-const LAMP_REACH = 22
-const LAMP_DROP = 0.35
-const POOL_RADIUS = 7.5
-const POOL_STRENGTH = 1
-const SPILL_LIGHT = '#ffb866'
-const SPILL_STRENGTH = 0.12
-const SPILL_MARGIN = 2.5
-const POOLED_LIGHTS = 3
+const LAMP = { color: new THREE.Color('#ffd49a'), power: 34, reach: 18 }
+const WINDOW = { color: new THREE.Color('#ffbb78'), power: 2.4, reach: 7 }
+const LIGHT_COUNT = 12
 const LIGHT_FADE_START = 45
 const LIGHT_FADE_END = 65
 const RESCAN_SECONDS = 1
 const DUSK = 0.25
 const DARK = 0.8
 
+interface Emitter {
+  offset: THREE.Vector3
+  position: THREE.Vector3
+  light: typeof LAMP
+  distance: number
+}
+
 interface Glow {
-  source: THREE.Mesh
   overlay: THREE.Mesh
-  lamp: { head: THREE.Vector3; pool: THREE.Mesh } | null
-  shown: boolean
+  kind: Kind
+  emitters: Emitter[]
+}
+
+const emitter = (offset: THREE.Vector3, light: typeof LAMP): Emitter => ({ offset, position: new THREE.Vector3(), light, distance: 0 })
+
+const emittersFor = (geometry: THREE.BufferGeometry, kind: Kind): Emitter[] => {
+  if (kind === 'lamp') {
+    geometry.computeBoundingBox()
+    const head = geometry.boundingBox?.getCenter(new THREE.Vector3())
+    if (head == null) {
+      return []
+    }
+    head.y -= 0.35
+    return [emitter(head, LAMP)]
+  }
+  if (kind !== 'window') {
+    return []
+  }
+
+  const positions = geometry.getAttribute('position')
+  const normals = geometry.getAttribute('normal')
+  const point = new THREE.Vector3()
+  const windows: Emitter[] = []
+  for (const axis of ['x', 'z'] as const) {
+    for (const sign of [-1, 1]) {
+      const bounds = new THREE.Box3()
+      for (let n = 0; n < positions.count; ++n) {
+        if (sign * point.fromBufferAttribute(normals, n)[axis] > Math.SQRT1_2) {
+          bounds.expandByPoint(point.fromBufferAttribute(positions, n))
+        }
+      }
+      if (!bounds.isEmpty()) {
+        const center = bounds.getCenter(new THREE.Vector3())
+        center[axis] = (sign > 0 ? bounds.max : bounds.min)[axis] + sign * 0.85
+        windows.push(emitter(center, WINDOW))
+      }
+    }
+  }
+  return windows
 }
 
 const instances = new Set<CityLights>()
@@ -61,24 +98,8 @@ export const suspendCityLights = (): (() => void) => {
 
 export const cityGlow = (night: number): number => THREE.MathUtils.smoothstep(night, DUSK, DARK)
 
-const poolTexture = (): THREE.Texture => {
-  const size = 64
-  const data = new Uint8Array(size * size * 4)
-  for (let n = 0; n < size * size; ++n) {
-    const distance = Math.hypot((n % size) + 0.5 - size / 2, Math.floor(n / size) + 0.5 - size / 2) / (size / 2)
-    const value = Math.round(255 * Math.max(0, 1 - distance) ** 2.2)
-    data.set([value, value, value, 255], n * 4)
-  }
-  const texture = new THREE.DataTexture(data, size, size)
-  texture.magFilter = THREE.LinearFilter
-  texture.minFilter = THREE.LinearFilter
-  texture.needsUpdate = true
-  return texture
-}
-
-const overlayMaterial = (map: THREE.Texture | null = null): THREE.MeshBasicMaterial =>
+const overlayMaterial = (): THREE.MeshBasicMaterial =>
   new THREE.MeshBasicMaterial({
-    map,
     color: '#000000',
     blending: THREE.CustomBlending,
     blendSrc: THREE.OneFactor,
@@ -107,16 +128,10 @@ export class CityLights {
   private readonly _glows = new Map<THREE.Mesh, Glow>()
   private readonly _materials: { material: THREE.MeshBasicMaterial; color: THREE.Color; strength: number; curtain: boolean }[] = []
   private readonly _byKind = new Map<Kind, THREE.MeshBasicMaterial[]>()
-  private readonly _poolTexture = poolTexture()
-  private readonly _poolMaterial = overlayMaterial(this._poolTexture)
-  private readonly _poolGeometry = new THREE.CircleGeometry(POOL_RADIUS, 32).rotateX(-Math.PI / 2)
-  private readonly _spillMaterial = overlayMaterial(this._poolTexture)
-  private readonly _spills = new Map<THREE.Object3D, THREE.Mesh>()
   private readonly _lights: THREE.PointLight[] = []
-  private readonly _box = new THREE.Box3()
+  private readonly _nearby: Emitter[] = []
+  private readonly _eye = new THREE.Vector3()
   private _sinceScan = RESCAN_SECONDS
-  private _glow = 0
-
   private readonly _scene: THREE.Scene
   private readonly _roots: () => THREE.Object3D[]
 
@@ -138,26 +153,24 @@ export class CityLights {
         }),
       )
     }
-    this._materials.push({ material: this._poolMaterial, color: new THREE.Color(LAMP_LIGHT), strength: POOL_STRENGTH, curtain: false })
-    this._materials.push({ material: this._spillMaterial, color: new THREE.Color(SPILL_LIGHT), strength: SPILL_STRENGTH, curtain: false })
-    for (let n = 0; n < POOLED_LIGHTS; ++n) {
-      const light = new THREE.PointLight(LAMP_LIGHT, 0, LAMP_REACH, 2)
-      light.name = 'street lamp light'
+    for (let n = 0; n < LIGHT_COUNT; ++n) {
+      const light = new THREE.PointLight(LAMP.color, 0, LAMP.reach, 2)
+      light.name = 'city light'
       this._lights.push(light)
-      this._scene.add(light)
+      scene.add(light)
     }
     instances.add(this)
   }
 
   public update(delta: number, night: number, camera: THREE.Camera): void {
-    this._glow = cityGlow(night)
-    const lit = this._glow > 0.001
+    const brightness = cityGlow(night)
+    const lit = brightness > 0.001
     for (const { material, color, strength, curtain } of this._materials) {
       material.visible = lit
       if (curtain) {
-        material.opacity = strength * this._glow
+        material.opacity = strength * brightness
       } else {
-        material.color.copy(color).multiplyScalar(strength * this._glow)
+        material.color.copy(color).multiplyScalar(strength * brightness)
       }
     }
     if (!lit) {
@@ -171,16 +184,46 @@ export class CityLights {
       this._sinceScan = 0
       this.scan()
     }
-    const lamps = [...this._glows.values()].flatMap(glow => (glow.lamp != null && glow.shown ? [{ head: glow.lamp.head, distance: glow.lamp.head.distanceTo(camera.position) }] : [])).sort((a, b) => a.distance - b.distance)
+    camera.getWorldPosition(this._eye)
+    this._nearby.length = 0
+    for (const [source, glow] of this._glows) {
+      if (glow.emitters.length === 0 || !this.shown(source)) {
+        continue
+      }
+      source.updateWorldMatrix(true, false)
+      for (const emitter of glow.emitters) {
+        emitter.position.copy(emitter.offset).applyMatrix4(source.matrixWorld)
+        emitter.distance = emitter.position.distanceTo(this._eye) * (LAMP.reach / emitter.light.reach)
+        if (emitter.distance < LIGHT_FADE_END) {
+          this._nearby.push(emitter)
+        }
+      }
+    }
+    this._nearby.sort((a, b) => a.distance - b.distance)
+    const end = this._nearby.at(LIGHT_COUNT)?.distance ?? LIGHT_FADE_END
+    const start = Math.min(LIGHT_FADE_START, end * 0.8)
     for (const [n, light] of this._lights.entries()) {
-      const lamp = lamps.at(n)
-      if (lamp == null) {
+      const emitter = this._nearby.at(n)
+      if (emitter == null) {
         light.intensity = 0
         continue
       }
-      light.position.copy(lamp.head).setY(lamp.head.y - LAMP_DROP)
-      light.intensity = LAMP_POWER * this._glow * (1 - THREE.MathUtils.smoothstep(lamp.distance, LIGHT_FADE_START, LIGHT_FADE_END))
+      light.position.copy(emitter.position)
+      light.color.copy(emitter.light.color)
+      light.distance = emitter.light.reach
+      light.intensity = emitter.light.power * brightness * (1 - THREE.MathUtils.smoothstep(emitter.distance, start, end))
     }
+  }
+
+  private shown(source: THREE.Mesh): boolean {
+    let object: THREE.Object3D | null = source
+    while (object !== this._scene) {
+      if (object == null || !object.visible) {
+        return false
+      }
+      object = object.parent
+    }
+    return true
   }
 
   public suspend(): () => void {
@@ -202,55 +245,17 @@ export class CityLights {
     }
   }
 
-  private pool(material: THREE.Material): THREE.Mesh {
-    const pool = new THREE.Mesh(this._poolGeometry, material)
-    pool.name = 'city light pool'
-    pool.userData.cityLight = true
-    pool.renderOrder = 3
-    pool.raycast = () => {}
-    this._scene.add(pool)
-    return pool
-  }
-
   private scan(): void {
     const roots = this._roots()
-    const lit = new Set<THREE.Object3D>()
     for (const [source, glow] of this._glows) {
       let top: THREE.Object3D = source
-      let building: THREE.Object3D = source
-      let shown = source.visible
       while (top.parent != null && !roots.includes(top)) {
-        building = top
         top = top.parent
-        shown &&= top.visible
       }
-      if (!roots.includes(top) || !(source.material instanceof THREE.Material) || GLOWING[source.material.name] == null) {
+      if (!roots.includes(top) || !(source.material instanceof THREE.Material) || GLOWING[source.material.name] !== glow.kind || source.geometry !== glow.overlay.geometry) {
         glow.overlay.removeFromParent()
-        glow.lamp?.pool.removeFromParent()
         this._glows.delete(source)
-        continue
       }
-      glow.shown = shown
-      if (glow.lamp != null) {
-        glow.lamp.pool.visible = shown
-        this.placeLamp(source, glow.lamp)
-      } else if (shown && GLOWING[source.material.name] === 'window') {
-        lit.add(building)
-      }
-    }
-    for (const [building, spill] of this._spills) {
-      if (!lit.has(building)) {
-        spill.removeFromParent()
-        this._spills.delete(building)
-      }
-    }
-    for (const building of lit) {
-      const spill = this._spills.get(building) ?? this.pool(this._spillMaterial)
-      this._spills.set(building, spill)
-      this._box.setFromObject(building)
-      const reach = Math.max(this._box.max.x - this._box.min.x, this._box.max.z - this._box.min.z) / 2 + SPILL_MARGIN
-      spill.position.set((this._box.min.x + this._box.max.x) / 2, this._box.min.y + 0.08, (this._box.min.z + this._box.max.z) / 2)
-      spill.scale.setScalar(reach / POOL_RADIUS)
     }
     for (const root of roots) {
       root.traverse(object => {
@@ -270,34 +275,18 @@ export class CityLights {
         overlay.renderOrder = 3
         overlay.raycast = () => {}
         object.add(overlay)
-        const glow: Glow = { source: object, overlay, lamp: null, shown: true }
-        if (kind === 'lamp') {
-          glow.lamp = { head: new THREE.Vector3(), pool: this.pool(this._poolMaterial) }
-          this.placeLamp(object, glow.lamp)
-        }
-        this._glows.set(object, glow)
+        this._glows.set(object, { overlay, kind, emitters: emittersFor(object.geometry, kind) })
       })
     }
-  }
-
-  private placeLamp(source: THREE.Mesh, lamp: { head: THREE.Vector3; pool: THREE.Mesh }): void {
-    source.updateWorldMatrix(true, false)
-    this._box.setFromObject(source).getCenter(lamp.head)
-    const ground = source.parent == null ? lamp.head.y : this._box.setFromObject(source.parent).min.y
-    lamp.pool.position.set(lamp.head.x, ground + 0.06, lamp.head.z)
   }
 
   public dispose(): void {
     instances.delete(this)
     for (const glow of this._glows.values()) {
       glow.overlay.removeFromParent()
-      glow.lamp?.pool.removeFromParent()
     }
     this._glows.clear()
-    for (const spill of this._spills.values()) {
-      spill.removeFromParent()
-    }
-    this._spills.clear()
+    this._nearby.length = 0
     for (const light of this._lights) {
       light.removeFromParent()
       light.dispose()
@@ -305,7 +294,5 @@ export class CityLights {
     for (const { material } of this._materials) {
       material.dispose()
     }
-    this._poolTexture.dispose()
-    this._poolGeometry.dispose()
   }
 }

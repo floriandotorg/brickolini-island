@@ -67,7 +67,7 @@ The sun, moon and sky colour buttons change the saved sky colour (hue and lightn
 - With the **sun** setting, `enhanceSky` extends the sky shader with the tint, a night sky with stars and a moon in place of the sun, and `moodLight` scales the sun, the environment, the fog and the water. Light probes are always captured in neutral daylight (`captureProbe`) and scaled by `worldLight` when shading, so day and night switch without a recapture.
 - Without it, the sky is the plain saved colour and tints the original lights, as in the original game.
 
-At night `CityLights` (`src/lib/world/city-lights.ts`) lights the town. Windows, clear yellow and white parts and the heads of the street lamps (the bush plants) get a glowing overlay, lit houses and lamps throw a pool of light on the ground, and the lamps nearest to the camera carry a real point light. Plants and buildings are rescanned once a second, so a plant that is turned into a lamp starts to shine. Light probes are captured without the city lights.
+At night `CityLights` (`src/lib/world/city-lights.ts`) lights the town. Windows, clear yellow and white parts and the heads of the street lamps (the bush plants) get a glowing overlay. Twelve reusable point lights illuminate nearby surfaces from below the lamp heads and just outside windowed walls. They follow their sources every frame and fade with inverse-square falloff and a smooth range cutoff. Plants and buildings are rescanned once a second, so a plant that is turned into a lamp starts to shine. Light probes are captured without the city lights.
 
 ## Transitions
 
