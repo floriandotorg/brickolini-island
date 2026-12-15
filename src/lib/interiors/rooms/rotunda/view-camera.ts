@@ -2,6 +2,8 @@ import * as THREE from 'three'
 
 export type RotundaView = 'infomain' | 'infodoor' | 'infoscor' | 'elevbott'
 
+export const isRotundaView = (value: unknown): value is RotundaView => value === 'infomain' || value === 'infodoor' || value === 'infoscor' || value === 'elevbott'
+
 interface CameraDefinition {
   position: readonly [number, number, number]
   quaternion: readonly [number, number, number, number]

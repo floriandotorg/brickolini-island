@@ -2,6 +2,7 @@ import type { IsleParam } from '../worlds/isle-base'
 import { getSpawnLocation } from './assets/spawn-location'
 import { setCursor } from './cursor.ts'
 import { engine } from './engine'
+import { seamlessSwitch } from './info-transition.ts'
 import { roomWorld } from './interiors/rooms/index.ts'
 import { PreloadQueue } from './preload-queue.ts'
 import { radio } from './radio.ts'
@@ -72,7 +73,8 @@ export const discardCachedWorlds = (except?: WorldName): void => {
 onSessionReset(() => {
   staleActiveWorld = currentWorld == null ? null : (worlds.get(currentWorld.name) ?? null)
   const previous = savedPreviousWorld
-  discardCachedWorlds()
+  const returningFromBook = staleActiveWorld?.name === 'regbook' && staleActiveWorld.interiorPreference === true
+  discardCachedWorlds(returningFromBook ? 'infomain' : undefined)
   savedPreviousWorld = previous
 })
 
@@ -228,12 +230,12 @@ const compileWorld = (world: World, seamless = false): Promise<void> => {
   return task.done
 }
 
-export const prepareSeamlessWorld = async (spawn: WorldSpawn | NormalWorld): Promise<void> => {
-  const target = normalize(spawn)
-  const world = await ensureWorld(target, engine.currentWorld.name)
+export const prepareDestination = async (spawn: WorldSpawn | NormalWorld): Promise<World> => {
+  const world = await ensureWorld(normalize(spawn), currentWorld?.name ?? null)
   if (!precompiled.has(world)) {
     await compileWorld(world)
   }
+  return world
 }
 
 export const whenPreloaded = async (spawn: WorldSpawn | NormalWorld, timeoutMs: number): Promise<boolean> => {
@@ -358,7 +360,7 @@ const createWorld = (normalizedSpawn: WorldSpawnInner): Promise<World> =>
 
 const loadWorld = async (normalizedSpawn: WorldSpawnInner, options: SwitchOptions) => {
   const previousName = engine.hasWorld ? engine.currentWorld.name : null
-  const seamless = engine.hasWorld && options.transition === 'seamless' && cachedWorld(normalizedSpawn.name) != null
+  const seamless = previousName != null && seamlessSwitch(previousName, normalizedSpawn.name, getSettings().interiors3d, options.transition === 'seamless', cachedWorld(normalizedSpawn.name) != null)
   const transition = engine.hasWorld ? startTransition(seamless ? 'seamless' : 'mosaic') : Promise.resolve()
   const world = await ensureWorld(normalizedSpawn, previousName)
   currentWorld = normalizedSpawn

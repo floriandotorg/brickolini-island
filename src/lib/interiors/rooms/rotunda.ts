@@ -7,7 +7,16 @@ import type { RotundaView } from './rotunda/view-camera.ts'
 export { prepareInfoCenter } from './rotunda/hall.ts'
 export type { RotundaView } from './rotunda/view-camera.ts'
 
-export const buildRotundaView = (view: RotundaView, act: number): THREE.Group => buildRotundaRoom(view, act, view === 'infomain' ? 'act' : 'none').room
+export const buildRotundaView = (view: RotundaView, act: number): THREE.Group => {
+  const { room, infomain } = buildRotundaRoom(view, act, view === 'infomain' ? 'act' : 'none')
+  for (const image of infomain.images.values()) {
+    image.visible = false
+  }
+  for (const [key, object] of infomain.pressed) {
+    object.visible = key.endsWith(':off')
+  }
+  return room
+}
 
 const MAP_PRESS: [number, number, number] = [0, 0.04, -0.35]
 const CHARACTERS = ['Mama_Ctl', 'Papa_Ctl', 'Pepper_Ctl', 'Nick_Ctl', 'Laura_Ctl']

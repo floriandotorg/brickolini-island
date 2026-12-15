@@ -50,6 +50,9 @@ export class InfoScor extends World {
     this.onDispose(cube.dispose)
     cube.update(engine.currentSaveGame)
     this._cubeClip = new THREE.AnimationClip(animation.animation.tree.name, -1, animation.tracks)
+    const pose = new THREE.AnimationMixer(this.worldGroup)
+    pose.clipAction(this._cubeClip).play()
+    pose.setTime(0)
     const wing = this._building.interior.model?.getObjectByName('score wing')
     if (wing != null) {
       this._show = scoreShow(wing)

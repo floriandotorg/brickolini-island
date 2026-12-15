@@ -71,9 +71,7 @@ import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type NormalizedRect, normalizePoint, normalizeRect, type Timeout } from '../lib/engine'
 import { act23Tips, bricksterDialogues, leaveDialogues, mapAnnouncements, returnDialogues } from '../lib/infocenter-content'
 import { infoEntry, infoReturnRule } from '../lib/infocenter-rules'
-import { type BookFlight, findBookFlight, poseBookFlight } from '../lib/interiors/rooms/books/flight.ts'
-import { REGBOOK_FLIGHT, regBookNameDisplay } from '../lib/interiors/rooms/books.ts'
-import { BIG_INFO_BLINK, BOOK_REST } from '../lib/interiors/rooms/rotunda/infomain.ts'
+import { BIG_INFO_BLINK } from '../lib/interiors/rooms/rotunda/infomain.ts'
 import { radio } from '../lib/radio'
 import { type PlayerCharacter, PlayerCharacters } from '../lib/save-game'
 import { act1State, helicopterState, infocenterState, vehicleReturn } from '../lib/session-state.ts'
@@ -112,7 +110,6 @@ type NoSelectedCharacter = {
   readonly state: 'idle'
 }
 const BOOK_HIGHLIGHT_DURATION = 350
-const BOOK_FLIGHT_SECONDS = 1.5
 const IdleState: NoSelectedCharacter = { state: 'idle' }
 
 type SelectedCharacter = {
@@ -156,7 +153,6 @@ export class InfoMain extends World {
   private readonly _characterControls: Record<PlayerCharacter, string>
   private _selectedCharacter: SelectedCharacterStates = IdleState
   private _bookWigMovie: MovieSprite | null = null
-  private _bookRest: THREE.Object3D | null = null
   private _interiorBigInfoBlink: THREE.Object3D | null = null
   private readonly _bookWigInterval = engine.createInterval(3000)
 
@@ -174,7 +170,6 @@ export class InfoMain extends World {
   private _bookPresentation: MovieSprite | null = null
   private _bookTimeout: Timeout | null = null
   private _bookResolve: (() => void) | null = null
-  private _bookFlight: { book: BookFlight; elapsed: number; resolve: () => void } | null = null
 
   private nextDialogue = <T>(name: string, entries: readonly T[]): T => {
     const index = this._dialogueIndices.get(name) ?? 0
@@ -313,15 +308,14 @@ export class InfoMain extends World {
     engine.currentSaveGame.savedPreviousArea = getPreviousWorldName()
     infocenterState.state = 'selectedSave'
     engine.input.disable()
-    const action = engine.currentSaveGame.act === 1 ? InfoActions.GoTo_RegBook : InfoActions.GoTo_RegBook_Red
-    const generation = this._scriptGeneration
     if (this._building.hasInterior) {
-      await this.flyBook()
-      if (generation === this._scriptGeneration && engine.currentWorld === this) {
-        void switchWorld('regbook', { transition: this._bookFlight == null ? 'mosaic' : 'seamless' })
+      if (await this.wait(0)) {
+        void switchWorld('regbook', { transition: 'seamless' })
       }
       return
     }
+    const action = engine.currentSaveGame.act === 1 ? InfoActions.GoTo_RegBook : InfoActions.GoTo_RegBook_Red
+    const generation = this._scriptGeneration
     const movie = await MovieSprite.create(action.children[1], -0.2)
     if (generation !== this._scriptGeneration || engine.currentWorld !== this) {
       return
@@ -470,7 +464,6 @@ export class InfoMain extends World {
     this._walker.onPress = (name, state) => this._building.pressControl(name, state)
     this._walker.onRelease = () => this._building.pointerUp()
     this.motionBlurAlways = this._walker.enabled
-    this._bookRest = this._building.interior.model?.getObjectByName(BOOK_REST) ?? null
     this._interiorBigInfoBlink = this._building.interior.model?.getObjectByName(BIG_INFO_BLINK) ?? null
     this._redBackground = createImageSprite(InfoActions.BackgroundRed_Bitmap)
     this._redBackground.position.z = -0.99
@@ -601,14 +594,14 @@ export class InfoMain extends World {
     const state = infocenterState.state
     this._building.activate(composer)
     super.activate(composer)
-    if (this._building.hasInterior && engine.currentSaveGame.act === 1) {
-      preloadWorld('regbook')
-    }
     this._walker.activate()
+    if (this._building.hasInterior) {
+      preloadWorld('regbook', true)
+    }
     this.preloadLikelyActions()
-    this.resetBookFlight()
     this.stopCurrentAction()
     if (state === 'selectedSave') {
+      this._dialogueIndices.clear()
       if (engine.currentSaveGame.act === 2) {
         discardWorld('act2')
       } else if (engine.currentSaveGame.act === 3) {
@@ -843,31 +836,6 @@ export class InfoMain extends World {
     }
   }
 
-  private flyBook(): Promise<void> {
-    const root = this._building.interior.model?.getObjectByName(REGBOOK_FLIGHT) ?? null
-    const book = findBookFlight(root)
-    if (root == null || book == null) {
-      return Promise.resolve()
-    }
-    const names = regBookNameDisplay(root)
-    const saved = engine.saveGameNames
-    for (let row = 0; row < 10; ++row) {
-      names?.(row, row > 0 && row <= saved.length ? saved[row - 1] : '')
-    }
-    return new Promise(resolve => {
-      this._bookFlight = { book, elapsed: 0, resolve }
-    })
-  }
-
-  private resetBookFlight(): void {
-    const flight = this._bookFlight
-    this._bookFlight = null
-    flight?.resolve()
-    if (flight != null) {
-      poseBookFlight(flight.book, this._bookRest, 0)
-    }
-  }
-
   public override update(delta: number): void {
     super.update(delta)
     this._walker.update(delta)
@@ -897,15 +865,6 @@ export class InfoMain extends World {
     if (engine.currentSaveGame.isUnloaded && engine.currentSaveGame.act === 1 && this._bookWigMovie != null && this._bookWigInterval.resetExpired()) {
       this._bookWigMovie.stop()
       this._bookWigMovie.play()
-    }
-    const flight = this._bookFlight
-    if (flight != null) {
-      flight.elapsed += delta
-      const progress = Math.min(1, flight.elapsed / BOOK_FLIGHT_SECONDS)
-      poseBookFlight(flight.book, this._bookRest, progress)
-      if (progress >= 1) {
-        flight.resolve()
-      }
     }
     if (this._interiorBigInfoBlink != null) {
       this._interiorBigInfoBlink.visible = this._bigInfoBlink != null && this._blinkDown

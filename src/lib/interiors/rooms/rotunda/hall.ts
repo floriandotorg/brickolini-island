@@ -4,12 +4,13 @@ import { group } from '../../kit/bricks.ts'
 import { cloneTree } from '../../kit/clone.ts'
 import { resetMaterialCache } from '../../kit/materials.ts'
 import { compensateLightScale } from '../../kit/room.ts'
+import { doorGlassAt, doorTexture } from './door-glass.ts'
 import { buildInfoMainParts, type InfoMainParts } from './infomain.ts'
 import { buildScoreWing, loadPackaging } from './infoscor.ts'
 import { HALL_FLOOR, placeHallInView, placeInHall, viewScale } from './layout.ts'
 import { buildCenterLights, type InfoCenterLights } from './lights.ts'
 import { buildRailings } from './railings.ts'
-import { doorSector, elevatorSector, type RingView, ringToView } from './ring.ts'
+import { DOOR_PORTAL, doorSector, elevatorSector, type RingView, ringToView } from './ring.ts'
 import { buildShell, ceilingAt } from './shell.ts'
 import type { RotundaView } from './view-camera.ts'
 
@@ -147,6 +148,12 @@ export const buildInfoCenter = (act: number, lights: InfoCenterLights): InfoCent
 export const buildRotundaRoom = (view: RotundaView, act: number, lights: InfoCenterLights): InfoCenter & { room: THREE.Group } => {
   const center = buildInfoCenter(act, lights)
   const room = placeHallInView(center.hall, view)
+  const portal = room.getObjectByName(DOOR_PORTAL)
+  const pane = portal == null ? null : doorGlassAt(portal)
+  if (pane != null && portal != null) {
+    portal.getWorldDirection(pane.uniforms.outward.value)
+    pane.uniforms.preview.value = doorTexture()
+  }
   room.userData.fixedExposure = true
   return { ...center, room }
 }

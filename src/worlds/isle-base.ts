@@ -1364,11 +1364,15 @@ export abstract class IsleBase extends World {
     const facing = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(door, door.clone().sub(out), camera.up))
     const offset = camera.getWorldPosition(new THREE.Vector3()).sub(door)
     if (offset.length() > APPROACH_NEAR || offset.dot(out) < APPROACH_FRONT) {
-      await engine.transition({ keepMusic: true })
+      if (exit !== 'infocenterExited') {
+        await engine.transition({ keepMusic: true })
+      }
       camera.position.copy(local(this.outside(door, out, APPROACH_RUN_UPS)))
       camera.quaternion.copy(facing)
-      engine.finishTransition()
-      engine.holdInput()
+      if (exit !== 'infocenterExited') {
+        engine.finishTransition()
+        engine.holdInput()
+      }
     }
     const lead = local(this.outside(door, out, APPROACH_LEADS))
     const probe = new THREE.Raycaster(door.clone().addScaledVector(out, APPROACH_STOP), out.clone().negate(), 0, APPROACH_REACH)
