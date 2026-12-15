@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import { group, mesh } from '../../kit/bricks.ts'
+import { group, mesh, place } from '../../kit/bricks.ts'
 import { canvasTexture } from '../../kit/decals.ts'
-import { box, cylinder, extrude, lathe, merge, polygon, roundedBox, sphere, sweep, transform, tube } from '../../kit/geometry.ts'
+import { box, cylinder, extrude, lathe, merge, polygon, roundedBox, smoothNormals, sphere, sweep, transform, tube } from '../../kit/geometry.ts'
 import { paint, plastic, printed } from '../../kit/materials.ts'
 import { spot } from '../../kit/room.ts'
 import { inSteps } from '../../kit/steps.ts'
@@ -295,7 +295,45 @@ const helm = (room: THREE.Group): void => {
   room.add(tagControl(wheel, 'ShelfUp_Ctl', undefined, { rotation: [0, 0, 0.5] }))
 }
 
-const pod = (room: THREE.Group): void => {
+const shellSurface = (profile: [number, number][]): THREE.BufferGeometry => {
+  const geometry = lathe(profile, 128).rotateX(Math.PI / 2)
+  const position = geometry.getAttribute('position')
+  for (let n = 0; n < position.count; ++n) {
+    const spread = (position.getY(n) + 1) / 2
+    const x = position.getX(n) * (0.8 + 0.32 * spread)
+    const y = spread * 1.1
+    const flute = Math.cos(24 * Math.atan2(x, y + 0.2)) * spread
+    const depth = position.getZ(n)
+    position.setXYZ(n, x * (1 + 0.018 * flute), y * (1 + 0.016 * flute), depth - (0.005 + 0.13 * Math.abs(depth)) * flute)
+  }
+  return smoothNormals(geometry)
+}
+
+const shellHalf = (): THREE.Group => {
+  const outside = shellSurface([
+    [0.87, 0.018],
+    [0.9, -0.012],
+    [0.94, -0.025],
+    [0.98, -0.014],
+    [1, 0.02],
+    [0.98, 0.065],
+    [0.9, 0.11],
+    [0.72, 0.155],
+    [0.48, 0.19],
+    [0.25, 0.205],
+    [0, 0.21],
+  ])
+  const inside = shellSurface([
+    [0, 0.1],
+    [0.3, 0.095],
+    [0.56, 0.08],
+    [0.74, 0.055],
+    [0.87, 0.018],
+  ])
+  return group('shell half', {}, [mesh(outside, plastic('#0d7a2e', { roughness: 0.23, clearcoat: 0.9 })), mesh(inside, plastic('#f5f2e3', { roughness: 0.28, clearcoat: 0.65 }))])
+}
+
+const pod = (room: THREE.Group, half: THREE.Group): void => {
   const result = group('pod', { x: -1.25, y: PLATE_TOP, z: -0.08 })
   const yellow = plastic('#f2c200', { roughness: 0.3 })
   const blue = plastic('#0d3cb4', { roughness: 0.3 })
@@ -309,23 +347,9 @@ const pod = (room: THREE.Group): void => {
   result.add(mesh(merge(studTops), yellow))
   result.add(mesh(roundedBox(0.94, 0.72, 1.0, 0.08), blue, { y: 0.06 + 0.36, z: 0 }))
   result.add(mesh(roundedBox(0.98, 0.08, 1.04, 0.03), yellow, { y: 0.57, z: 0 }))
-  result.add(mesh(roundedBox(0.86, 0.04, 0.92, 0.03), plastic('#c8ccd0', { roughness: 0.25 }), { y: 0.79, z: 0 }))
-  const lid = lathe(
-    [
-      [0, 0.62],
-      [0.05, 0.6],
-      [0.07, 0.52],
-      [0.16, 0.46],
-      [0.42, 0.4],
-      [0.66, 0.28],
-      [0.76, 0.14],
-      [0.74, 0.04],
-      [0.6, 0],
-      [0, 0],
-    ],
-    64,
-  )
-  result.add(mesh(lid, plastic('#0d7a2e', { roughness: 0.2, clearcoat: 0.9 }), { y: 0.74, z: 0, sx: 0.72, sy: 0.5, sz: 0.68 }))
+  const closed = group('closed shell', { y: 0.91, z: 0.32, s: 0.6 })
+  closed.add(place(half.clone(), { y: 0.045, rx: -Math.PI / 2, sz: 1.4 }), place(half.clone(), { y: -0.033, rx: Math.PI / 2, rz: Math.PI }))
+  result.add(tagImage(closed, DECAL_FRAME, false))
   room.add(result)
 }
 
@@ -351,39 +375,25 @@ const paddle = (room: THREE.Group): void => {
   room.add(result)
 }
 
-const decalFrame = (room: THREE.Group): void => {
+const decalShell = (room: THREE.Group): void => {
+  const half = shellHalf()
+  pod(room, half)
   const pull = 0.66
   const panel = group('decal panel', { x: CAMERA[0] * (1 - pull), y: CAMERA[1] * (1 - pull), z: CAMERA[2] * (1 - pull), s: pull })
   room.add(panel)
-  const frame = group('decal frame', { x: -1.96, y: -1.06, z: 2.5 })
-  const loop = (cy: number, width: number, height: number): THREE.Vector3[] => {
-    const points: THREE.Vector3[] = []
-    for (let n = 0; n < 48; ++n) {
-      const angle = (n / 48) * Math.PI * 2
-      const x = Math.cos(angle) * width
-      const y = Math.sin(angle) * height * (1 - 0.25 * Math.abs(Math.cos(angle)))
-      points.push(new THREE.Vector3(x, cy + y, 0))
-    }
-    return points
-  }
-  const green = plastic('#16801f', { roughness: 0.3 })
-  for (const [cy, w, h] of [
-    [0.52, 0.98, 0.56],
-    [-0.52, 1.02, 0.56],
-  ]) {
-    frame.add(mesh(sweep(loop(cy, w, h), 0.05, 96, 10, true), green))
-  }
-  tagImage(frame, DECAL_FRAME)
-  panel.add(frame)
+  const open = group('open shell', { x: -1.96, y: -1.06, z: 2.5 })
+  open.add(place(half.clone(), { rz: -0.1, sx: 0.95 }), place(half, { rz: Math.PI - 0.1, sx: 1.04 }))
+  open.add(mesh(cylinder(0.066, 0.38, 0.014, 32), plastic('#0d7a2e'), { x: -0.19, z: 0.02, rz: -Math.PI / 2 }, 'shell hinge'))
+  panel.add(tagImage(open, DECAL_FRAME))
   const tiles: [string, number, number, number, number, number][] = [
-    ['Decals_Ctl', 100, -1.82, -0.34, 0.76, 0.42],
-    ['Decals_Ctl1', 106, -1.83, -0.77, 0.76, 0.41],
-    ['Decals_Ctl2', 112, -2.0, -1.41, 0.88, 0.37],
-    ['Decals_Ctl3', 118, -2.11, -1.77, 0.89, 0.32],
-    ['Decals_Ctl4', 124, -1.82, -0.36, 0.56, 0.46],
-    ['Decals_Ctl5', 130, -1.83, -0.79, 0.55, 0.44],
-    ['Decals_Ctl6', 136, -2.0, -1.4, 0.58, 0.38],
-    ['Decals_Ctl7', 142, -2.11, -1.78, 0.6, 0.38],
+    ['Decals_Ctl', 100, -1.86, -0.315, 0.7, 0.37],
+    ['Decals_Ctl1', 106, -1.89, -0.715, 0.7, 0.37],
+    ['Decals_Ctl2', 112, -2.02, -1.4, 0.88, 0.37],
+    ['Decals_Ctl3', 118, -2.06, -1.78, 0.89, 0.32],
+    ['Decals_Ctl4', 124, -1.86, -0.31, 0.49, 0.4],
+    ['Decals_Ctl5', 130, -1.89, -0.73, 0.49, 0.39],
+    ['Decals_Ctl6', 136, -2.02, -1.4, 0.58, 0.38],
+    ['Decals_Ctl7', 142, -2.06, -1.8, 0.6, 0.38],
   ]
   for (const [control, id, x, y, width, height] of tiles) {
     const tile = group(`decal ${control}`, { x, y, z: 2.45 })
@@ -456,9 +466,8 @@ export const buildJetskiBay = async (): Promise<THREE.Group> => {
     },
     () => paintPorthole(room),
     () => helm(room),
-    () => pod(room),
     () => paddle(room),
-    () => decalFrame(room),
+    () => decalShell(room),
     () => wideFill(room),
     () => {
       const info = infoSign(0.37, { ring: '#3c3c40' })
