@@ -417,7 +417,7 @@ export abstract class IsleBase extends World {
     if (settings.graphics.pbrMaterials) {
       await manager.whenIdle()
       this._reserveEnvironment()
-      if (settings.interiors3d && (this.name === 'elevride' || this.name === 'observe')) {
+      if (settings.interiors3d && (this.name === 'act1' || this.name === 'elevride' || this.name === 'observe')) {
         this._captureAfterCompile = true
         return
       }
@@ -431,8 +431,8 @@ export abstract class IsleBase extends World {
 
   private _captureAfterCompile = false
 
-  public override async precompile(): Promise<void> {
-    await super.precompile()
+  public override async precompile(warmHidden?: () => boolean): Promise<void> {
+    await super.precompile(warmHidden)
     if (this._captureAfterCompile) {
       engine.renderer.shadowMap.needsUpdate = true
       await this._captureEnvironment()

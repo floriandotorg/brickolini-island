@@ -64,7 +64,6 @@ let frameFence: WebGLSync | null = null
 let lastFrameWarm = 0
 
 export const warmProgramsBeforeFrame = (renderer: THREE.WebGLRenderer): void => {
-  lastFrameWarm = performance.now()
   const gl = renderer.getContext()
   if (!(gl instanceof WebGL2RenderingContext)) {
     return
@@ -72,6 +71,7 @@ export const warmProgramsBeforeFrame = (renderer: THREE.WebGLRenderer): void => 
   const idle = (renderer.info.programs ?? []).every(isLinked) && (frameFence == null || gl.clientWaitSync(frameFence, 0, 0) !== gl.TIMEOUT_EXPIRED)
   busyFrames = idle || performance.now() >= urgentUntil ? 0 : busyFrames + 1
   if (idle) {
+    lastFrameWarm = performance.now()
     warmSlice(renderer, FRAME_BUDGET)
   } else if (busyFrames > BUSY_FRAMES) {
     const start = performance.now()
@@ -277,7 +277,7 @@ export const pumpPrograms = (renderer: THREE.WebGLRenderer): void => {
 }
 
 let quiet = 0
-let urgentLoad = false
+let urgentLoads = 0
 
 export const quietly = async <T>(work: () => Promise<T>): Promise<T> => {
   ++quiet
@@ -288,11 +288,16 @@ export const quietly = async <T>(work: () => Promise<T>): Promise<T> => {
   }
 }
 
-export const loadingUrgently = (urgent: boolean): void => {
-  urgentLoad = urgent
+export const urgently = async <T>(work: () => Promise<T>): Promise<T> => {
+  ++urgentLoads
+  try {
+    return await work()
+  } finally {
+    --urgentLoads
+  }
 }
 
-export const inBackground = (): boolean => quiet > 0 && !urgentLoad
+export const inBackground = (): boolean => quiet > 0 && urgentLoads === 0
 
 export const sliceBreak = async (renderer: THREE.WebGLRenderer): Promise<void> => {
   if (inBackground()) {

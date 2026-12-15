@@ -3,8 +3,10 @@ const VSYNC_MARGIN = 4
 const SHORTEST_FRAME = 4
 const LONGEST_FRAME = 25
 const IDLE_SLICE = 12
+const MIN_SLICE = 2
 
 let frameStart = Number.NEGATIVE_INFINITY
+let minimumDeadline = 0
 let frameInterval = 1000 / 60
 let waiters: (() => void)[] = []
 let channel: MessageChannel | null = null
@@ -14,7 +16,7 @@ let inFrame = false
 
 export const framesLive = (): boolean => performance.now() - frameStart < LIVE_WINDOW
 
-export const sliceDeadline = (): number => (framesLive() ? frameStart + frameInterval - VSYNC_MARGIN : Number.POSITIVE_INFINITY)
+export const sliceDeadline = (): number => (framesLive() ? Math.max(minimumDeadline, frameStart + frameInterval - VSYNC_MARGIN) : Number.POSITIVE_INFINITY)
 
 export const sliceTimeLeft = (): number => sliceDeadline() - performance.now()
 
@@ -38,7 +40,10 @@ const releaseNext = (): void => {
 }
 
 const onMessage = (event: MessageEvent): void => {
-  if (event.data === 0 || performance.now() < sliceDeadline()) {
+  if (event.data === 0) {
+    minimumDeadline = performance.now() + MIN_SLICE
+  }
+  if (performance.now() < sliceDeadline()) {
     releaseNext()
   }
 }
@@ -50,6 +55,7 @@ export const frameBegan = (time: number): void => {
   if (elapsed > SHORTEST_FRAME && elapsed < LONGEST_FRAME) {
     frameInterval += (elapsed - frameInterval) * 0.1
   }
+  minimumDeadline = 0
   frameStart = start
   inFrame = true
 }

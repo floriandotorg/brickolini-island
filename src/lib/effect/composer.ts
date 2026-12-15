@@ -516,13 +516,13 @@ export class Render3D extends Render {
           this._hookMaterials()
         }
         renderer.setRenderTarget(this._renderTarget)
-        while (next < drawables.length && performance.now() - started < COMPILE_SLICE_BUDGET && (!background || created < COMPILE_BACKGROUND_PROGRAMS)) {
+        do {
           const programs = renderer.info.programs?.length ?? 0
           slice.drawables = drawables.slice(next, next + chunk)
           next += chunk
           renderer.compile(slice, this.camera, this.scene)
           created += (renderer.info.programs?.length ?? 0) - programs
-        }
+        } while (next < drawables.length && performance.now() - started < COMPILE_SLICE_BUDGET && (!background || created < COMPILE_BACKGROUND_PROGRAMS))
       } finally {
         renderer.setRenderTarget(target)
         this._batches.restore()

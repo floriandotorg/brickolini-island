@@ -8,7 +8,7 @@ import { PreloadQueue } from './preload-queue.ts'
 import { radio } from './radio.ts'
 import { onSessionReset } from './session-state.ts'
 import { getSettings } from './settings.ts'
-import { loadingUrgently, quietly } from './warm-up.ts'
+import { quietly, urgently } from './warm-up.ts'
 import type { ElevatorEntrance, NormalWorld, World, WorldName, WorldSpawn } from './world/world'
 
 const worlds = new Map<WorldName, World>()
@@ -125,16 +125,14 @@ const switchWorldInner = async (normalizedSpawn: WorldSpawnInner, options: Switc
     return
   }
   switching = true
-  loadingUrgently(true)
   setCursor('busy')
   try {
-    await loadWorld(normalizedSpawn, options)
+    await urgently(() => loadWorld(normalizedSpawn, options))
   } catch (error) {
     engine.finishTransition()
     throw error
   } finally {
     switching = false
-    loadingUrgently(false)
   }
 }
 
@@ -230,13 +228,14 @@ const compileWorld = (world: World, seamless = false): Promise<void> => {
   return task.done
 }
 
-export const prepareDestination = async (spawn: WorldSpawn | NormalWorld): Promise<World> => {
-  const world = await ensureWorld(normalize(spawn), currentWorld?.name ?? null)
-  if (!precompiled.has(world)) {
-    await compileWorld(world)
-  }
-  return world
-}
+export const prepareDestination = (spawn: WorldSpawn | NormalWorld): Promise<World> =>
+  urgently(async () => {
+    const world = await ensureWorld(normalize(spawn), currentWorld?.name ?? null)
+    if (!precompiled.has(world)) {
+      await compileWorld(world, true)
+    }
+    return world
+  })
 
 export const whenPreloaded = async (spawn: WorldSpawn | NormalWorld, timeoutMs: number): Promise<boolean> => {
   const name = normalize(spawn).name
