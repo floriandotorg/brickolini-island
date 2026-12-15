@@ -618,7 +618,9 @@ class Engine {
       if (event.button !== 0) {
         return
       }
-      event.preventDefault()
+      if (document.pointerLockElement !== canvas) {
+        event.preventDefault()
+      }
       if (this.input.buttonDownActsAsSpace) {
         this._requestPointerLock(event)
         if (this._state === 'cutscene') {
