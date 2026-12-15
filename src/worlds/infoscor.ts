@@ -7,7 +7,7 @@ import { MovieSprite } from '../lib/assets/movie-sprite'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent } from '../lib/engine'
 import { scoreShow } from '../lib/interiors/rooms/rotunda/score-show.ts'
-import { paintScoreCube } from '../lib/score-cube.ts'
+import { createScoreCubeTexture } from '../lib/score-cube.ts'
 import { scoreState } from '../lib/session-state.ts'
 import { preloadWorld, switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
@@ -25,7 +25,7 @@ export class InfoScor extends World {
   private _box: MovieSprite | null = null
   private _show: ReturnType<typeof scoreShow> | null = null
   private _boxRequest = 0
-  private _cubeTexture: THREE.Texture | null = null
+  private _cube: { clip: THREE.AnimationClip; update: (save: typeof engine.currentSaveGame) => void } | null = null
 
   constructor() {
     super('infoscor')
@@ -43,7 +43,7 @@ export class InfoScor extends World {
     if (wing != null) {
       this._show = scoreShow(wing)
     }
-    await this._walker.enable(this._building.interior.model)
+    await Promise.all([this._walker.enable(this._building.interior.model), this._building.hasInterior ? this.prepareCube() : null])
     this._walker.onPress = (name, state) => this._building.pressControl(name, state)
     this._walker.onRelease = () => this._building.pointerUp()
     this.motionBlurAlways = this._walker.enabled
@@ -123,6 +123,17 @@ export class InfoScor extends World {
     }
   }
 
+  private async prepareCube(): Promise<void> {
+    const [texture, cube] = await Promise.all([createScoreCubeTexture(this.worldGroup), this.buildAnimation(nin001pr_RunAnim)])
+    this.onDispose(texture.dispose)
+    texture.update(engine.currentSaveGame)
+    const clip = new THREE.AnimationClip(cube.animation.tree.name, -1, cube.tracks)
+    const mixer = new THREE.AnimationMixer(this.scene)
+    mixer.clipAction(clip).play()
+    mixer.setTime(0)
+    this._cube = { clip, update: texture.update }
+  }
+
   public override async activate(composer: Composer): Promise<void> {
     this._building.activate(composer)
     super.activate(composer)
@@ -132,16 +143,27 @@ export class InfoScor extends World {
       preloadWorld('histbook')
     }
     const visit = ++this._visit
-    const texture = await paintScoreCube(this.worldGroup, engine.currentSaveGame)
-    this._cubeTexture?.dispose()
-    this._cubeTexture = texture
-    const cube = await this.buildAnimation(nin001pr_RunAnim)
-    void this.playAnimationClip(this.scene, new THREE.AnimationClip(cube.animation.tree.name, -1, cube.tracks), { loop: THREE.LoopRepeat })
+    if (this._cube == null) {
+      await this.prepareCube()
+    }
+    if (visit !== this._visit || this._cube == null) {
+      return
+    }
+    this._cube.update(engine.currentSaveGame)
+    void this.playAnimationClip(this.scene, this._cube.clip, { loop: THREE.LoopRepeat })
     if (!scoreState.playCubeTutorial) {
       void engine.switchBackgroundMusic(InformationCenter_Music)
       return
     }
     engine.stopBackgroundMusic()
+    if (this._walker.enabled) {
+      void this.playTutorial(visit)
+    } else {
+      await this.playTutorial(visit)
+    }
+  }
+
+  private async playTutorial(visit: number): Promise<void> {
     const audio = await engine.playAudio(iicc31in_PlayWav, 'speech')
     if (visit !== this._visit || !scoreState.playCubeTutorial) {
       audio.stop()

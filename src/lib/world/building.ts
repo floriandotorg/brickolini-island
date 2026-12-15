@@ -35,6 +35,8 @@ import { CabinRender, findCabin } from '../interiors/cabin-render.ts'
 import { captureOwnWallsInSteps, lightFromCapture } from '../interiors/kit/indoor.ts'
 import { OverlayRender } from '../interiors/overlay-surfaces.ts'
 import { captureCabinLight, lightCabin } from '../interiors/rooms/elevator/cabin.ts'
+import { shareHallEnvironment } from '../interiors/rooms/rotunda/environment.ts'
+import { isRotundaView } from '../interiors/rooms/rotunda/view-camera.ts'
 import { radio } from '../radio.ts'
 import { getSettings } from '../settings'
 import { switchWorld } from '../switch-world'
@@ -280,10 +282,25 @@ export class Building {
       world.applyCameraOverride()
     }
     if (interior && !this.roomInIsland) {
-      await warmInSlices(engine.renderer, world.scene)
-      const surroundings = await environmentInSteps(engine.renderer, world.scene, { position: world.camera.position.clone(), blur: 0.04, near: 0.05, far: 100 })
-      if (surroundings != null) {
-        world.replaceEnvironment(surroundings, 0.6)
+      const capture = async () => {
+        await warmInSlices(engine.renderer, world.scene)
+        return environmentInSteps(engine.renderer, world.scene, { position: world.camera.position.clone(), blur: 0.04, near: 0.05, far: 100 })
+      }
+      const view = world.name === 'regbook' ? 'infomain' : world.name
+      if (isRotundaView(view)) {
+        const shared = shareHallEnvironment(engine.currentSaveGame.act, view, capture)
+        world.onDispose(shared.release)
+        const surroundings = await shared.target
+        if (surroundings != null) {
+          world.scene.environment = surroundings.texture
+          world.scene.environmentRotation.copy(shared.rotation)
+          world.scene.environmentIntensity = 0.6
+        }
+      } else {
+        const surroundings = await capture()
+        if (surroundings != null) {
+          world.replaceEnvironment(surroundings, 0.6)
+        }
       }
     }
     const model = this._interior.model

@@ -4,12 +4,12 @@ import { type RotundaPortal, takeRotundaArrival } from '../interiors/arrivals.ts
 import { CABIN_EYE, CABIN_FOV, cabinDoors, setCabinDoors } from '../interiors/rooms/elevator/cabin.ts'
 import { hallPose, hallToView, viewToHall } from '../interiors/rooms/rotunda/layout.ts'
 import { CABIN_SCALE, DOOR_PORTAL, DOOR_REST, DOOR_ROTOR, ELEVATOR_PORTAL, RING_EYE } from '../interiors/rooms/rotunda/ring.ts'
-import { type RotundaView, viewCamera } from '../interiors/rooms/rotunda/view-camera.ts'
-import { cachedWorld, preloadWorld, switchWorld, whenPreloaded } from '../switch-world'
-import { DOOR_END, DoorView } from './door-view.ts'
+import { isRotundaView, type RotundaView, viewCamera } from '../interiors/rooms/rotunda/view-camera.ts'
+import { cachedWorld, preloadWorld, prepareDestination, switchWorld } from '../switch-world'
+import { advanceDoorExit, DOOR_END, DoorView, islandBlend } from './door-view.ts'
 import { snapshotObject } from './object-snapshot.ts'
 import { Plants } from './plants'
-import { ElevatorEntrance, type World, type WorldSpawn } from './world'
+import type { World, WorldSpawn } from './world'
 
 export interface RotundaControlTag {
   view: RotundaView
@@ -129,8 +129,6 @@ const easeIn = (t: number): number => t * t * (2 - t)
 const EMBLEM_FULL = THREE.MathUtils.degToRad(25)
 const EMBLEM_GONE = THREE.MathUtils.degToRad(70)
 
-const isRotundaView = (value: unknown): value is RotundaView => value === 'infomain' || value === 'infodoor' || value === 'infoscor' || value === 'elevbott'
-
 const horizontalForward = (quaternion: THREE.Quaternion, target: THREE.Vector3): THREE.Vector3 => target.set(0, 0, -1).applyQuaternion(quaternion).setY(0).normalize()
 
 const homePose = (view: RotundaView): Pose => {
@@ -163,7 +161,8 @@ export class RotundaWalker {
   private readonly _matrix = new THREE.Matrix4()
   private readonly _local = new THREE.Vector3()
   private _model: THREE.Object3D | null = null
-  private readonly _doorView = new DoorView()
+  private _doorView: DoorView | null = null
+  private _exit: { island: World | null; progress: number; ready: boolean } | null = null
   private _doorPortal: THREE.Object3D | null = null
   private _doorRotor: THREE.Object3D | null = null
   private _cabin: THREE.Object3D | null = null
@@ -219,6 +218,12 @@ export class RotundaWalker {
     this._model = model
     this._doorPortal = model?.getObjectByName(DOOR_PORTAL) ?? null
     this._doorRotor = model?.getObjectByName(DOOR_ROTOR) ?? null
+    if (this._doorPortal != null) {
+      const view = new DoorView()
+      view.attach(this._doorPortal, this._host.scene)
+      this._doorView = view
+      this._host.onDispose(() => view.dispose())
+    }
     this._cabin = model?.getObjectByName(ELEVATOR_PORTAL) ?? null
     this._cabinDoors = this._cabin == null ? [] : cabinDoors(this._cabin)
     this._emblems = []
@@ -266,10 +271,8 @@ export class RotundaWalker {
       this._release = PRESS_HOLD
     }
     for (const view of NEIGHBORS[this.view]) {
-      preloadWorld(spawnOf(view))
+      preloadWorld(spawnOf(view), view === 'infoscor')
     }
-    preloadWorld({ floor: ElevatorEntrance.First }, this.view === 'elevbott')
-    preloadWorld('observe')
     this.refreshProxies(true)
   }
 
@@ -278,11 +281,12 @@ export class RotundaWalker {
       if (!rebuild && this._proxies.has(view)) {
         continue
       }
+      this._proxies.get(view)?.removeFromParent()
+      this._proxies.delete(view)
       const source = cachedWorld(view)
       if (source == null) {
         continue
       }
-      this._proxies.get(view)?.removeFromParent()
       const proxy = new THREE.Group()
       proxy.name = `proxy:${view}`
       hallToView(this.view).multiply(viewToHall(view)).decompose(proxy.position, proxy.quaternion, proxy.scale)
@@ -298,9 +302,9 @@ export class RotundaWalker {
   }
 
   public deactivate(): void {
-    if (this._doorPortal != null) {
-      this._doorView.dispose()
-      this._host.scene.background = null
+    if (this._exit != null) {
+      this._exit = null
+      this._doorView?.reset()
     }
     this._tween?.done()
     this._tween = null
@@ -314,14 +318,20 @@ export class RotundaWalker {
       return true
     }
     this._leaving = true
-    if (view === 'elevbott') {
-      preloadWorld({ floor: ElevatorEntrance.First }, true)
-      preloadWorld('elevbott', true)
-    }
+    this._proxyCheck = 0
     pendingPress = press
     engine.holdInput()
-    void this.rotateTo(homePose(view), TURN_DURATION).then(() => switchWorld(spawnOf(view), { transition: 'seamless' }))
+    void this.turnAndSwitch(view)
     return true
+  }
+
+  private async turnAndSwitch(view: RotundaView): Promise<void> {
+    const destination = spawnOf(view)
+    void prepareDestination(destination).catch(error => console.warn(`Preparing ${view} failed`, error))
+    await this.rotateTo(homePose(view), TURN_DURATION)
+    if (engine.currentWorld === this._host) {
+      await switchWorld(destination, { transition: 'seamless' })
+    }
   }
 
   public leaveThrough(portal: RotundaPortal): Promise<void> | null {
@@ -344,18 +354,21 @@ export class RotundaWalker {
   }
 
   private async walkOutside(anchor: THREE.Object3D): Promise<void> {
-    if (cachedWorld('act1') == null) {
-      await whenPreloaded({ spawn: 'infocenterExited' }, 10000)
-    }
-    const island = cachedWorld('act1')
-    if (island == null || engine.currentWorld !== this._host) {
-      return
-    }
     this._revolving = true
     const keys = this.keys(anchor, DOOR_EXIT, this._pose?.fov ?? viewCamera(this.view).fov)
-    const aspect = Math.min(1, this._host.camera.aspect / RESOLUTION_RATIO)
-    keys[keys.length - 1].fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(island.camera.fov / 2)) * aspect))
-    await this.travel(keys, 2.6, easeIn)
+    this._exit = { island: null, progress: 0, ready: false }
+    const exit = this._exit
+    const walking = this.travel(keys, 2.6, easeIn)
+    try {
+      const island = await prepareDestination({ spawn: 'infocenterExited' })
+      const aspect = Math.min(1, this._host.camera.aspect / RESOLUTION_RATIO)
+      keys[keys.length - 1].fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(island.camera.fov / 2)) * aspect))
+      exit.island = island
+    } catch (error) {
+      console.warn('Preparing the island view failed', error)
+    }
+    exit.ready = true
+    await walking
   }
 
   private async arriveThroughDoor(): Promise<void> {
@@ -487,7 +500,7 @@ export class RotundaWalker {
     }
     this._proxyCheck -= delta
     if (this._proxyCheck <= 0 && this._proxies.size < NEIGHBORS[this.view].length) {
-      this._proxyCheck = 0.5
+      this._proxyCheck = this._leaving ? 0.05 : 0.5
       this.refreshProxies(false)
     }
     if (this._release > 0) {
@@ -501,7 +514,12 @@ export class RotundaWalker {
     }
     const tween = this._tween
     if (tween != null) {
-      tween.elapsed += delta
+      if (this._exit != null) {
+        this._exit.progress = advanceDoorExit(this._exit.progress, delta / tween.duration, this._exit.ready)
+        tween.elapsed = this._exit.progress * tween.duration
+      } else {
+        tween.elapsed += delta
+      }
       tween.sample(Math.min(1, tween.elapsed / tween.duration), this._pose)
       this.revolve()
       if (tween.elapsed >= tween.duration) {
@@ -526,11 +544,11 @@ export class RotundaWalker {
       this._host.setReferenceFov(pose.fov)
     }
     const portal = this._doorPortal
-    const island = cachedWorld('act1')
-    if (portal != null && island != null && (this.view === 'infodoor' || this._tween != null)) {
-      const outward = this._local.set(0, 0, 1).transformDirection(portal.matrixWorld)
-      if (camera.getWorldDirection(this._forward).dot(outward) > 0) {
-        this._host.scene.background = this._doorView.render(engine.renderer, camera, portal, island, engine.width, engine.height)
+    const exit = this._exit
+    if (portal != null && exit?.island != null) {
+      const blend = islandBlend(exit.progress)
+      if (blend > 0) {
+        this._doorView?.render(engine.renderer, camera, portal, exit.island, engine.width, engine.height, blend)
       }
     }
   }

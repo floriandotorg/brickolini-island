@@ -30,14 +30,14 @@ The original pictures do not describe one consistent hall, so everything a singl
 
 `RotundaWalker` drives the camera in those worlds. There is no free movement, the camera only follows scripted moves:
 
-- Arrow signs turn the camera 90° (with motion blur) to the next view and then switch worlds with the `seamless` transition. Neighbouring views are preloaded, and the score cube and infoman are mirrored as static proxies. Each view places all six interactive plants in the shared hall and refreshes their appearance on activation.
+- Arrow signs turn the camera 90° (with motion blur) to the next view and then switch worlds with the `seamless` transition. The views reuse one environment capture per act, rotated to match each camera. The score view preloads first and poses the cube before the hall copies it. The cube and infoman appear as static copies during turns. Each view places all six interactive plants in the shared hall and refreshes their appearance on activation.
 - Clicking a control of another view turns to that view and presses it there.
-- `leaveThrough('door')` walks through the revolving door (the wings follow the camera) before the island takes over. `leaveThrough('elevator')` opens the cabin doors and walks to the panel before the ride takes over. The hall queues the ride and deck in the background. Turning toward the elevator gives the lobby and ride priority. The doors start opening as soon as the walk begins.
+- `leaveThrough('door')` walks through the revolving door (the wings follow the camera) before the island takes over. `leaveThrough('elevator')` opens the cabin doors and walks to the panel before the ride takes over. Boarding queues the ride, which then prepares the deck. The doors start opening as soon as the walk begins.
 - `arriveThrough('door' | 'elevator')` (`arrivals.ts`) makes the next info center world start inside the door or the cabin and walk to its standpoint. The island sets it when the info center is clicked, the elevator when it reaches the ground floor.
 
 On the score wall, the cartons use prints sampled from the original room artwork. Clicking a carton spills its pieces onto the green plate and builds a miniature. The history book opens as it flies toward the camera. Both animations run in the score wing's local coordinates (`rooms/rotunda/score-show.ts`).
 
-The registration book flies from the desk and opens (`rooms/books/flight.ts`); the registration world dims the room behind it, and closes the book and flies it back before returning.
+The interactive registration book flies from the desk and back in the registration world (`rooms/books/flight.ts`). It shares the main hall’s environment and dims the room only while open. Selecting a player keeps the 3D main hall loaded for the return.
 
 ## Elevator (`rooms/elevator/cabin.ts`, `rooms/elevator.ts`, `cabin-render.ts`)
 
@@ -71,16 +71,16 @@ At night `CityLights` (`src/lib/world/city-lights.ts`) lights the town. Windows,
 
 ## Transitions
 
-The only visible transition is the original mosaic (`src/lib/transition.ts`, `src/lib/effect/mosaic.ts`). `switchWorld(spawn, { transition })` takes `mosaic` (the default) or `seamless`. `seamless` shows no effect at all, the last frame stays on screen until the next world has been activated, so both worlds have to show the same picture at the switch. It needs a world that is already loaded, otherwise the switch falls back to mosaic. `preloadWorld` loads, compiles and renders a world once off screen (`World.warmUp`) so that the switch costs a few milliseconds.
+The only visible transition is the original mosaic (`src/lib/transition.ts`, `src/lib/effect/mosaic.ts`). `switchWorld(spawn, { transition })` takes `mosaic` (the default) or `seamless`. `seamless` shows no effect at all, the last frame stays on screen until the next world has been activated, so both worlds have to show the same picture at the switch. With 3D interiors enabled, switches into, out of and within the info center stay seamless even while a destination loads. Other seamless switches fall back to mosaic if the destination is uncached. `preloadWorld` loads, compiles and renders a world once off screen (`World.warmUp`) so that the switch costs a few milliseconds.
 
 With 3D interiors on, doors and turns need no transition:
 
-- **Entering** (`EnterableBuilding`, `IsleBase.approach`): a building preloads its interior when the player comes near. A click walks to the spot its exit spawn uses and on to the door until the door fills the picture, then the interior takes over. The room starts a few steps back and walks to its standpoint (`Building`, `arriveWalking`); the info center starts in its revolving door. From far away or from behind the building the camera first cuts to a run-up in front of the door with a mosaic. If the interior is not loaded after a short wait at the door, the mosaic is used.
-- **Leaving** (`Building.leaveThroughDoor`): the camera walks to the door of the room, then the island takes over at the exit spawn. The info center walks through its revolving door first.
+- **Entering** (`EnterableBuilding`, `IsleBase.approach`): a building preloads its interior when the player comes near. A click walks to the spot its exit spawn uses and on to the door until the door fills the picture, then the interior takes over. The room starts a few steps back and walks to its standpoint (`Building`, `arriveWalking`); the info center starts in its revolving door. From far away or from behind the building the camera first cuts to a run-up in front of the door. Buildings other than the info center use a mosaic for this cut and when the interior is still loading after a short wait at the door.
+- **Leaving** (`Building.leaveThroughDoor`): the camera walks to the door of the room, then the island takes over at the exit spawn. The info center walks through its revolving door first. The glass and the doorway sample a small texture rendered from the island exit. Each pane bends the view in its own local coordinates and reflects the shared hall cubemap. Clicking the door starts island loading alongside the walk. The camera can pause behind the glass until the island is ready. DoorView blends the preview into the live island during the turn of the door. The last camera pose matches the island exit spawn.
 - **Elevator**: the cabin is drawn the same way in the info center, in the ride and on the deck and its window shows the same island, see above.
 - **Police station and garage arrows** (`rooms/pivot.ts`, `rooms/pivot-room.ts`, `src/lib/world/view-pivot.ts`): the two views of a building are one room around a shared standpoint, see below.
 
-Everything else (the info center map and buttons, build bays, races, books, story jumps, a building entered from a vehicle, and every switch with 3D interiors off) uses the mosaic.
+The 3D info center includes the books, elevator and observation deck. Classic interiors retain the mosaic.
 
 `World.stageCameraLocked` keeps the room camera when an animation brings its own camera (garage), so the characters stay where they stand in the room.
 

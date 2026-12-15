@@ -5,7 +5,7 @@ import { plastic } from '../kit/materials.ts'
 import { spot } from '../kit/room.ts'
 import { tagControl, tagImage } from '../tags.ts'
 import { BASEPLATE_TOP, openBook, pageBaseplate } from './books/book.ts'
-import { assembleFlight } from './books/flight.ts'
+import { assembleFlight, findBookFlight, poseBookFlight } from './books/flight.ts'
 import { type CameraPose, lookAtPose, type PixelFrame, pixelFrame, roomCameraFrom, verticalFovFromHorizontal } from './books/frame.ts'
 import { GLYPH_BACK, GLYPH_CHECK, GLYPH_CHECK_GREEN, GLYPH_INFO, glyphOf, letterTile, STUD_HEIGHT, scoreBox, setGlyph, type TileKit, tileFace, tileKit } from './books/tiles.ts'
 import type { RoomContext } from './index.ts'
@@ -14,6 +14,8 @@ import { buildRotundaView, prepareInfoCenter } from './rotunda.ts'
 
 const REGBOOK_CAMERA: CameraPose = { position: [1.5946, 0.8307, -11.5418], quaternion: [0.00001, 0.99908, 0.04298, -0.00016], verticalFov: verticalFovFromHorizontal(63) }
 const HISTBOOK_CAMERA = roomCameraFrom({ position: [2.479, -0.492, -10.937], quaternion: [-0.00031, 0.99935, 0.00874, 0.03508], verticalFov: verticalFovFromHorizontal(40) })
+const BOOK_OPEN_SECONDS = 1.5
+const BOOK_CLOSE_SECONDS = 1.2
 const REGBOOK_DEPTH = 4.62
 const HISTBOOK_DEPTH = 3.06
 const ALPHABET_COLUMNS = [155, 181, 208, 234]
@@ -116,7 +118,6 @@ const regBookContent = (frame: PixelFrame, kit: TileKit): void => {
   frame.group.add(bookLights(frame, [[437, 256]]))
 }
 
-export const REGBOOK_FLIGHT = 'registration book flight'
 export const BOOK_CURTAIN = 'book curtain'
 
 const curtain = (opacity = 0): THREE.Mesh => {
@@ -132,20 +133,6 @@ const curtain = (opacity = 0): THREE.Mesh => {
   result.position.z = -70
   result.userData.pickThrough = true
   return result
-}
-
-export const buildRegBookFlight = (): THREE.Group => {
-  const frame = pixelFrame(REGBOOK_CAMERA, REGBOOK_DEPTH)
-  const kit = tileKit()
-  regBookContent(frame, kit)
-  frame.group.traverse(object => {
-    delete object.userData.control
-    delete object.userData.image
-  })
-  const root = group(REGBOOK_FLIGHT, {}, [frame.group])
-  root.visible = false
-  runtimes.set(root, { frame, kit, entries: group('entries') })
-  return root
 }
 
 const alphabet = (frame: PixelFrame, kit: TileKit): THREE.Group => {
@@ -237,6 +224,69 @@ export const regBookNameDisplay = (model: THREE.Object3D | null): ((row: number,
       check.visible = name.length > 0
     }
   }
+}
+
+export const regBookFlight = (model: THREE.Object3D | null, opening: boolean) => {
+  const book = findBookFlight(model)
+  if (model == null || book == null) {
+    return null
+  }
+  const desk = model.getObjectByName(REG_BOOK_BODY) ?? null
+  const curtain = model.getObjectByName(BOOK_CURTAIN)
+  const shade = curtain instanceof THREE.Mesh && !Array.isArray(curtain.material) ? curtain.material : null
+  if (shade != null) {
+    shade.opacity = 0
+  }
+  let progress = opening ? 0 : 1
+  poseBookFlight(book, desk, progress)
+  const update = (delta: number, leaving: boolean): boolean => {
+    const next = THREE.MathUtils.clamp(progress + delta / (leaving ? -BOOK_CLOSE_SECONDS : BOOK_OPEN_SECONDS), 0, 1)
+    if (shade != null) {
+      const reading = !leaving && next === 1
+      shade.opacity = THREE.MathUtils.damp(shade.opacity, reading ? 1 : 0, reading ? 5 : 9, delta)
+    }
+    if (progress === next) {
+      return false
+    }
+    progress = next
+    poseBookFlight(book, desk, progress)
+    return leaving && progress === 0
+  }
+  return { update, canPick: () => book.leaf.rotation.y < Math.PI / 2 }
+}
+
+export const regBookChecks = (model: THREE.Object3D | null) => {
+  if (model == null || !runtimes.has(model)) {
+    return null
+  }
+  const tiles = Array.from({ length: 10 }, (_, n) => model.getObjectByName(`check ${n}`))
+  const ray = new THREE.Raycaster()
+  const pointer = new THREE.Vector2()
+  const pick = (camera: THREE.Camera, x: number, y: number): number | null => {
+    ray.setFromCamera(pointer.set(x, y), camera)
+    for (const [row, tile] of tiles.entries()) {
+      if (tile?.visible && ray.intersectObject(tile).length > 0) {
+        return row
+      }
+    }
+    return null
+  }
+  let highlighted: THREE.Mesh | null = null
+  const highlight = (row: number | null): void => {
+    const tile = row == null || row === 0 ? null : tiles[row]
+    const face = tile == null ? null : tileFace(tile)
+    if (face === highlighted) {
+      return
+    }
+    if (highlighted != null) {
+      setGlyph(highlighted, GLYPH_CHECK)
+    }
+    highlighted = face
+    if (face != null) {
+      setGlyph(face, GLYPH_CHECK_GREEN)
+    }
+  }
+  return { pick, highlight }
 }
 
 export const regBookKeyPress = (model: THREE.Object3D | null): ((state: number | null) => void) | null => {

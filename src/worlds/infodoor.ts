@@ -4,7 +4,7 @@ import type { AudioAction } from '../lib/action-types'
 import type { Audio } from '../lib/assets/audio'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent } from '../lib/engine'
-import { cachedWorld, preloadWorld, switchWorld } from '../lib/switch-world'
+import { switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
 import { RotundaWalker } from '../lib/world/rotunda-walker'
 import { World } from '../lib/world/world'
@@ -70,9 +70,6 @@ export class InfoDoor extends World {
     this._walker.onPress = (name, state) => this._building.pressControl(name, state)
     this._walker.onRelease = () => this._building.pointerUp()
     this.motionBlurAlways = this._walker.enabled
-    if (this._walker.enabled && cachedWorld('act1') == null) {
-      preloadWorld({ spawn: 'infocenterExited' })
-    }
 
     this._building.onButtonClicked = buttonName => {
       this.stopLine()

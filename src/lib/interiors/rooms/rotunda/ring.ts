@@ -5,6 +5,7 @@ import { cylinder, merge, ring, roundedBox, transform } from '../../kit/geometry
 import { decal, plastic } from '../../kit/materials.ts'
 import { compensateLightScale, point } from '../../kit/room.ts'
 import { buildCabin, CABIN_CENTER, CABIN_DOOR_ANGLE, CABIN_DOOR_HEIGHT, CABIN_RADIUS, CABIN_SHELL } from '../elevator/cabin.ts'
+import { revolvingGlass } from './door-glass.ts'
 import { BLUE, floorEmblem, shadeLamp } from './parts.ts'
 
 export type RingView = 'infodoor' | 'elevbott'
@@ -236,12 +237,17 @@ const doorstep = (center: number, radius: number): THREE.Group => {
   return result
 }
 
-const doorWing = (length: number, height: number, pane: THREE.MeshPhysicalMaterial): THREE.Group => {
+const doorWing = (length: number, height: number): THREE.Group => {
   const wing = group('wing')
   const frame = plastic('#5e0810', { roughness: 0.35 })
   const bar = 0.07
   wing.add(mesh(merge([transform(roundedBox(bar, height, bar, 0.015), { z: length - bar / 2, y: height / 2 }), transform(roundedBox(bar, bar, length, 0.015), { z: length / 2, y: height - bar / 2 }), transform(roundedBox(bar, bar * 1.4, length, 0.015), { z: length / 2, y: bar * 0.7 })]), frame))
-  wing.add(mesh(transform(new THREE.PlaneGeometry(length - bar, height - bar * 2.4), { ry: Math.PI / 2 }), pane, { y: height / 2 + bar * 0.2, z: length / 2 }))
+  const width = length - bar
+  const clearHeight = height - bar * 2.4
+  const pane = revolvingGlass(width, clearHeight)
+  const glass = mesh(roundedBox(0.055, clearHeight, width, 0.012), pane, { y: height / 2 + bar * 0.2, z: length / 2 }, pane.name)
+  glass.castShadow = false
+  wing.add(glass)
   return wing
 }
 
@@ -292,9 +298,9 @@ export const doorSector = (controls: Map<string, THREE.Object3D>, ceiling: Ceili
   const door = group('Door_Ctl', { z: center })
   const rotor = group(DOOR_ROTOR, { ry: DOOR_REST })
   const wingHeight = HEIGHT - 0.55
-  const pane = new THREE.MeshPhysicalMaterial({ color: '#edfaff', transmission: 0.97, thickness: 0.045, ior: 1.5, roughness: 0.055, side: THREE.DoubleSide })
+  const template = doorWing(1.12, wingHeight)
   for (let n = 0; n < 4; ++n) {
-    const wing = doorWing(1.12, wingHeight, pane)
+    const wing = template.clone()
     wing.rotation.y = (n * Math.PI) / 2
     rotor.add(wing)
   }

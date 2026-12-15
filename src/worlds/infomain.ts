@@ -71,8 +71,6 @@ import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type NormalizedRect, normalizePoint, normalizeRect, type Timeout } from '../lib/engine'
 import { act23Tips, bricksterDialogues, leaveDialogues, mapAnnouncements, returnDialogues } from '../lib/infocenter-content'
 import { infoEntry, infoReturnRule } from '../lib/infocenter-rules'
-import { type BookFlight, findBookFlight, poseBookFlight } from '../lib/interiors/rooms/books/flight.ts'
-import { REGBOOK_FLIGHT, regBookNameDisplay } from '../lib/interiors/rooms/books.ts'
 import { BIG_INFO_BLINK, REG_BOOK_BODY } from '../lib/interiors/rooms/rotunda/infomain.ts'
 import { radio } from '../lib/radio'
 import { type PlayerCharacter, PlayerCharacters } from '../lib/save-game'
@@ -112,7 +110,6 @@ type NoSelectedCharacter = {
   readonly state: 'idle'
 }
 const BOOK_HIGHLIGHT_DURATION = 350
-const BOOK_FLIGHT_SECONDS = 1.5
 const IdleState: NoSelectedCharacter = { state: 'idle' }
 
 type SelectedCharacter = {
@@ -175,7 +172,6 @@ export class InfoMain extends World {
   private _bookPresentation: MovieSprite | null = null
   private _bookTimeout: Timeout | null = null
   private _bookResolve: (() => void) | null = null
-  private _bookFlight: { book: BookFlight; elapsed: number; resolve: () => void } | null = null
 
   private nextDialogue = <T>(name: string, entries: readonly T[]): T => {
     const index = this._dialogueIndices.get(name) ?? 0
@@ -314,15 +310,14 @@ export class InfoMain extends World {
     engine.currentSaveGame.savedPreviousArea = getPreviousWorldName()
     infocenterState.state = 'selectedSave'
     engine.input.disable()
-    const action = engine.currentSaveGame.act === 1 ? InfoActions.GoTo_RegBook : InfoActions.GoTo_RegBook_Red
-    const generation = this._scriptGeneration
     if (this._building.hasInterior) {
-      await this.flyBook()
-      if (generation === this._scriptGeneration && engine.currentWorld === this) {
-        void switchWorld('regbook', { transition: this._bookFlight == null ? 'mosaic' : 'seamless' })
+      if (await this.wait(0)) {
+        void switchWorld('regbook', { transition: 'seamless' })
       }
       return
     }
+    const action = engine.currentSaveGame.act === 1 ? InfoActions.GoTo_RegBook : InfoActions.GoTo_RegBook_Red
+    const generation = this._scriptGeneration
     const movie = await MovieSprite.create(action.children[1], -0.2)
     if (generation !== this._scriptGeneration || engine.currentWorld !== this) {
       return
@@ -602,14 +597,14 @@ export class InfoMain extends World {
     const state = infocenterState.state
     this._building.activate(composer)
     super.activate(composer)
-    if (this._building.hasInterior && engine.currentSaveGame.act === 1) {
-      preloadWorld('regbook')
-    }
     this._walker.activate()
+    if (this._building.hasInterior) {
+      preloadWorld('regbook', true)
+    }
     this.preloadLikelyActions()
-    this.resetBookFlight()
     this.stopCurrentAction()
     if (state === 'selectedSave') {
+      this._dialogueIndices.clear()
       if (engine.currentSaveGame.act === 2) {
         discardWorld('act2')
       } else if (engine.currentSaveGame.act === 3) {
@@ -844,41 +839,6 @@ export class InfoMain extends World {
     }
   }
 
-  private flyBook(): Promise<void> {
-    const root = this._building.interior.model?.getObjectByName(REGBOOK_FLIGHT) ?? null
-    const book = findBookFlight(root)
-    if (root == null || book == null) {
-      return Promise.resolve()
-    }
-    const names = regBookNameDisplay(root)
-    const saved = engine.saveGameNames
-    for (let row = 0; row < 10; ++row) {
-      names?.(row, row > 0 && row <= saved.length ? saved[row - 1] : '')
-    }
-    this._bookWiggle = null
-    root.visible = true
-    poseBookFlight(book, this._interiorBook, 0)
-    if (this._interiorBook != null) {
-      this._interiorBook.visible = false
-    }
-    return new Promise(resolve => {
-      this._bookFlight = { book, elapsed: 0, resolve }
-    })
-  }
-
-  private resetBookFlight(): void {
-    const flight = this._bookFlight
-    this._bookFlight = null
-    flight?.resolve()
-    const root = this._building.interior.model?.getObjectByName(REGBOOK_FLIGHT)
-    if (root != null) {
-      root.visible = false
-    }
-    if (this._interiorBook != null) {
-      this._interiorBook.visible = true
-    }
-  }
-
   private wiggleBook(delta: number): void {
     if (this._bookWiggle == null) {
       return
@@ -929,15 +889,6 @@ export class InfoMain extends World {
       }
     }
     this.wiggleBook(delta)
-    const flight = this._bookFlight
-    if (flight != null) {
-      flight.elapsed += delta
-      const progress = Math.min(1, flight.elapsed / BOOK_FLIGHT_SECONDS)
-      poseBookFlight(flight.book, this._interiorBook, progress)
-      if (progress >= 1) {
-        flight.resolve()
-      }
-    }
     if (this._interiorBigInfoBlink != null) {
       this._interiorBigInfoBlink.visible = this._bigInfoBlink != null && this._blinkDown
     }

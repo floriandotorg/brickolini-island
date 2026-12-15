@@ -1,4 +1,4 @@
-import * as THREE from 'three'
+import type * as THREE from 'three'
 import { InformationCenter_Music } from '../actions/jukebox'
 import {
   _StartUp,
@@ -40,17 +40,14 @@ import type { Control } from '../lib/assets/control'
 import { createTexture } from '../lib/assets/texture'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type Sentinel } from '../lib/engine'
-import { type BookFlight, findBookFlight, poseBookFlight } from '../lib/interiors/rooms/books/flight.ts'
-import { BOOK_CURTAIN, regBookKeyPress, regBookNameDisplay } from '../lib/interiors/rooms/books.ts'
-import { REG_BOOK_BODY } from '../lib/interiors/rooms/rotunda/infomain.ts'
+import { regBookChecks, regBookFlight, regBookKeyPress, regBookNameDisplay } from '../lib/interiors/rooms/books.ts'
 import { getScoreHistory } from '../lib/score-history.ts'
 import { infocenterState } from '../lib/session-state.ts'
-import { switchWorld } from '../lib/switch-world'
+import { getPreviousWorldName, switchWorld } from '../lib/switch-world'
 import { Building } from '../lib/world/building'
 import type { Character } from '../lib/world/character'
 import { World } from '../lib/world/world'
 
-const BOOK_CLOSE_SECONDS = 1.2
 const CHAR_WIDTH = 23
 const ROW_HEIGHT = 27
 const X_OFFSET = 343
@@ -166,8 +163,9 @@ export class RegBook extends World {
   private _musicSentinel: Sentinel | null = null
   private _dialogueAbort: AbortController | null = null
   private _dialogueResolve: (() => void) | null = null
-  private _closing: { book: BookFlight; elapsed: number } | null = null
-  private _curtain: THREE.Material | null = null
+  private _checks: ReturnType<typeof regBookChecks> = null
+  private _hovered: number | null = null
+  private _flight: ReturnType<typeof regBookFlight> = null
 
   constructor() {
     super('regbook')
@@ -189,6 +187,7 @@ export class RegBook extends World {
     this._infoman = await this.getCharacter('infoman')
     this._names = []
     const display3d = regBookNameDisplay(this._building.interior.model)
+    this._checks = regBookChecks(this._building.interior.model)
     this._pressKey3d = regBookKeyPress(this._building.interior.model)
     for (let n = 0; n < 10; ++n) {
       const controlName = `Check${n}_Ctl`
@@ -207,7 +206,7 @@ export class RegBook extends World {
       const check = /^Check([0-9])_Ctl$/.exec(buttonName)
       if (check != null) {
         const row = Number(check[1])
-        this.loadSave(this._names[row].name)
+        this.loadSave(row === 0 ? this._names[0].name : (engine.saveGameNames[row - 1] ?? ''))
         return true
       }
       const state = event.state
@@ -234,9 +233,10 @@ export class RegBook extends World {
     if (name.length === 0 || this._leaving) {
       return
     }
-    getScoreHistory().update(engine.currentSaveGame)
     if (engine.currentSaveGame.isUnloaded || name !== engine.currentSaveGame.name) {
       engine.loadSaveGame(name)
+    } else {
+      getScoreHistory().update(engine.currentSaveGame)
     }
     this.leave('selectedSave')
   }
@@ -249,13 +249,11 @@ export class RegBook extends World {
     this._idleTimer = null
     this.stopDialogue()
     infocenterState.state = state
-    const book = findBookFlight(this._building.interior.model)
-    if (book == null) {
+    if (this._flight == null) {
       void switchWorld({ ending: null })
       return
     }
     engine.holdInput()
-    this._closing = { book, elapsed: 0 }
   }
 
   private resetIdleTimer = (): void => {
@@ -318,16 +316,9 @@ export class RegBook extends World {
     this._building.activate(composer)
     super.activate(composer)
     this._leaving = false
-    this._closing = null
-    const curtain = this._building.interior.model?.getObjectByName(BOOK_CURTAIN)
-    this._curtain = curtain instanceof THREE.Mesh && !Array.isArray(curtain.material) ? curtain.material : null
-    if (this._curtain != null) {
-      this._curtain.opacity = 0
-    }
-    const book = findBookFlight(this._building.interior.model)
-    if (book != null) {
-      poseBookFlight(book, null, 1)
-    }
+    this._hovered = null
+    this._checks?.highlight(null)
+    this._flight = regBookFlight(this._building.interior.model, getPreviousWorldName() === 'infomain')
     this._highLightSprite.visible = false
     this.resetIdleTimer()
     getScoreHistory().update(engine.currentSaveGame)
@@ -349,11 +340,27 @@ export class RegBook extends World {
     super.deactivate()
   }
 
+  public override pointerMove(event: NormalizedMouseEvent): void {
+    if (this._leaving || this._checks == null || this._flight?.canPick() === false) {
+      return
+    }
+    this._hovered = this._checks.pick(this.camera, event.ndcX, event.ndcY)
+    this._checks.highlight(this._hovered)
+    if (this._hovered === 0) {
+      this._highLightSprite.visible = true
+    }
+  }
+
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {
-    if (this._leaving) {
+    if (this._leaving || this._flight?.canPick() === false) {
       return
     }
     this.resetIdleTimer()
+    this.pointerMove(event)
+    if (this._hovered != null) {
+      this._building.pressControl(`Check${this._hovered}_Ctl`, 1)
+      return
+    }
     if (this._building.pointerDown(event)) {
       return
     }
@@ -374,6 +381,7 @@ export class RegBook extends World {
   }
 
   public override escape(): boolean {
+    this._flight = null
     this._leaving = true
     this._idleTimer = null
     this.stopDialogue()
@@ -408,18 +416,8 @@ export class RegBook extends World {
 
   public override update(delta: number): void {
     super.update(delta)
-    const closing = this._closing
-    if (this._curtain != null) {
-      this._curtain.opacity = THREE.MathUtils.damp(this._curtain.opacity, closing == null ? 1 : 0, closing == null ? 5 : 9, delta)
-    }
-    if (closing != null) {
-      closing.elapsed += delta
-      const progress = Math.max(0, 1 - closing.elapsed / BOOK_CLOSE_SECONDS)
-      poseBookFlight(closing.book, this._building.interior.model?.getObjectByName(REG_BOOK_BODY) ?? null, progress)
-      if (progress <= 0) {
-        this._closing = null
-        void switchWorld({ ending: null }, { transition: 'seamless' })
-      }
+    if (this._flight?.update(delta, this._leaving)) {
+      void switchWorld({ ending: null }, { transition: 'seamless' })
     }
     if (this._idleTimer != null && !this._leaving && engine.elapsedTimeMilliseconds - this._idleTimer >= 30_000) {
       this._idleTimer = null
@@ -428,7 +426,7 @@ export class RegBook extends World {
     if (this._pressKey3d != null) {
       this._pressKey3d(this._building.getControl('Alphabet_Ctl')?.pressed === true ? this._pressedKey : null)
     }
-    if (this._highlightBlink.resetExpired() && this._names[0].name.length > 0) {
+    if (this._highlightBlink.resetExpired() && this._names[0].name.length > 0 && this._hovered !== 0) {
       this._highLightSprite.visible = !this._highLightSprite.visible
     }
   }
