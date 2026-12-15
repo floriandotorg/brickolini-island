@@ -5,15 +5,16 @@ export const NEEDLE_NAME = 'elevator needle'
 export const FLOOR_MARKER = 'floor marker'
 
 export const FLOOR_HEIGHTS = [RIDE_BASE_HEIGHT, 12.38, 19.4375] as const
-const NEEDLE_ANGLES = [-1.17, 0, 1.17] as const
+export const GAUGE_RAYS = 7
 
-const needleAngle = (height: number): number => {
-  if (height <= FLOOR_HEIGHTS[1]) {
-    const t = Math.min(1, Math.max(0, (height - FLOOR_HEIGHTS[0]) / (FLOOR_HEIGHTS[1] - FLOOR_HEIGHTS[0])))
-    return NEEDLE_ANGLES[0] + (NEEDLE_ANGLES[1] - NEEDLE_ANGLES[0]) * t
+export const gaugeAngle = (floorIndex: number): number => ((floorIndex - 1) * 2 * Math.PI) / GAUGE_RAYS
+
+const floorIndex = (height: number): number => {
+  const [ground, middle, deck] = FLOOR_HEIGHTS
+  if (height <= middle) {
+    return Math.max(0, (height - ground) / (middle - ground))
   }
-  const t = Math.min(1, (height - FLOOR_HEIGHTS[1]) / (FLOOR_HEIGHTS[2] - FLOOR_HEIGHTS[1]))
-  return NEEDLE_ANGLES[1] + (NEEDLE_ANGLES[2] - NEEDLE_ANGLES[1]) * t
+  return 1 + Math.min(1, (height - middle) / (deck - middle))
 }
 
 export const syncRideCabin = (model: THREE.Object3D, cameraHeight: number): void => {
@@ -24,7 +25,7 @@ export const syncRideCabin = (model: THREE.Object3D, cameraHeight: number): void
 export const showCabinHeight = (model: THREE.Object3D, cameraHeight: number): void => {
   const needle = model.getObjectByName(NEEDLE_NAME)
   if (needle != null) {
-    needle.rotation.z = needleAngle(cameraHeight)
+    needle.rotation.z = gaugeAngle(floorIndex(cameraHeight))
   }
   const nearest = FLOOR_HEIGHTS.reduce((best, height, index) => (Math.abs(height - cameraHeight) < Math.abs(FLOOR_HEIGHTS[best] - cameraHeight) ? index : best), 0)
   for (let n = 0; n < FLOOR_HEIGHTS.length; ++n) {

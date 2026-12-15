@@ -6,7 +6,7 @@ import { captureOwnWalls, keepIndoors } from '../../kit/indoor.ts'
 import { decal, emissive, paint, plastic, resetMaterialCache } from '../../kit/materials.ts'
 import { spot } from '../../kit/room.ts'
 import { tagControl } from '../../tags.ts'
-import { FLOOR_MARKER, NEEDLE_NAME } from '../elevator-sync.ts'
+import { FLOOR_HEIGHTS, FLOOR_MARKER, GAUGE_RAYS, gaugeAngle, NEEDLE_NAME, RIDE_BASE_HEIGHT, showCabinHeight } from '../elevator-sync.ts'
 import { cabinView } from './view.ts'
 
 export const CABIN_EYE = 1.5
@@ -70,31 +70,23 @@ const gaugeFace = (): THREE.Texture =>
     face.addColorStop(1, '#d2a812')
     context.fillStyle = face
     context.beginPath()
-    context.ellipse(cx, cy, width / 2, height, 0, Math.PI, 0)
+    context.arc(cx, cy, height, Math.PI, 0)
     context.fill()
     context.fillStyle = 'rgba(70,60,10,0.12)'
-    for (let n = 0; n < 7; ++n) {
-      const angle = Math.PI + ((n + 0.5) * Math.PI) / 7
+    for (let n = 0; n < GAUGE_RAYS; ++n) {
+      const angle = Math.PI + ((n + 0.5) * Math.PI) / GAUGE_RAYS
       context.beginPath()
       context.moveTo(cx, cy)
-      context.ellipse(cx, cy, width * 0.48, height * 0.95, 0, angle - 0.1, angle + 0.1)
+      context.arc(cx, cy, height * 0.95, angle - 0.1, angle + 0.1)
       context.closePath()
       context.fill()
     }
-    context.fillStyle = '#111114'
-    context.beginPath()
-    context.ellipse(cx, cy, width * 0.11, height * 0.2, 0, Math.PI, 0)
-    context.fill()
   })
 
-const archShape = (left: number, right: number, base: number, top: number): THREE.Shape => {
-  const cx = (left + right) / 2
-  const rx = (right - left) / 2
-  const ry = top - base
+const semicircle = (base: number, radius: number): THREE.Shape => {
   const shape = new THREE.Shape()
-  shape.moveTo(right, base)
-  shape.absellipse(cx, base, rx, ry, 0, Math.PI, false, 0)
-  shape.lineTo(right, base)
+  shape.absarc(0, base, radius, 0, Math.PI, false)
+  shape.lineTo(radius, base)
   return shape
 }
 
@@ -102,47 +94,41 @@ const gauge = (): THREE.Group => {
   const result = group('gauge')
   const blue = plastic(BLUE, { roughness: 0.3 })
   const front = WALL - 0.12
-  const outerLeft = at(452, 0, front).x
-  const outerRight = at(190, 0, front).x
   const base = at(320, 128, front).y
-  const top = at(320, 30, front).y
-  const housing = extrude(archShape(outerLeft, outerRight, base, top), 0.12, 0.03, 48)
-  housing.translate(0, 0, -0.12)
-  result.add(mesh(housing, blue, { z: WALL }, 'gauge housing'))
+  const radius = 0.34
+  const outer = radius + 0.055
+  const housing = extrude(semicircle(base, outer), 0.12, 0.01, 48)
+  result.add(mesh(housing, blue, { z: front }, 'gauge housing'))
   const baseBottom = at(320, 142, front).y
-  result.add(mesh(roundedBox(outerRight - outerLeft + 0.02, base - baseBottom, 0.16, 0.02), blue, { y: (base + baseBottom) / 2, z: WALL - 0.08 }, 'gauge base'))
-  const faceLeft = at(425, 0, front).x
-  const faceRight = at(215, 0, front).x
-  const faceTop = at(320, 52, front).y
-  const face = new THREE.PlaneGeometry(faceRight - faceLeft, faceTop - base)
-  result.add(mesh(face, decal(gaugeFace(), { roughness: 0.4 }), { y: (faceTop + base) / 2, z: WALL - 0.125, ry: Math.PI }, 'gauge face'))
-  const hub = at(322, 116)
-  const markers: [number, number, number][] = [
-    [248, 90, -0.95],
-    [320, 62, 0],
-    [393, 90, 0.95],
-  ]
-  for (const [n, [px, py, tilt]] of markers.entries()) {
-    const position = at(px, py, WALL - 0.13)
-    const marker = group(`${FLOOR_MARKER} ${n + 1}`, { x: position.x, y: position.y, z: position.z, rz: tilt })
+  result.add(mesh(roundedBox(outer * 2 + 0.06, base - baseBottom, 0.16, 0.02), blue, { y: (base + baseBottom) / 2, z: WALL - 0.08 }, 'gauge base'))
+  const face = new THREE.PlaneGeometry(radius * 2, radius)
+  result.add(mesh(face, decal(gaugeFace(), { roughness: 0.4 }), { y: base + radius / 2, z: front - 0.001, ry: Math.PI }, 'gauge face'))
+  const z = WALL - 0.145
+  const markerRadius = radius - 0.09
+  for (let n = 0; n < FLOOR_HEIGHTS.length; ++n) {
+    const rz = gaugeAngle(n)
+    const marker = group(`${FLOOR_MARKER} ${n + 1}`, { x: -markerRadius * Math.sin(rz), y: base + markerRadius * Math.cos(rz), z, rz })
     marker.add(mesh(roundedBox(0.035, 0.08, 0.03, 0.008), plastic('#1f7a2a', { roughness: 0.35 })))
     const lit = mesh(roundedBox(0.04, 0.085, 0.032, 0.008), emissive('#56ff4a', 2.2), {}, 'lit')
-    lit.visible = n === 0
     marker.add(lit)
     result.add(marker)
   }
-  const needle = group(NEEDLE_NAME, { x: hub.x, y: hub.y, z: WALL - 0.14, rz: -1.17 })
+  const needle = group(NEEDLE_NAME, { y: base, z })
+  const tip = markerRadius - 0.07
+  const neck = tip - 0.065
   const arrow = polygon([
-    [-0.018, 0],
-    [0.018, 0],
-    [0.018, 0.13],
-    [0.045, 0.13],
-    [0, 0.2],
-    [-0.045, 0.13],
-    [-0.018, 0.13],
+    [-0.016, 0.025],
+    [0.016, 0.025],
+    [0.016, neck],
+    [0.042, neck],
+    [0, tip],
+    [-0.042, neck],
+    [-0.016, neck],
   ])
-  needle.add(mesh(extrude(arrow, 0.02, 0.004), plastic('#c2141a', { roughness: 0.3 }), { z: -0.02 }))
-  result.add(needle)
+  needle.add(mesh(extrude(arrow, 0.03, 0.004), plastic('#c2141a', { roughness: 0.3 }), { z: -0.015 }))
+  const hub = extrude(semicircle(base - 0.016, 0.066), 0.02, 0.008)
+  result.add(needle, mesh(hub, plastic('#111114'), { z: z - 0.035 }, 'gauge hub'))
+  showCabinHeight(result, RIDE_BASE_HEIGHT)
   return result
 }
 
