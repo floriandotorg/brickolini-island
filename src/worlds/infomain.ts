@@ -768,7 +768,6 @@ export class InfoMain extends World {
             const leaving = destination.destination != null
             infocenterState.state = leaving ? 'selectedCharacterAndDestination' : 'notRegistered'
             if (leaving) {
-              engine.captureMouseAfterTeleport()
               engine.input.disable()
               engine.input.allowSpaceWhileDisabled = true
             }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { needsCaptureHint, requestCapture } from '../src/lib/pointer-capture.ts'
+import { moveCursor, needsCaptureHint, pointerMode, requestCapture } from '../src/lib/pointer-capture.ts'
 
 const walking = { mouseWasd: true, vehicleMode: false, locked: false, finePointer: true }
 
@@ -74,4 +74,20 @@ test('browsers that answer with events are followed through those events', async
   assert.equal(await requestCapture(denyingTarget, denied.events, () => denied.state.locked), false)
   const silent = page()
   assert.equal(await requestCapture({ requestPointerLock: (): undefined => undefined }, silent.events, () => silent.state.locked, 20), false)
+})
+
+test('WASD keeps capture while walking, entering a room, driving and returning outside', () => {
+  assert.equal(pointerMode(false, true, false), 'native')
+  assert.equal(pointerMode(false, false, false), 'native')
+  assert.equal(pointerMode(true, true, false), 'crosshair')
+  assert.equal(pointerMode(true, false, false), 'cursor')
+  assert.equal(pointerMode(true, true, true), 'cursor')
+  assert.equal(pointerMode(true, true, false), 'crosshair')
+})
+
+test('relative mouse motion stays within the canvas and reverses immediately at an edge', () => {
+  const size = { width: 800, height: 600 }
+  const corner = moveCursor({ x: 400, y: 300 }, { movementX: 500, movementY: -500 }, size)
+  assert.deepEqual(corner, { x: 799, y: 0 })
+  assert.deepEqual(moveCursor(corner, { movementX: -10, movementY: 15 }, size), { x: 789, y: 15 })
 })

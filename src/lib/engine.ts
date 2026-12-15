@@ -15,7 +15,7 @@ import { InputManager } from './input.ts'
 import { MobileControls } from './mobile-controls.ts'
 import { getMobileViewport } from './mobile-layout.ts'
 import { PlayerDirectory } from './player-directory.ts'
-import { needsCaptureHint, requestCapture } from './pointer-capture.ts'
+import { moveCursor, needsCaptureHint, pointerMode, requestCapture } from './pointer-capture.ts'
 import { isPlayerCharacter, SaveGame } from './save-game'
 import { getScoreHistory } from './score-history.ts'
 import { resetSession } from './session-state.ts'
@@ -131,9 +131,8 @@ export type NormalizedMouseEvent = {
   ndcY: number
 }
 
-const createNormalizedMouseEvent = (event: MouseEvent, canvas: HTMLCanvasElement): NormalizedMouseEvent => {
-  const rect = canvas.getBoundingClientRect()
-  const [ndcX, ndcY] = normalizePoint(event.clientX - rect.left, event.clientY - rect.top, [rect.width, rect.height])
+const createNormalizedMouseEvent = (x: number, y: number, rect: DOMRect): NormalizedMouseEvent => {
+  const [ndcX, ndcY] = normalizePoint(x, y, [rect.width, rect.height])
   const [normalizedX, normalizedY] = screenToContentNDC(ndcX, ndcY, rect.width, rect.height)
 
   return { normalizedX, normalizedY, ndcX, ndcY }
@@ -168,10 +167,13 @@ class Engine {
   private _cancelPointer = () => this.input.clear()
   private readonly _crosshair = Object.assign(document.createElement('div'), { id: 'crosshair' })
   private readonly _captureHint = Object.assign(document.createElement('div'), { id: 'capture-hint', textContent: 'Click to play' })
+  private readonly _cursor = Object.assign(document.createElement('div'), { id: 'game-cursor', hidden: true })
+  private _cursorPoint = { x: 0, y: 0 }
+  private _pointerMode: ReturnType<typeof pointerMode> = 'native'
   private _crosshairFrame = 0
 
   private _updateCrosshair(): void {
-    if (document.pointerLockElement !== this._canvas) {
+    if (this._pointerMode !== 'crosshair') {
       this._crosshair.classList.remove('active')
       return
     }
@@ -183,52 +185,49 @@ class Engine {
 
   private _updateMouseControls(): void {
     const previous = this.input.mouseWasd
-    this.input.mouseWasd = getSettings().mouseWasd && !this.paused && this._state === 'game' && !this.input.inputDisabled && !this.input.buttonDownActsAsSpace && !this.isPresenting && this._worldReady && (this._world?.canMouseLook ?? false)
+    const capture = getSettings().mouseWasd && !this.paused && !this.isPresenting
+    this.input.mouseWasd = capture && this._state === 'game' && !this.input.inputDisabled && !this.input.buttonDownActsAsSpace && this._worldReady && (this._world?.canMouseLook ?? false)
     this.input.vehicleMode = this.input.mouseWasd && (this._world?.drivingVehicle ?? false)
     if (previous !== this.input.mouseWasd) {
       this.input.clear()
     }
-    this._crosshair.classList.toggle('suspended', !this.input.mouseWasd)
-    this._captureHint.classList.toggle('visible', needsCaptureHint({ mouseWasd: this.input.mouseWasd, vehicleMode: this.input.vehicleMode, locked: document.pointerLockElement === this._canvas, finePointer: this._mousePointer }))
-    this._holdsPointerLockForTeleport &&= !(this._worldReady && (this._world?.canNavigate ?? false))
-    if (!this._keepsPointerLock && document.pointerLockElement === this._canvas) {
-      this._resumePointerLock = true
-      this._exitingPointerLock = true
+    const locked = document.pointerLockElement === this._canvas
+    const mode = pointerMode(capture && locked, this.input.mouseWasd, this.input.vehicleMode)
+    if (mode !== this._pointerMode) {
+      if (mode === 'cursor') {
+        const rect = this._canvas.getBoundingClientRect()
+        if (this._pointerMode === 'crosshair') {
+          this._cursorPoint = { x: rect.width / 2, y: rect.height / 2 }
+        }
+        this._positionCursor(rect)
+      }
+      this._pointerMode = mode
+      this._crosshair.classList.toggle('visible', mode === 'crosshair')
+    }
+    this._cursor.hidden = mode !== 'cursor' || this._state !== 'game' || !this._worldReady || this.input.buttonDownActsAsSpace || this._canvas.style.cursor === 'none'
+    this._captureHint.classList.toggle('visible', needsCaptureHint({ mouseWasd: this.input.mouseWasd, vehicleMode: this.input.vehicleMode, locked, finePointer: this._mousePointer }))
+    if (locked && !capture) {
       document.exitPointerLock()
-    } else if (this._resumePointerLock && this.input.mouseWasd && !this.input.vehicleMode && this._keepsPointerLock && document.pointerLockElement == null) {
-      this._resumePointerLock = false
-      this._requestPointerLock()
     }
   }
 
-  private _resumePointerLock = false
-  private _exitingPointerLock = false
-
-  private _requestPointerLock(): void {
-    void requestCapture(this._canvas, document, () => document.pointerLockElement === this._canvas).then(captured => {
-      if (!captured) {
-        this._resumePointerLock = false
-        this._holdsPointerLockForTeleport = false
-        this._updateMouseControls()
-      }
-    })
+  private _positionCursor(rect: DOMRect, movement: Pick<MouseEvent, 'movementX' | 'movementY'> = { movementX: 0, movementY: 0 }): void {
+    this._cursorPoint = moveCursor(this._cursorPoint, movement, rect)
+    this._cursor.style.left = `${rect.left + this._cursorPoint.x}px`
+    this._cursor.style.top = `${rect.top + this._cursorPoint.y}px`
   }
 
   private _mousePointer = matchMedia('(pointer: fine)').matches
-  private _holdsPointerLockForTeleport = false
 
-  public captureMouseAfterTeleport(): void {
-    if (!this._mousePointer || !getSettings().mouseWasd || document.pointerLockElement === this._canvas) {
+  private _requestPointerLock(event?: MouseEvent): void {
+    if (!this._mousePointer || !getSettings().mouseWasd || this.paused || this.isPresenting || document.pointerLockElement != null) {
       return
     }
-    this._holdsPointerLockForTeleport = true
-    this._requestPointerLock()
+    const rect = this._canvas.getBoundingClientRect()
+    this._cursorPoint = event ? { x: event.clientX - rect.left, y: event.clientY - rect.top } : { x: rect.width / 2, y: rect.height / 2 }
+    void requestCapture(this._canvas, document, () => document.pointerLockElement === this._canvas)
   }
 
-  private get _keepsPointerLock(): boolean {
-    const loading = !this._worldReady || this._state === 'transition'
-    return getSettings().mouseWasd && !this.paused && !this.isPresenting && (loading || this._holdsPointerLockForTeleport || (this._world?.canNavigate ?? false)) && !(this._world?.drivingVehicle ?? false)
-  }
   public readonly music = new BackgroundMusic<AudioAction>(action => this.getAudio(action, 'music'))
   private readonly _pauseReasons = new Set<string>()
   private _elapsed = 0
@@ -389,6 +388,9 @@ class Engine {
         this._cutsceneVideo.pause()
       }
     } else {
+      if (this.hasWorld && (reason === 'settings' || reason === 'manual')) {
+        this._requestPointerLock()
+      }
       void this._audioListener.context.resume()
       for (const video of this._pausedVideos) {
         void video.play()
@@ -505,7 +507,7 @@ class Engine {
       throw new Error('Canvas not found')
     }
     this._canvas = canvas
-    canvas.after(this._crosshair, this._captureHint)
+    canvas.after(this._crosshair, this._cursor, this._captureHint)
 
     this._renderer = new THREE.WebGLRenderer({
       canvas,
@@ -539,14 +541,20 @@ class Engine {
       const ndcY = ((normalizedY - bounds.bottom) / (bounds.top - bounds.bottom)) * 2 - 1
       this._world?.gesture(kind, { normalizedX, normalizedY, ndcX, ndcY })
     }
-    const point = (event: PointerEvent) => {
-      const normalized = createNormalizedMouseEvent(event, this._canvas)
-      return { x: (normalized.normalizedX + 1) * 320, y: (1 - normalized.normalizedY) * 240 }
-    }
+    const point = (normalized: NormalizedMouseEvent) => ({ x: (normalized.normalizedX + 1) * 320, y: (1 - normalized.normalizedY) * 240 })
     this._renderer.xr.enabled = true
     void this._setupVrButton()
 
-    const pointerEvent = (event: PointerEvent): NormalizedMouseEvent => (document.pointerLockElement === canvas ? { normalizedX: 0, normalizedY: 0, ndcX: 0, ndcY: 0 } : createNormalizedMouseEvent(event, canvas))
+    const pointerEvent = (event: MouseEvent): NormalizedMouseEvent => {
+      if (this._pointerMode === 'crosshair') {
+        return { normalizedX: 0, normalizedY: 0, ndcX: 0, ndcY: 0 }
+      }
+      const rect = canvas.getBoundingClientRect()
+      if (this._pointerMode === 'cursor') {
+        return createNormalizedMouseEvent(this._cursorPoint.x, this._cursorPoint.y, rect)
+      }
+      return createNormalizedMouseEvent(event.clientX - rect.left, event.clientY - rect.top, rect)
+    }
     let activePointer: number | null = null
     let lastPointerEvent: NormalizedMouseEvent | null = null
     const cancelPointer = () => {
@@ -558,37 +566,36 @@ class Engine {
       this.input.clear()
     }
     const releasePointer = () => {
-      this._resumePointerLock = false
-      this._holdsPointerLockForTeleport = false
       cancelPointer()
       if (document.pointerLockElement === canvas) {
         document.exitPointerLock()
       }
     }
     document.addEventListener('pointerlockchange', () => {
-      const locked = document.pointerLockElement === canvas
-      document.body.classList.toggle('mouse-look', locked)
-      if (!locked) {
+      if (document.pointerLockElement !== canvas) {
         this._ignoreEscapeUntil = performance.now() + 200
-        this._resumePointerLock &&= this._exitingPointerLock
-        this._holdsPointerLockForTeleport &&= this._exitingPointerLock
-        this._exitingPointerLock = false
       }
-      if (activePointer != null && lastPointerEvent != null) {
-        this._world?.pointerUp(lastPointerEvent)
-      }
-      this.input.clear()
-      activePointer = null
-      lastPointerEvent = null
+      cancelPointer()
       this._updateMouseControls()
     })
+    const movePointer = (event: MouseEvent) => {
+      lastPointerEvent = pointerEvent(event)
+      if (!this.paused && !this.input.inputDisabled && !this.input.buttonDownActsAsSpace && this._state === 'game') {
+        this._world?.pointerMove(lastPointerEvent)
+        this.input.pointerMove(point(lastPointerEvent))
+      }
+    }
     document.addEventListener('mousemove', event => {
-      if (document.pointerLockElement === canvas) {
+      if (this._pointerMode === 'crosshair') {
         this.input.mouseMove(event.movementX, event.movementY)
+      } else if (this._pointerMode === 'cursor' && !this._cursor.hidden) {
+        const rect = canvas.getBoundingClientRect()
+        this._positionCursor(rect, event)
+        movePointer(event)
       }
     })
     this._cancelPointer = cancelPointer
-    window.addEventListener('resize', releasePointer)
+    window.addEventListener('resize', cancelPointer)
     canvas.addEventListener('pointerdown', event => {
       canvas.focus({ preventScroll: true })
       this._mousePointer = event.pointerType === 'mouse'
@@ -600,6 +607,7 @@ class Engine {
       }
       event.preventDefault()
       if (this.input.buttonDownActsAsSpace) {
+        this._requestPointerLock(event)
         if (this._state === 'cutscene') {
           this.skipCutscene()
         } else {
@@ -612,18 +620,20 @@ class Engine {
       }
       this._updateMouseControls()
       if (event.pointerType === 'mouse' && this.input.mouseWasd && !this.input.vehicleMode && document.pointerLockElement !== canvas && this._world?.canCaptureMouse(pointerEvent(event)) && typeof canvas.requestPointerLock === 'function') {
-        this._requestPointerLock()
+        this._requestPointerLock(event)
         return
       }
       activePointer = event.pointerId
       lastPointerEvent = pointerEvent(event)
-      if (document.pointerLockElement === canvas) {
+      if (this._pointerMode === 'crosshair') {
         this._world?.beginPointer()
         void this._world?.pointerDown(lastPointerEvent)
         return
       }
-      canvas.setPointerCapture(event.pointerId)
-      if (this.input.pointerDown(point(event), this.elapsedTimeMilliseconds)) {
+      if (this._pointerMode === 'native') {
+        canvas.setPointerCapture(event.pointerId)
+      }
+      if (this.input.pointerDown(point(lastPointerEvent), this.elapsedTimeMilliseconds)) {
         this._world?.beginPointer()
         void this._world?.pointerDown(lastPointerEvent)
       }
@@ -634,12 +644,16 @@ class Engine {
       }
       activePointer = null
       lastPointerEvent = null
+      if (event.button === 0 && document.pointerLockElement == null) {
+        this._requestPointerLock(event)
+      }
       if (event.button !== 0 || this.paused || this.input.inputDisabled || this.input.buttonDownActsAsSpace || this._state !== 'game') {
         return
       }
-      this._world?.pointerUp(pointerEvent(event))
-      if (document.pointerLockElement === canvas) {
-        this._world?.gesture('click', pointerEvent(event))
+      const position = pointerEvent(event)
+      this._world?.pointerUp(position)
+      if (this._pointerMode === 'crosshair') {
+        this._world?.gesture('click', position)
       } else {
         this.input.pointerUp()
       }
@@ -655,16 +669,12 @@ class Engine {
       if (event.pointerType !== 'mouse' && activePointer == null) {
         return
       }
-      lastPointerEvent = createNormalizedMouseEvent(event, canvas)
-      if (!this.paused && !this.input.inputDisabled && !this.input.buttonDownActsAsSpace && this._state === 'game') {
-        this._world?.pointerMove(createNormalizedMouseEvent(event, canvas))
-        this.input.pointerMove(point(event))
-      }
+      movePointer(event)
     })
-    canvas.addEventListener('pointercancel', releasePointer)
+    canvas.addEventListener('pointercancel', cancelPointer)
     canvas.addEventListener('lostpointercapture', () => {
       if (activePointer != null) {
-        releasePointer()
+        cancelPointer()
       }
     })
     canvas.addEventListener('contextmenu', event => event.preventDefault())
@@ -819,6 +829,9 @@ class Engine {
     this._timer.connect(document)
     this._timer.reset()
     this._canvas.focus()
+    if (navigator.userActivation?.isActive) {
+      this._requestPointerLock()
+    }
     this.renderer.setAnimationLoop((time: number) => {
       frameBegan(time)
       withSettingsSnapshot(() => this._render())
@@ -1007,6 +1020,9 @@ class Engine {
     this._captureHint.style.top = this._crosshair.style.top
     this._canvas.style.width = `${width}px`
     this._canvas.style.height = `${height}px`
+    if (this._pointerMode === 'cursor') {
+      this._positionCursor(this._canvas.getBoundingClientRect())
+    }
     this._renderer.setSize(size.width, size.height, false)
     this._composer.resize(size.width, size.height)
     this._cutsceneComposer.resize(size.width, size.height)

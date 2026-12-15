@@ -70,7 +70,7 @@ const assetsChanged = (graphics: GraphicsSettings): boolean => assetKeys.some(ke
 
 const controlSchemeHints = {
   original: 'Arrow keys move. Click things in the world to interact.',
-  mouseWasd: 'W/S move, A/D strafe. Click the game to capture the mouse, then click to interact at the center of the screen. Escape releases the mouse.',
+  mouseWasd: 'W/S move, A/D strafe. Click to capture the mouse. Aim with the crosshair while walking. Use the cursor indoors and in vehicles. Escape releases the mouse.',
 }
 
 const updateDerivedControls = (): void => {

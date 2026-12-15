@@ -597,12 +597,18 @@ body {
     border-width 120ms ease-out;
 }
 
-body.mouse-look #crosshair {
+#crosshair.visible {
   display: block;
 }
 
-body.mouse-look #crosshair.suspended {
-  display: none;
+#game-cursor {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
+  width: 20px;
+  height: 26px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 26'%3E%3Cpath fill='white' stroke='black' stroke-width='1.5' d='M1 1.8V21L6 16L10 25L14 23L10 14.5H18Z'/%3E%3C/svg%3E");
+  transform: translate(-1px, -2px);
 }
 
 #capture-hint {

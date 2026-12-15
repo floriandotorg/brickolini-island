@@ -38,3 +38,15 @@ export const requestCapture = async (target: CaptureTarget, events: EventTarget,
   }
   return isLocked()
 }
+
+export const pointerMode = (capture: boolean, walking: boolean, driving: boolean) => {
+  if (!capture) {
+    return 'native'
+  }
+  return walking && !driving ? 'crosshair' : 'cursor'
+}
+
+export const moveCursor = (point: { x: number; y: number }, movement: Pick<MouseEvent, 'movementX' | 'movementY'>, bounds: Pick<DOMRect, 'width' | 'height'>) => ({
+  x: Math.max(0, Math.min(bounds.width - 1, point.x + movement.movementX)),
+  y: Math.max(0, Math.min(bounds.height - 1, point.y + movement.movementY)),
+})
