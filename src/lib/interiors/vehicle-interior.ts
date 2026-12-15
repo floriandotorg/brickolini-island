@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { shadowFilterFunctions } from '../effect/shadow-filter.ts'
 import { accelerateRaycasts } from '../raycast-mesh.ts'
-import type { VehicleType } from '../vehicle-types.ts'
+import { isTwoWheeler, type VehicleType } from '../vehicle-types.ts'
 import { buildCockpit } from './cockpits/index.ts'
 import { resetMaterialCache } from './kit/materials.ts'
 import { disposeObject, isPressMotion } from './tags.ts'
@@ -175,6 +175,7 @@ interface Cockpit {
   model: THREE.Group
   frameWidth: number
   meters: Meter[]
+  wheels: { object: THREE.Object3D; radius: number }[]
   steers: Steer[]
   stretches: Stretch[]
   pressables: Pressable[]
@@ -236,7 +237,7 @@ const stretchAll = (stretches: readonly Stretch[], from: THREE.Vector3, directio
 const assemble = (type: VehicleType, model: THREE.Group, options: InteriorOptions, lighting: InteriorLighting): Cockpit => {
   const painted = new Map<string, THREE.Material>()
   const paints = new Set<string>()
-  const cockpit: Cockpit = { type, signature: '', paints: [], model, frameWidth: 640, meters: [], steers: [], stretches: [], pressables: [], indicators: [] }
+  const cockpit: Cockpit = { type, signature: '', paints: [], model, frameWidth: 640, meters: [], wheels: [], steers: [], stretches: [], pressables: [], indicators: [] }
   model.traverse(object => {
     const paint: unknown = object.userData.paint
     if (typeof paint === 'string') {
@@ -257,6 +258,10 @@ const assemble = (type: VehicleType, model: THREE.Group, options: InteriorOption
       const press: unknown = object.userData.press
       const motion = isPressMotion(press) ? press : { offset: [0, 0, 0.01] as const }
       cockpit.pressables.push({ object, action, rest: object.position.clone(), restRotation: object.rotation.clone(), offset: new THREE.Vector3(...(motion.offset ?? [0, 0, 0])), rotation: new THREE.Euler(...(motion.rotation ?? [0, 0, 0])) })
+    }
+    const radius: unknown = object.userData.rollingRadius
+    if (typeof radius === 'number' && radius > 0) {
+      cockpit.wheels.push({ object, radius })
     }
     const steer: unknown = object.userData.steer
     if (typeof steer === 'number') {
@@ -426,13 +431,16 @@ export class VehicleInterior {
     }
   }
 
-  public lean(turn: number, delta: number): void {
+  public drive(turn: number, delta: number, velocity = 0): void {
     const cockpit = this._cockpit
     if (cockpit == null) {
       return
     }
     const target = THREE.MathUtils.clamp(turn, -1, 1)
-    this._lean = THREE.MathUtils.damp(this._lean, target * MAX_LEAN, LEAN_RESPONSE, delta)
+    for (const { object, radius } of cockpit.wheels) {
+      object.rotation.x = (object.rotation.x - (velocity * delta) / radius) % (2 * Math.PI)
+    }
+    this._lean = isTwoWheeler(cockpit.type) ? THREE.MathUtils.damp(this._lean, target * MAX_LEAN, LEAN_RESPONSE, delta) : 0
     this._steer = THREE.MathUtils.damp(this._steer, target, STEER_RESPONSE, delta)
     for (const steer of cockpit.steers) {
       steer.object.quaternion.copy(steer.rest).multiply(this._steerRotation.setFromAxisAngle(steer.axis, this._steer * steer.angle))

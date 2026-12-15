@@ -3,9 +3,9 @@ import type { Boundary } from '../assets/boundary'
 import { engine } from '../engine'
 import { updateRaycastMatrices } from '../matrix-cache.ts'
 import { getSettings } from '../settings'
+import { isTwoWheeler, type VehicleType } from '../vehicle-types.ts'
 import { intersectVisible } from '../visible-raycast.ts'
 import type { BoundaryManager } from './boundary-manager'
-import type { VehicleType } from './dashboard'
 import { MouseLook, planarMovement } from './mouse-navigation.ts'
 import { NAV_REFERENCE_TICK_HZ, NavController } from './nav-controller.ts'
 import { locatePath, moveOnPath } from './path-movement.ts'
@@ -129,6 +129,10 @@ export class PlayerMovement {
   }
 
   private _updateRoll(vehicleType: VehicleType | null, maximumSpeed: number, delta: number): number {
+    if (getSettings().interiors3d && !isTwoWheeler(vehicleType)) {
+      this._roll = 0
+      return 0
+    }
     const ratio = leanRatio(vehicleType)
     const target = ratio == null || this._linearVel <= 0 ? 0 : (-this.navigation.rotationalVelocity * this._linearVel) / (maximumSpeed * ratio)
     if (!engine.input.vehicleMode) {

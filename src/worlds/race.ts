@@ -574,7 +574,7 @@ export abstract class Race extends IsleBase {
     void this.updateActors(delta, fromPos, toPos)
 
     this._speedMeter?.draw(normalizedSpeed)
-    this._dashboard.update(normalizedSpeed, RACE_FUEL, 0, delta)
+    this._dashboard.update(normalizedSpeed, RACE_FUEL, this._playerMovement.turn, delta, this._playerMovement.linearVelocity)
     const meterProgress = this._playerProgress.progress === 0 ? 0.036 : this._playerProgress.progress * this._config.distance.scale + this._config.distance.offset
     this._distanceMeter?.draw(meterProgress)
 

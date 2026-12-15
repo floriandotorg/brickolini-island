@@ -8,7 +8,7 @@ import { monkeyStage } from '../src/lib/interiors/rooms/deck/monkey.ts'
 import { monkeyRoute } from '../src/lib/interiors/rooms/deck/monkey-route.ts'
 import { roomWorld } from '../src/lib/interiors/rooms/index.ts'
 import { COCKPIT_FOV, configureInteriorCamera, type InteriorAction, VehicleInterior } from '../src/lib/interiors/vehicle-interior.ts'
-import type { VehicleType } from '../src/lib/vehicle-types.ts'
+import { type VehicleType, VehicleTypes } from '../src/lib/vehicle-types.ts'
 import type { WorldName } from '../src/lib/world/world.ts'
 
 interface Camera {
@@ -370,3 +370,37 @@ test('helicopter act 3 cockpit offers pizza, donut and info and hides the exit',
   assert.ok(!found.has('exit'))
   interior.clear()
 })
+
+test('only two-wheelers lean into turns', async () => {
+  const interior = new VehicleInterior()
+  for (const type of VehicleTypes) {
+    await interior.show(type, true)
+    interior.drive(1, 0.1, 0)
+    assert.ok(interior.model)
+    assert.equal(interior.model.rotation.z !== 0, type === 'bike' || type === 'moto', type)
+  }
+  interior.dispose()
+})
+
+for (const type of ['dunecar', 'racecar', 'ambul', 'towtk'] as const) {
+  test(`${type} front wheels steer and roll with signed travel`, async () => {
+    const interior = new VehicleInterior()
+    await interior.show(type, true)
+    assert.ok(interior.model)
+    const wheels = interior.model.getObjectsByProperty('name', 'rolling wheel')
+    assert.equal(wheels.length, 2)
+    interior.drive(1, 0.1, 2)
+    for (const wheel of wheels) {
+      assert.ok(wheel.parent && wheel.parent.rotation.y > 0)
+      assert.ok(wheel.rotation.x < 0)
+    }
+    const angle = wheels[0].rotation.x
+    interior.drive(0, 0.1, 0)
+    assert.equal(wheels[0].rotation.x, angle)
+    interior.drive(0, 0.2, -1)
+    for (const wheel of wheels) {
+      assert.ok(Math.abs(wheel.rotation.x) < 1e-8)
+    }
+    interior.dispose()
+  })
+}

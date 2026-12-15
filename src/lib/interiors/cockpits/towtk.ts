@@ -8,6 +8,7 @@ import { arrowPixels, barPixels, GREEN_FACE, iconTile, infoButton, meterTrack, R
 import { driverWheel } from './parts/cab-driver.ts'
 import { fuelFace, hornFace, speedFace } from './parts/cab-icons.ts'
 import { cabView } from './parts/cab-view.ts'
+import { frontWheels } from './parts/front-wheels.ts'
 
 const view = cabView(0.613)
 
@@ -44,7 +45,7 @@ const dashboard = (): THREE.Group => {
     const top = DOOR_TOPS[index]
     return mesh(block({ left: side < 0 ? -HALF - DOOR_THICKNESS : HALF - 0.004, right: side < 0 ? -HALF + 0.004 : HALF + DOOR_THICKNESS, top, bottom: BOTTOM, front: 0.2, back: FACE + 0.3 }, DOOR_THICKNESS * 0.48), white(), {}, 'door')
   })
-  return group('dashboard', {}, [body, studs, ...doors])
+  return group('dashboard', {}, [body, studs, ...doors, ...frontWheels({ track: 1.64, height: -0.515, depth: FACE + 0.76, radius: 0.235, width: 0.25, rollingRadius: 0.36 })])
 }
 
 const controls = (): THREE.Group => {

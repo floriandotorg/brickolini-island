@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { group, mesh } from '../kit/bricks.ts'
 import { cylinder, cylinderProfile, lathe, merge, roundedBox, transform } from '../kit/geometry.ts'
-import { plastic, rubber } from '../kit/materials.ts'
+import { plastic } from '../kit/materials.ts'
 import { inParts } from '../kit/steps.ts'
 import { MAP_LID } from '../vehicle-interior.ts'
 import { block, knob } from './parts/cab-bricks.ts'
@@ -9,6 +9,7 @@ import { GREEN_FACE, iconTile, infoButton, RED_FACE, speaker, tileMeter } from '
 import { driverWheel } from './parts/cab-driver.ts'
 import { FUEL_TRACK, fuelFace, hornFace, SPEED_TRACK, speedFace } from './parts/cab-icons.ts'
 import { cabView } from './parts/cab-view.ts'
+import { frontWheels } from './parts/front-wheels.ts'
 
 const view = cabView(0.613)
 
@@ -42,7 +43,7 @@ const body = (): THREE.Group => {
     return paintable(mesh(block({ left: side < 0 ? -1.6 : inner, right: side < 0 ? inner : 1.6, top: FENDER_TOP, bottom: BOTTOM, front: 0.6, back: FENDER_BACK }, 0.03), fenderMaterial, {}, 'fender'), 'c_rcedgey0')
   })
   const blue = mesh(block({ left: -0.553, right: -0.352, top: -0.358, bottom: BOTTOM, front: 1.6, back: 1.845 }, 0.02), plastic('#0b4fb5', { roughness: 0.3, clearcoat: 0.4 }), {}, 'blue brick')
-  const tires = [-1, 1].map(side => mesh(transform(lathe(cylinderProfile(0.2, 0.26, 0.05, 4), 64), { rz: Math.PI / 2, x: side * 0.62 + (side < 0 ? 0 : 0.26) }), rubber('#0c0c0d', 0.38), { y: -0.524, z: -2.0 }, 'tire'))
+  const tires = frontWheels({ track: 1.44, height: -0.494, depth: 2.15, radius: 0.24, width: 0.28, rollingRadius: 0.3125, paint: 'c_rcwhl1y0' })
   return group('body', {}, [red, windshield, floor, ...fenders, blue, ...tires])
 }
 

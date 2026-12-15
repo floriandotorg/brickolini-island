@@ -66,7 +66,7 @@ configureInteriorCamera(camera, width, height, interior.frameWidth)
 interior.setMeters(Number(params.get('speed') ?? 0.6), Number(params.get('fuel') ?? 0.8))
 const steer = Number(params.get('steer') ?? 0)
 for (let n = 0; n < 60; ++n) {
-  interior.lean(steer, 0.05)
+  interior.drive(steer, 0.05)
 }
 
 if (reference > 0) {

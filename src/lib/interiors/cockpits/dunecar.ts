@@ -1,12 +1,13 @@
 import * as THREE from 'three'
 import { group, mesh } from '../kit/bricks.ts'
-import { cylinder, extrude, lathe, merge, polygon, roundedBox } from '../kit/geometry.ts'
-import { plastic, rubber } from '../kit/materials.ts'
+import { cylinder, extrude, merge, polygon, roundedBox } from '../kit/geometry.ts'
+import { plastic } from '../kit/materials.ts'
 import { inParts } from '../kit/steps.ts'
 import { archTile } from './parts/arch-tile.ts'
 import { dashButton } from './parts/dash-button.ts'
 import { fuelFaceTexture, grilleArchTexture, hornFaceTexture, infoArchTexture, speedFaceTexture } from './parts/dash-icons.ts'
 import { arrowShape, barShape, dashMeter } from './parts/dash-meter.ts'
+import { frontWheels } from './parts/front-wheels.ts'
 import { handlebarRigInParts, steeringGroup } from './parts/handlebar-rig.ts'
 import { slabOnPlane } from './parts/plane-slab.ts'
 import { pixelSpan, screenPoint, slopePlane } from './parts/screen-space.ts'
@@ -14,7 +15,7 @@ import { pixelSpan, screenPoint, slopePlane } from './parts/screen-space.ts'
 const RED = '#c8090b'
 const WHITE = '#f2f2f0'
 const GREY = '#9a9da0'
-const FRONT = '#16843c'
+const FRONT = RED
 const STEER_ANGLE = 0.2
 const STEER_AXIS = new THREE.Vector3(0, 0.5, 0.866)
 const HOOD = slopePlane(320, 378, 1.14, THREE.MathUtils.degToRad(74))
@@ -65,10 +66,12 @@ const body = (): THREE.Group => {
     slabOnPlane(
       HOOD,
       [
-        [117, 345],
-        [523, 345],
-        [530, 407],
-        [110, 407],
+        [182, 345],
+        [458, 345],
+        [486, 368],
+        [500, 407],
+        [140, 407],
+        [154, 368],
       ],
       0.02,
       0.004,
@@ -82,10 +85,10 @@ const body = (): THREE.Group => {
     slabOnPlane(
       LEDGE,
       [
-        [108, 406],
-        [532, 406],
-        [536, 421],
-        [104, 421],
+        [138, 406],
+        [502, 406],
+        [508, 421],
+        [132, 421],
       ],
       0.03,
       0.005,
@@ -99,37 +102,13 @@ const body = (): THREE.Group => {
   const posts = mesh(merge([screenBox(218, 333, 260, 384, 1.05, 0.09, 0.008), screenBox(380, 333, 422, 384, 1.05, 0.09, 0.008)]), white, {}, 'hood posts')
   const postFeet = mesh(merge([screenBox(217, 383, 261, 397, 1.05, 0.092, 0.004), screenBox(379, 383, 423, 397, 1.05, 0.092, 0.004)]), front, {}, 'hood post feet')
   postFeet.userData.paint = 'c_dbfrfny4'
-  return group('body', {}, [hood, ledge, posts, postFeet, spareTire()])
-}
-
-const spareTire = (): THREE.Mesh => {
-  const depth = 1.25
-  const center = screenPoint(320, 455, depth)
-  const outer = pixelSpan(275, depth)
-  const inner = outer * 0.34
-  const height = 0.13
-  const corner = 0.035
-  const profile: [number, number][] = [[inner + corner, 0]]
-  const arc = (cx: number, cy: number, from: number, to: number): void => {
-    for (let n = 0; n <= 6; ++n) {
-      const angle = from + ((to - from) * n) / 6
-      profile.push([cx + Math.cos(angle) * corner, cy + Math.sin(angle) * corner])
-    }
-  }
-  arc(outer - corner, corner, -Math.PI / 2, 0)
-  arc(outer - corner, height - corner, 0, Math.PI / 2)
-  const grooves = 7
-  for (let n = 1; n <= grooves; ++n) {
-    const radius = outer - corner - ((outer - inner - corner * 2) * n) / (grooves + 1)
-    profile.push([radius + 0.008, height], [radius + 0.004, height - 0.008], [radius - 0.004, height - 0.008], [radius - 0.008, height])
-  }
-  arc(inner + corner, height - corner, Math.PI / 2, Math.PI)
-  arc(inner + corner, corner, Math.PI, Math.PI * 1.5)
-  const tire = lathe(profile, 128)
-  tire.translate(0, -height, 0)
-  tire.rotateX(THREE.MathUtils.degToRad(6))
-  tire.translate(center.x, center.y, center.z)
-  return mesh(tire, rubber('#121214', 0.7), {}, 'spare tire')
+  const chassis = mesh(roundedBox(0.66, 0.22, 0.48, 0.015), plastic(RED), { y: -0.49, z: -1.26 }, 'footboard')
+  chassis.userData.paint = 'c_dbfbrdy0'
+  const axle = mesh(cylinder(0.052, 1.14).rotateZ(Math.PI / 2), white, { x: 0.57, y: -0.5, z: -1.34 }, 'front axle')
+  axle.userData.paint = 'c_dbfrxly0'
+  const studs = mesh(merge([-1, 1].map(side => cylinder(0.036, 0.022, 0.003).translate(side * 0.16, -0.192, -1.09))), white, {}, 'post studs')
+  const wheels = frontWheels({ track: 1.16, height: -0.5, depth: 1.34, radius: 0.224, width: 0.226, rollingRadius: 0.404, paint: 'c_dbfrxly0' })
+  return group('body', {}, [hood, ledge, posts, postFeet, studs, chassis, axle, ...wheels])
 }
 
 const dashConsole = (): THREE.Group => {
@@ -198,7 +177,8 @@ const tiles = (): THREE.Group[] => {
 }
 
 export const buildDuneCar = async (): Promise<THREE.Group> => {
-  const rig = await handlebarRigInParts({ centerY: 311, endY: 331, color: RED, centerDepth: 0.96, endDepth: 0.81 })
+  const rig = await handlebarRigInParts({ centerY: 311, endY: 331, color: WHITE, centerDepth: 0.96, endDepth: 0.81 })
+  rig.bar.userData.paint = 'c_dbhndly0'
   const parts = await inParts<THREE.Object3D>([() => steeringGroup(screenPoint(320, 370, 1.0), STEER_ANGLE, [rig.bar, bracket(), hub(), ...rig.arms], STEER_AXIS), body, dashConsole, gauges, tiles])
   return group('dune car cockpit', {}, parts)
 }

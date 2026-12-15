@@ -74,7 +74,7 @@ export class Act3Dashboard {
   }
 
   public update(turn: number, delta: number): void {
-    this._interior.interior.lean(turn, delta)
+    this._interior.interior.drive(turn, delta)
   }
 
   public activate(composer: Composer, world?: Render3D): void {
