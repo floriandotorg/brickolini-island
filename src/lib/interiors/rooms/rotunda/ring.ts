@@ -86,7 +86,7 @@ const ceilingLamp = (sectorAngle: number, angleDegrees: number, distance: number
   const world = lamp.position.clone().applyAxisAngle(UP, sectorAngle)
   const stem = ceiling(world.x, world.z) - size.topY + 0.05
   lamp.add(mesh(cylinder(0.03, stem, 0.005, 12), plastic('#d7dde6', { roughness: 0.3 }), { y: size.height - 0.02 }))
-  lamp.add(point('#e6f0ff', 0.9, { x: 0, y: size.height * 0.5, z: 0 }, { distance: 4 }))
+  lamp.add(point('#e6f0ff', 0.48, { x: 0, y: size.height * 0.5, z: 0 }, { distance: 4 }))
   return lamp
 }
 

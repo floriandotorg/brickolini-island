@@ -212,7 +212,7 @@ export const buildShell = (): THREE.Group => {
   const shell = group('info center shell')
   const tiles = floorTiles()
   tiles.repeat.setScalar(80 / (TILE * 4))
-  shell.add(mesh(transform(new THREE.PlaneGeometry(80, 80), { rx: -Math.PI / 2 }), new THREE.MeshPhysicalMaterial({ map: tiles, color: '#c9cad0', roughness: 0.4, metalness: 0, clearcoat: 0.55, clearcoatRoughness: 0.22 }), { x: -4, y: HALL_FLOOR, z: -10 }, 'floor'))
+  shell.add(mesh(transform(new THREE.PlaneGeometry(80, 80), { rx: -Math.PI / 2 }), new THREE.MeshPhysicalMaterial({ map: tiles, color: '#c9cad0', roughness: 0.46, metalness: 0, clearcoat: 0.25, clearcoatRoughness: 0.36 }), { x: -4, y: HALL_FLOOR, z: -10 }, 'floor'))
   shell.add(downlights())
   const centerWidth = (PILLAR_OUTER - AXIS) * 2
   shell.add(mesh(tintByZ(transform(new THREE.PlaneGeometry(centerWidth, BACK - FRONT, 1, Z_ROWS), { rx: Math.PI / 2, x: AXIS, y: CEILING, z: (BACK + FRONT) / 2 }), '#59606d', '#7d99c8'), tinted(paint('#ffffff', 0.9)), {}, 'ceiling'))

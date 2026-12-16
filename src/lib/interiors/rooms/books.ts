@@ -63,7 +63,7 @@ const bookLights = (frame: PixelFrame, hotspots: readonly [number, number][]): T
   light('#ffd88a', 2.6, [-640, 640, 220], [190, 380, 0], { angle: 30, penumbra: 1 })
   light('#b9dcff', 1.0, [1300, -320, 200], [500, 130, 0], { angle: 22, penumbra: 1 })
   for (const [px, py] of hotspots) {
-    light('#dcf6ff', 4, [px, py - 50, 400], [px, py - 30, 0], { angle: 15, penumbra: 1 })
+    light('#dcf6ff', 1.1, [px, py - 90, 400], [px, py - 30, 0], { angle: 24, penumbra: 1 })
   }
   return lights
 }

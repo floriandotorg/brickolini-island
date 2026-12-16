@@ -77,7 +77,7 @@ export const plastic = (color: Color, options: PlasticOptions = {}): THREE.MeshP
       roughness: options.roughness ?? 0.32,
       metalness: 0,
       clearcoat: options.clearcoat ?? 0.25,
-      clearcoatRoughness: 0.22,
+      clearcoatRoughness: 0.3,
       specularIntensity: 0.5,
       side: options.side ?? THREE.FrontSide,
     })
@@ -136,9 +136,10 @@ export interface PrintOptions {
 export const printed = (texture: THREE.Texture, options: PrintOptions = {}): THREE.MeshPhysicalMaterial => {
   const material = new THREE.MeshPhysicalMaterial({
     map: texture,
-    roughness: options.roughness ?? 0.35,
-    clearcoat: options.clearcoat ?? 0.2,
-    clearcoatRoughness: 0.2,
+    roughness: options.roughness ?? 0.45,
+    clearcoat: options.clearcoat ?? 0.12,
+    clearcoatRoughness: 0.38,
+    specularIntensity: 0.4,
     transparent: options.transparent ?? false,
     alphaTest: options.transparent === true ? 0.05 : 0,
     side: options.side ?? THREE.FrontSide,

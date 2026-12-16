@@ -481,12 +481,12 @@ export const workshop = (calendarPrint: THREE.Texture, buggyPrint: THREE.Texture
     widescreenProps,
     room => {
       room.add(new THREE.HemisphereLight('#6a88cc', '#77706a', 0.9))
-      room.add(spot('#ffe9c8', 300, { x: 8, y: 0.3, z: -4 }, { x: 0.8, y: 2.9, z: BACK }, { angle: 50, penumbra: 0.3, shadow: true, mapSize: 2048, radius: 5, map: keyGobo() }))
-      room.add(spot('#f2ecdf', 170, { x: -5, y: 0.5, z: -3 }, { x: -3.5, y: -2.0, z: BACK }, { angle: 26, penumbra: 0.9 }))
+      room.add(spot('#ffe9c8', 240, { x: 8, y: 0.3, z: -4 }, { x: 0.8, y: 2.9, z: BACK }, { angle: 50, penumbra: 0.3, shadow: true, mapSize: 2048, radius: 5, map: keyGobo() }))
+      room.add(spot('#f2ecdf', 115, { x: -5, y: 2.8, z: -3 }, { x: -3.5, y: -2.0, z: BACK }, { angle: 26, penumbra: 0.9 }))
       room.add(spot('#f4f0ea', 190, { x: 0.2, y: 7.5, z: -6 }, { x: -1.2, y: FLOOR, z: -0.5 }, { angle: 65, penumbra: 1 }))
       room.add(spot('#fff0d8', 160, { x: 14, y: 2.5, z: -5 }, { x: 11, y: -1.6, z: BACK }, { angle: 26, penumbra: 1 }))
       room.add(spot('#f2ecdf', 150, { x: -11, y: 2.5, z: -5 }, { x: -9, y: -1.6, z: BACK }, { angle: 26, penumbra: 1 }))
       room.add(spot('#fff4e2', 45, { x: 1.4, y: 4.2, z: 0.5 }, { x: 1.4, y: DESK_TOP, z: 4.9 }, { angle: 34, penumbra: 0.9 }))
-      room.add(spot('#7f9ad6', 330, { x: 1.5, y: 1.5, z: -9 }, { x: 1.5, y: 4.2, z: BACK }, { angle: 45, penumbra: 1 }))
+      room.add(spot('#a5c1f0', 190, { x: 1.5, y: 1.5, z: -9 }, { x: 1.5, y: 4.2, z: BACK }, { angle: 45, penumbra: 1 }))
     },
   ])

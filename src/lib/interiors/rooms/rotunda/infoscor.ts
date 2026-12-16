@@ -104,7 +104,7 @@ const historyNiche = (room: THREE.Group, controls: Map<string, THREE.Object3D>):
   arch.closePath()
   shape.holes.push(holePath(arch))
   const niche = group('history niche', { x: center.x, y: center.y, z: NICHE_FRONT })
-  niche.add(mesh(transform(extrude(shape, 0.22, 0), { ry: Math.PI, z: 0.22 }), plastic('#d01414', { roughness: 0.32 })))
+  niche.add(mesh(transform(extrude(shape, 0.22, 0), { ry: Math.PI, z: 0.22 }), plastic('#d01414', { roughness: 0.43, clearcoat: 0.12 })))
   const backZ = 0.5
   niche.add(mesh(new THREE.CylinderGeometry(innerWidth / 2, innerWidth / 2, innerHeight, 40, 1, true, -Math.PI / 2, Math.PI), paint('#e9ecf6', 0.35), { y: innerBottom + innerHeight / 2, z: 0.22 }))
   niche.children.at(-1)?.traverse(object => {

@@ -435,7 +435,7 @@ const blindsGobo = (): THREE.Texture =>
   canvasTexture(512, 512, (context, width, height) => {
     context.fillStyle = '#000000'
     context.fillRect(0, 0, width, height)
-    context.filter = 'blur(3px)'
+    context.filter = 'blur(6px)'
     context.fillStyle = '#ffffff'
     const slats = 9
     for (let n = 0; n < slats; ++n) {
@@ -444,16 +444,16 @@ const blindsGobo = (): THREE.Texture =>
   })
 
 const lights = (room: THREE.Group): void => {
-  room.add(new THREE.HemisphereLight('#d6deff', '#a9adc0', 0.45))
-  room.add(spot('#fff4e2', 60, { x: -1.3, y: 1.95, z: -2.9 }, { x: -1.4, y: FLOOR, z: -2.3 }, { angle: 42, penumbra: 0.7, shadow: true, mapSize: 2048 }))
-  room.add(spot('#fbfbff', 70, { x: 0.9, y: 0.6, z: -4.6 }, { x: 3.15, y: 0.2, z: -1.6 }, { angle: 40, penumbra: 1, shadow: true }))
-  room.add(spot('#fbfbff', 40, { x: -0.2, y: 1.2, z: -3.4 }, { x: 1.2, y: -0.4, z: 0.5 }, { angle: 40, penumbra: 1, shadow: true }))
-  room.add(spot('#f4f6ff', 22, { x: 1.2, y: 1.95, z: -3.6 }, { x: 3.1, y: 0.4, z: -1.2 }, { angle: 38, penumbra: 0.9 }))
-  room.add(spot('#e4eaff', 45, { x: -1.6, y: -0.6, z: -4.2 }, { x: -0.8, y: 1.8, z: BOOTH_FRONT }, { angle: 40, penumbra: 1 }))
-  room.add(spot('#e4eaff', 35, { x: 0.2, y: -0.6, z: -5.0 }, { x: 2.6, y: CEILING, z: -1.4 }, { angle: 45, penumbra: 1 }))
-  room.add(spot('#fff8ee', 340, { x: -9.4, y: 1.7, z: -5.5 }, { x: -2.7, y: FLOOR, z: -3.0 }, { angle: 18, penumbra: 0.2, shadow: true, map: blindsGobo(), mapSize: 2048 }))
-  room.add(spot('#e8eeff', 22, { x: -1.6, y: 1.9, z: -2.0 }, { x: -1.3, y: 0.0, z: BOOTH_FRONT }, { angle: 40, penumbra: 0.9 }))
-  room.add(spot('#fff1dc', 14, { x: -1.5, y: 1.9, z: -0.8 }, { x: -2.0, y: COUNTER_TOP, z: 0 }, { angle: 30, penumbra: 0.9 }))
+  room.add(new THREE.HemisphereLight('#e1eaff', '#b3aaa1', 0.8))
+  room.add(spot('#fff4e2', 23, { x: -1.3, y: 1.95, z: -2.9 }, { x: -1.4, y: FLOOR, z: -2.3 }, { angle: 54, penumbra: 1, shadow: true, mapSize: 2048 }))
+  room.add(spot('#fff6ea', 22, { x: 0.9, y: 0.6, z: -4.6 }, { x: 3.15, y: 0.2, z: -1.6 }, { angle: 40, penumbra: 1, shadow: true }))
+  room.add(spot('#fff6ea', 26, { x: -0.2, y: 1.2, z: -3.4 }, { x: 1.2, y: -0.4, z: 0.5 }, { angle: 40, penumbra: 1, shadow: true }))
+  room.add(spot('#f4f6ff', 10, { x: 1.2, y: 1.95, z: -3.6 }, { x: 3.1, y: 0.4, z: -1.2 }, { angle: 38, penumbra: 0.9 }))
+  room.add(spot('#e4eaff', 24, { x: -1.6, y: -0.6, z: -4.2 }, { x: -0.8, y: 1.8, z: BOOTH_FRONT }, { angle: 40, penumbra: 1 }))
+  room.add(spot('#e4eaff', 15, { x: 0.2, y: -0.6, z: -5.0 }, { x: 2.6, y: CEILING, z: -1.4 }, { angle: 45, penumbra: 1 }))
+  room.add(spot('#fff0d9', 165, { x: -9.4, y: 1.7, z: -5.5 }, { x: -2.7, y: FLOOR, z: -3.0 }, { angle: 18, penumbra: 0.2, shadow: true, map: blindsGobo(), mapSize: 2048 }))
+  room.add(spot('#e8eeff', 13, { x: -1.6, y: 1.9, z: -2.0 }, { x: -1.3, y: 0.0, z: BOOTH_FRONT }, { angle: 40, penumbra: 0.9 }))
+  room.add(spot('#fff1dc', 9, { x: -1.5, y: 1.9, z: -0.8 }, { x: -2.0, y: COUNTER_TOP, z: 0 }, { angle: 30, penumbra: 0.9 }))
   room.add(spot('#dfe6ff', 16, { x: -3.6, y: 1.9, z: 0.5 }, { x: -0.6, y: -0.6, z: 5.6 }, { angle: 40, penumbra: 0.9 }))
 }
 

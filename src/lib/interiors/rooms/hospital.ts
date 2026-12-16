@@ -341,15 +341,15 @@ export const buildHospital = async (): Promise<THREE.Group> => {
     lamp.add(tagNoShadow(mesh(sphere(0.12, 32, 16), emissive('#fff8ec', 5), { y: 0.04, sy: 0.45 }, 'bulb')))
   }
   for (const lamp of [lampLeft, lampRight]) {
-    room.add(spot('#fff3df', 4, { x: lamp.position.x, y: CEILING - 0.3, z: lamp.position.z }, { x: lamp.position.x, y: CEILING, z: lamp.position.z + 0.01 }, { angle: 85, penumbra: 1, decay: 1.2 }))
+    room.add(spot('#fff3df', 1.25, { x: lamp.position.x, y: CEILING - 0.3, z: lamp.position.z }, { x: lamp.position.x, y: CEILING, z: lamp.position.z + 0.01 }, { angle: 85, penumbra: 1, decay: 1.2 }))
   }
 
   room.add(spot('#f1eee8', 1.4, { x: -1.2, y: -0.2, z: -4.2 }, { x: -1.2, y: CEILING, z: -3.8 }, { angle: 80, penumbra: 1, decay: 1.2 }))
-  room.add(new THREE.HemisphereLight('#efebe4', '#a19d95', 0.42))
+  room.add(new THREE.HemisphereLight('#e4efff', '#b6a897', 0.8))
   room.add(spot('#ffe6c2', 210, { x: 9.5, y: 2.2, z: -7.2 }, { x: 0.7, y: 0.0, z: 0.2 }, { angle: 15, penumbra: 0.3, shadow: true, mapSize: 2048, radius: 3, far: 25 }))
-  room.add(spot('#fff1dd', 18, { x: 0.64, y: CEILING - 0.52, z: -3.0 }, { x: 0.0, y: FLOOR, z: -1.6 }, { angle: 60, penumbra: 1, shadow: true }))
-  room.add(spot('#fff1dd', 18, { x: -3.21, y: CEILING - 0.52, z: -2.9 }, { x: -4.2, y: FLOOR, z: -1.2 }, { angle: 60, penumbra: 1, shadow: true }))
-  room.add(spot('#f8f3ea', 32, { x: 1.4, y: 1.3, z: -7.8 }, { x: -2.6, y: -0.6, z: 0 }, { angle: 45, penumbra: 1, shadow: true, mapSize: 2048 }))
+  room.add(spot('#fff1dd', 12, { x: 0.64, y: CEILING - 0.52, z: -3.0 }, { x: 0.0, y: FLOOR, z: -1.6 }, { angle: 60, penumbra: 1, shadow: true }))
+  room.add(spot('#fff1dd', 12, { x: -3.21, y: CEILING - 0.52, z: -2.9 }, { x: -4.2, y: FLOOR, z: -1.2 }, { angle: 60, penumbra: 1, shadow: true }))
+  room.add(spot('#f8f3ea', 46, { x: 1.4, y: 1.3, z: -7.8 }, { x: -2.6, y: -0.6, z: 0 }, { angle: 45, penumbra: 1, shadow: true, mapSize: 2048 }))
   room.add(spot('#f2ede4', 30, { x: 1.0, y: 1.4, z: -8.8 }, { x: -3.4, y: FLOOR, z: -5.6 }, { angle: 55, penumbra: 1 }))
   return room
 }

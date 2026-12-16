@@ -4,6 +4,13 @@ import { canvasTexture } from './decals.ts'
 import { box, cone, cylinder, extrude, lathe, merge, planarUv, roundedBox, roundedRect, type Transform, transform, tube } from './geometry.ts'
 import { type Color, emissive, paint, plastic } from './materials.ts'
 
+export const overheadFill = (sky: THREE.ColorRepresentation, ground: THREE.ColorRepresentation, intensity: number): THREE.HemisphereLight => {
+  const fill = new THREE.HemisphereLight(sky, ground, intensity)
+  fill.matrixWorldAutoUpdate = false
+  fill.matrixWorld.makeTranslation(0, 1, 0)
+  return fill
+}
+
 export const spot = (
   color: THREE.ColorRepresentation,
   intensity: number,

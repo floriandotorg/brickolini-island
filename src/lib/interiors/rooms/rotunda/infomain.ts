@@ -131,7 +131,7 @@ const portraitTexture = (name: string): THREE.Texture => {
 const portraits = (controls: Map<string, THREE.Object3D>): THREE.Group => {
   const result = group('portraits')
   result.add(mesh(box(PILLAR_INNER - mirror(PILLAR_INNER), 4.16 - 2.64, 0.1), paint('#cfcbb8', 0.7), { x: AXIS, y: (4.16 + 2.64) / 2, z: WALL - 0.05 }))
-  const frameMaterial = plastic('#e0b51c', { roughness: 0.28 })
+  const frameMaterial = plastic('#e0b51c', { roughness: 0.42, clearcoat: 0.1 })
   for (const portrait of PORTRAITS) {
     const topLeft = pixelOnPlane('infomain', portrait.left, 81, 'z', 3.56)
     const bottomRight = pixelOnPlane('infomain', portrait.left + portrait.width, 127, 'z', 3.56)
@@ -140,7 +140,7 @@ const portraits = (controls: Map<string, THREE.Object3D>): THREE.Group => {
     const frame = group(portrait.name, { x: (topLeft.x + bottomRight.x) / 2, y: (topLeft.y + bottomRight.y) / 2, z: 3.6 })
     const shape = frameShape(width, height, width - 0.14, height - 0.14, 0.02)
     frame.add(mesh(transform(extrude(shape, 0.08, 0), { ry: Math.PI, z: 0.04 }), frameMaterial))
-    frame.add(mesh(new THREE.PlaneGeometry(width - 0.13, height - 0.13), printed(portraitTexture(portrait.texture), { roughness: 0.5, clearcoat: 0.3 }), { z: -0.012, ry: Math.PI }))
+    frame.add(mesh(new THREE.PlaneGeometry(width - 0.13, height - 0.13), printed(portraitTexture(portrait.texture), { roughness: 0.55, clearcoat: 0 }), { z: -0.012, ry: Math.PI }))
     controls.set(portrait.name, frame)
     result.add(frame)
   }

@@ -4,7 +4,7 @@ import { canvasTexture, circle } from '../../kit/decals.ts'
 import { cylinder, extrude, planarUv, polygon, roundedBox, roundedRect, sweep, transform, wallArc } from '../../kit/geometry.ts'
 import { captureOwnWalls, keepIndoors } from '../../kit/indoor.ts'
 import { decal, emissive, paint, plastic, resetMaterialCache } from '../../kit/materials.ts'
-import { spot } from '../../kit/room.ts'
+import { overheadFill, spot } from '../../kit/room.ts'
 import { tagControl } from '../../tags.ts'
 import { FLOOR_HEIGHTS, FLOOR_MARKER, GAUGE_RAYS, gaugeAngle, NEEDLE_NAME, RIDE_BASE_HEIGHT, showCabinHeight } from '../elevator-sync.ts'
 import { cabinView } from './view.ts'
@@ -280,10 +280,7 @@ const interior = (interactive: boolean, doors: readonly THREE.Group[]): THREE.Gr
     doors[n].add(inCabin(inner))
   }
   result.add(panel, walls, gauge(), screenFrame(), buttons(interactive))
-  const fill = new THREE.HemisphereLight('#f4f2ff', '#8e90b8', 1.15)
-  fill.matrixWorldAutoUpdate = false
-  fill.matrixWorld.makeTranslation(0, 1, 0)
-  result.add(fill)
+  result.add(overheadFill('#f4f2ff', '#8e90b8', 1.15))
   const lamp = spot('#fff4e2', 16, { x: 0, y: CABIN_HEIGHT - 0.06, z: CABIN_CENTER }, { x: 0, y: 0, z: CABIN_CENTER }, { angle: 76, penumbra: 1, shadow: true, mapSize: 1024, bias: -0.002, far: 6 })
   lamp.traverse(object => {
     if (object instanceof THREE.SpotLight) {
