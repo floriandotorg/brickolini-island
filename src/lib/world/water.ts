@@ -299,6 +299,8 @@ const createWater = (geometry: THREE.BufferGeometry, map: THREE.Texture): Water 
   return water
 }
 
+export const waterSurfaceLevel = (water: Water): number => new THREE.Box3().setFromObject(water, true).max.y
+
 export const createIslandWater = (geometry: THREE.BufferGeometry, map: THREE.Texture): Water => {
   const water = createWater(geometry, map)
   const horizon = createWater(createHorizonGeometry(geometry), map)

@@ -6,7 +6,7 @@ import { getSettings, setPreset } from '../src/lib/settings.ts'
 import { ContactShadows } from '../src/lib/world/contact-shadows.ts'
 import { configureShadow, updateFocusedShadow } from '../src/lib/world/lighting.ts'
 import { computeShoreDistances } from '../src/lib/world/shoreline.ts'
-import { createIslandWater } from '../src/lib/world/water.ts'
+import { createIslandWater, waterSurfaceLevel } from '../src/lib/world/water.ts'
 
 test('render resolution respects original mode, device density, and GPU limits', () => {
   assert.deepEqual(getRenderSize(800, 600, 2, false, 8192), { width: 800, height: 600 })
@@ -113,6 +113,17 @@ test('water aligns its reflection plane without moving the source geometry', () 
   assert.equal(geometry.getAttribute('position'), positions)
   assert.equal(water.material.fog, true)
   assert.equal(water.material.uniforms.islandWaterMap.value, map)
+})
+
+test('extending the ocean to the horizon keeps the waterline at beach height', () => {
+  const geometry = new THREE.PlaneGeometry(20, 20).rotateX(-Math.PI / 2)
+  const normals = geometry.getAttribute('normal')
+  for (let n = 0; n < normals.count; ++n) {
+    normals.setXYZ(n, 0, 1, 0.000004)
+  }
+  const water = createIslandWater(geometry, new THREE.Texture())
+  water.position.y = -1.875
+  assert.ok(Math.abs(waterSurfaceLevel(water) + 1.875) < 0.001)
 })
 
 test('water shades from the camera position without rendering a mirror pass', () => {

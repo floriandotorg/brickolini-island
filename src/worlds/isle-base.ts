@@ -63,6 +63,7 @@ import { alignRoadTiles } from '../lib/world/road-alignment.ts'
 import { bakeShoreline, type Shoreline } from '../lib/world/shoreline.ts'
 import { lightProbeFromFaces } from '../lib/world/sky-probe.ts'
 import { Terrain } from '../lib/world/terrain.ts'
+import { waterSurfaceLevel } from '../lib/world/water.ts'
 import { World, type WorldName } from '../lib/world/world'
 
 const APPROACH_PUSH = 7
@@ -386,7 +387,7 @@ export abstract class IsleBase extends World {
       }
       this._terrain?.hookSurfaces(terrain)
     })
-    const level = this._waters.size > 0 ? Math.max(...[...this._waters].map(water => new THREE.Box3().setFromObject(water).max.y)) : null
+    const level = this._waters.size > 0 ? Math.max(...[...this._waters].map(waterSurfaceLevel)) : null
     if (settings.graphics.terrainDetail) {
       this._terrain = Terrain.create(engine.renderer, terrain, level)
       this._terrain?.hookSurfaces(this._groundGroup)
@@ -1434,7 +1435,6 @@ export abstract class IsleBase extends World {
       water.material.uniforms.time.value += delta * 0.35
     }
     this._grass?.update(this.camera, delta)
-    this._terrain?.update(this._sun.type === 'modern' ? this._sun.sunLight : this._sun.type === 'original' ? this._sun.directionalLight : null)
     if (this._contactShadows != null) {
       const sources = new Set<Roi3D>([...this.actors.map(actor => actor.roi), ...this.characters])
       for (const vehicle of ['bike', 'moto', 'skate', 'ambul', 'towtk'] as const) {

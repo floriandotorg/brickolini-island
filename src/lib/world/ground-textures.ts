@@ -1,7 +1,5 @@
 import * as THREE from 'three'
 
-export const GROUND_TEXTURE_NAMES = ['pebbles', 'dirt'] as const
-export type GroundTextureName = (typeof GROUND_TEXTURE_NAMES)[number]
 export type GroundTextures = { ground: THREE.DataArrayTexture; sand: THREE.DataArrayTexture }
 
 const SIZE = 1024
@@ -64,7 +62,7 @@ float gRidged(vec2 uv, float period, int octaves) {
   }
   return value / total;
 }
-vec3 gVoronoi(vec2 uv, float period, float jitter) {
+vec3 gVoronoi(vec2 uv, float period, float jitter, float rounding) {
   vec2 p = uv * period;
   vec2 i = floor(p);
   vec2 f = fract(p);
@@ -90,7 +88,9 @@ vec3 gVoronoi(vec2 uv, float period, float jitter) {
       vec2 r = g + 0.5 + (gHash2(mod(i + g, period)) - 0.5) * jitter - f;
       vec2 delta = r - nearestOffset;
       if (dot(delta, delta) > 0.00001) {
-        edge = min(edge, dot(0.5 * (nearestOffset + r), normalize(delta)));
+        float distanceToEdge = dot(0.5 * (nearestOffset + r), normalize(delta));
+        float corner = max(0.0, rounding - abs(distanceToEdge - edge));
+        edge = min(edge, distanceToEdge) - 0.25 * corner * corner / rounding;
       }
     }
   }
@@ -125,7 +125,7 @@ Stone gStones(vec2 uv, float period, float radius, float spread, float coverage,
       float dome = sqrt(1.0 - r * r);
       float height = dome * (0.55 + 0.45 * h.y) + h.w * 0.15;
       if (height > best.height) {
-        best = Stone(height, smoothstep(1.0, 0.86, r), gHash4(wrapped + seed + 11.0), r);
+        best = Stone(height, 1.0 - smoothstep(0.86, 1.0, r), gHash4(wrapped + seed + 11.0), r);
       }
     }
   }
@@ -146,7 +146,8 @@ vec3 sandGrainColor(vec4 id) {
   return color;
 }
 void groundMaterial(vec2 uv, out vec3 albedo, out float height, out float roughness) {
-  float clump = gFbm(uv, 6.0, 5);
+  float clump = gFbm(uv, 9.0, 5);
+  float flecks = gFbm(uv + 0.31, 65.0, 4);
   float dust = gNoise(uv, 1600.0);
   albedo = mix(gSrgb(192.0, 158.0, 108.0), gSrgb(214.0, 182.0, 132.0), clump) * (0.94 + 0.12 * dust);
   height = 0.1 * clump + 0.04 * dust;
@@ -160,10 +161,10 @@ void groundMaterial(vec2 uv, out vec3 albedo, out float height, out float roughn
       vec3 color = sandGrainColor(grain.id) * mix(0.86, 1.03, smoothstep(0.0, 0.85, grain.height));
       albedo = mix(albedo, color, grain.mask);
       height = mix(height, grainHeight, grain.mask);
-      roughness = mix(roughness, mix(0.58, 0.92, grain.id.w), grain.mask);
+      roughness = mix(roughness, mix(0.89, 0.99, grain.id.w), grain.mask);
     }
   }
-  Stone shell = gStones(uv, 24.0, 0.15, 0.8, 0.05, 23.0);
+  Stone shell = gStones(uv, 24.0, 0.18, 0.9, 0.085, 23.0);
   if (shell.mask > 0.0) {
     float bands = 0.96 + 0.04 * sin(shell.rim * 9.0 + shell.id.z * 6.0);
     vec3 shellColor = mix(gSrgb(228.0, 214.0, 194.0), gSrgb(206.0, 162.0, 134.0), shell.id.x * 0.8) * bands;
@@ -171,96 +172,52 @@ void groundMaterial(vec2 uv, out vec3 albedo, out float height, out float roughn
     if (shellHeight > height - 0.1) {
       albedo = mix(albedo, shellColor, shell.mask);
       height = mix(height, shellHeight, shell.mask);
-      roughness = mix(roughness, 0.42, shell.mask);
+      roughness = mix(roughness, 0.78, shell.mask);
     }
   }
-  Stone pebble = gStones(uv + 0.37, 40.0, 0.12, 0.8, 0.045, 59.0);
+  Stone pebble = gStones(uv + 0.37, 40.0, 0.14, 0.9, 0.075, 59.0);
   if (pebble.mask > 0.0) {
     vec3 pebbleColor = mix(gSrgb(128.0, 118.0, 108.0), gSrgb(176.0, 150.0, 120.0), pebble.id.x) * mix(0.68, 1.05, pebble.height) * (0.9 + 0.2 * gNoise(uv + pebble.id.xy, 900.0));
     albedo = mix(albedo, pebbleColor, pebble.mask);
     height = mix(height, 0.5 + 0.4 * pebble.height, pebble.mask);
-    roughness = mix(roughness, 0.6, pebble.mask);
+    roughness = mix(roughness, 0.84, pebble.mask);
   }
-  height = clamp(height, 0.0, 1.0);
+  float sediment = smoothstep(0.46, 0.76, 0.6 * flecks + 0.4 * clump);
+  albedo *= mix(vec3(0.96, 0.95, 0.95), vec3(0.77, 0.72, 0.64), sediment);
+  height = clamp(height + 0.09 * (flecks - 0.5), 0.0, 1.0);
 }
 `
 
 const pebbles = `
-vec3 pebbleColor(vec4 id) {
-  vec3 color = mix(gSrgb(150.0, 52.0, 36.0), gSrgb(184.0, 82.0, 56.0), id.x);
-  color = mix(color, gSrgb(112.0, 34.0, 28.0), step(0.72, id.y));
-  color = mix(color, gSrgb(196.0, 120.0, 92.0), step(0.9, id.z));
-  color = mix(color, gSrgb(132.0, 116.0, 108.0), step(0.96, id.w));
-  return color;
+vec3 gravelColor(float shade, float mineral) {
+  vec3 rust = mix(gSrgb(69.0, 19.0, 13.0), gSrgb(155.0, 55.0, 40.0), shade);
+  return mix(rust, gSrgb(185.0, 100.0, 77.0), smoothstep(0.89, 1.0, mineral));
 }
 void groundMaterial(vec2 uv, out vec3 albedo, out float height, out float roughness) {
-  float fine = gNoise(uv, 400.0);
-  albedo = mix(gSrgb(78.0, 38.0, 28.0), gSrgb(110.0, 62.0, 44.0), gFbm(uv, 64.0, 3)) * (0.8 + 0.3 * fine);
-  height = 0.1 * gFbm(uv, 64.0, 3);
+  vec2 warp = vec2(gFbm(uv, 24.0, 4), gFbm(uv + 0.37, 24.0, 4)) - 0.5;
+  vec2 p = uv + 0.014 * warp;
+  float grain = gNoise(uv, 680.0);
+  float dust = gFbm(uv, 135.0, 3);
+  float packing = gFbm(uv, 6.0, 4);
+  albedo = mix(gSrgb(50.0, 14.0, 9.0), gSrgb(108.0, 39.0, 26.0), dust);
+  height = 0.12 + 0.12 * dust;
   roughness = 0.95;
-  Stone big = gStones(uv, 18.0, 0.62, 0.5, 0.95, 0.0);
-  Stone small = gStones(uv + 0.031, 34.0, 0.6, 0.6, 0.9, 37.0);
-  Stone tiny = gStones(uv + 0.017, 70.0, 0.55, 0.7, 0.8, 71.0);
-  Stone stones[3] = Stone[3](big, small, tiny);
-  float scales[3] = float[3](1.0, 0.72, 0.42);
-  for (int n = 0; n < 3; ++n) {
-    Stone stone = stones[n];
-    float stoneHeight = 0.1 + stone.height * scales[n] * 0.9;
-    if (stone.mask > 0.0 && stoneHeight > height) {
-      vec3 color = pebbleColor(stone.id);
-      float speckle = gNoise(uv + stone.id.xy, 260.0);
-      color *= 0.86 + 0.24 * speckle;
-      color *= mix(0.7, 1.08, smoothstep(0.0, 0.7, stone.height));
-      albedo = mix(albedo, color, stone.mask);
-      height = mix(height, stoneHeight, stone.mask);
-      roughness = mix(roughness, mix(0.5, 0.75, stone.id.w), stone.mask);
-    }
-  }
-}
-`
-
-const dirt = `
-void groundMaterial(vec2 uv, out vec3 albedo, out float height, out float roughness) {
-  float broad = gFbm(uv, 5.0, 5);
-  float mottled = gFbm(uv + 2.1, 16.0, 4);
-  float grain = gNoise(uv, 480.0);
-  float coarseGrain = gNoise(uv + 0.5, 160.0);
-  vec3 crack = gVoronoi(uv + (vec2(gFbm(uv, 8.0, 3), gFbm(uv + 4.0, 8.0, 3)) - 0.5) * 0.08, 6.0, 0.9);
-  float dryArea = smoothstep(0.6, 0.72, gFbm(uv + 8.0, 3.0, 3));
-  float crackLine = (1.0 - smoothstep(0.0, 0.012, crack.x)) * dryArea;
-  albedo = mix(gSrgb(160.0, 118.0, 66.0), gSrgb(188.0, 148.0, 92.0), broad);
-  albedo = mix(albedo, gSrgb(132.0, 96.0, 56.0), smoothstep(0.45, 0.75, mottled) * 0.55);
-  albedo = mix(albedo, albedo * vec3(1.08, 1.06, 1.02), dryArea * 0.5);
-  albedo *= 0.88 + 0.14 * grain + 0.1 * coarseGrain;
-  albedo = mix(albedo, albedo * 0.7, crackLine);
-  height = 0.4 + 0.22 * broad + 0.12 * mottled + 0.05 * grain + 0.06 * coarseGrain - 0.12 * crackLine;
-  roughness = 0.93;
-  for (int n = 0; n < 2; ++n) {
-    Stone pebble = gStones(uv + float(n) * 0.37, n == 0 ? 26.0 : 60.0, n == 0 ? 0.3 : 0.38, 0.8, n == 0 ? 0.12 : 0.25, 5.0 + float(n) * 13.0);
-    if (pebble.mask > 0.0) {
-      vec3 color = mix(gSrgb(132.0, 100.0, 70.0), gSrgb(196.0, 170.0, 130.0), pebble.id.x);
-      color = mix(color, gSrgb(150.0, 70.0, 50.0), step(0.85, pebble.id.y));
-      color *= mix(0.7, 1.05, pebble.height) * (0.9 + 0.2 * gNoise(uv + pebble.id.xy, 300.0));
-      float stoneHeight = 0.55 + 0.3 * pebble.height;
-      if (stoneHeight > height) {
-        albedo = mix(albedo, color, pebble.mask);
-        height = mix(height, stoneHeight, pebble.mask);
-        roughness = mix(roughness, 0.75, pebble.mask);
-      }
-    }
-  }
-  height = clamp(height, 0.0, 1.0);
+  Stone fines = gStones(p, 103.0, 0.61, 0.94, 0.94, 7.0);
+  albedo = mix(albedo, gravelColor(fines.id.x, fines.id.y), fines.mask * 0.92);
+  height += 0.23 * fines.height * fines.mask;
+  vec3 stone = gVoronoi(p, 44.0, 1.0, 0.21);
+  float edge = stone.x + (dust - 0.5) * 0.16 - 0.17 * stone.z;
+  float mask = smoothstep(0.0, 0.055, edge) * smoothstep(0.24, 0.43, packing + 0.42 * (stone.y - 0.5));
+  float bevel = smoothstep(0.0, 0.17, edge);
+  float facets = gRidged(uv + stone.yz, 54.0, 3);
+  vec3 chip = gravelColor(stone.y, stone.z) * (0.73 + 0.18 * bevel + 0.28 * facets);
+  albedo = mix(albedo, chip, mask) * (0.78 + 0.44 * grain);
+  height = mix(height, 0.34 + 0.12 * bevel + 0.19 * facets + 0.09 * stone.y, mask) + 0.045 * grain;
+  roughness = mix(roughness, 0.72 + 0.16 * stone.z, mask);
 }
 `
 
 type LayerSource = { glsl: string; relief: number; macro: number }
-
-const sandSource: LayerSource = { glsl: sand, relief: 2.2, macro: 0.4 }
-
-const sources: Record<GroundTextureName, LayerSource> = {
-  pebbles: { glsl: pebbles, relief: 5.0, macro: 0.3 },
-  dirt: { glsl: dirt, relief: 2.4, macro: 0.5 },
-}
 
 const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
 
@@ -299,7 +256,7 @@ void main() {
     dx += macro * (heightAt(vec2(radius, 0.0)) - heightAt(vec2(-radius, 0.0))) / 16.0;
     dy += macro * (heightAt(vec2(0.0, radius)) - heightAt(vec2(0.0, -radius))) / 16.0;
   }
-  vec3 normal = normalize(vec3(-dx * relief * 40.0, -dy * relief * 40.0, 1.0));
+  vec3 normal = normalize(vec3(-vec2(dx, dy) * relief * 5.0, 1.0));
   float center = heightAt(vec2(0.0));
   float occlusion = 0.0;
   for (int n = 0; n < 12; ++n) {
@@ -379,12 +336,8 @@ const bakeLayers = (renderer: THREE.WebGLRenderer, layers: readonly LayerSource[
 }
 
 export const bakeGroundTextures = (renderer: THREE.WebGLRenderer): GroundTextures => ({
-  ground: bakeLayers(
-    renderer,
-    GROUND_TEXTURE_NAMES.map(name => sources[name]),
-    SIZE,
-  ),
-  sand: bakeLayers(renderer, [sandSource], SAND_SIZE),
+  ground: bakeLayers(renderer, [{ glsl: pebbles, relief: 1.1, macro: 0.28 }], SIZE),
+  sand: bakeLayers(renderer, [{ glsl: sand, relief: 0.6, macro: 0.2 }], SAND_SIZE),
 })
 
 export const disposeGroundTextures = (textures: GroundTextures): void => {

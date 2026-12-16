@@ -1,20 +1,21 @@
 import * as THREE from 'three'
 import { excludeFromBatching } from '../effect/render-batches.ts'
-import { bakeGroundTextures, disposeGroundTextures, GROUND_TEXTURE_NAMES, type GroundTextures } from './ground-textures.ts'
+import { bakeGroundTextures, disposeGroundTextures, type GroundTextures } from './ground-textures.ts'
 import { bakeTerrainSplat, createWeightTexture, sampleSplat, type TerrainProximity, type TerrainSplat } from './terrain-splat.ts'
 
 type GroundMaterial = THREE.MeshLambertMaterial | THREE.MeshPhysicalMaterial
 
-export const TERRAIN_LAYERS: readonly string[] = ['grass flat gif', 'sand red gif', 'pebble road', 'beach path']
+export const TERRAIN_LAYERS: readonly string[] = ['grass flat gif', 'sand red gif', 'pebble road']
 const GRASS_LAYER = 0
+const PEBBLE_LAYER = 2
 const ROCK_MATERIALS: readonly string[] = ['rock cliffs']
-const LAYER_TILE_SIZES = new THREE.Vector4(2.2, 3.2, 2.4, 3.4)
+const PEBBLE_TILE_SIZE = 2.15
 const ROCK_TILE_SIZE = 8
-const ROCK_RELIEF = 0.012
+const ROCK_RELIEF = 0.009
 
 const SAND_TILE_SIZE = 1.6
-const SAND_RIPPLE_LENGTH = 0.3
-const SAND_RIPPLE_SLOPE = 0.06
+const SAND_RIPPLE_LENGTH = 0.38
+const SAND_RIPPLE_SLOPE = 0.009
 
 const terrainNoiseGlsl = `
 float terrainHash(vec2 p) {
@@ -54,17 +55,10 @@ vec3 terrainGrass(vec2 p, vec2 dx, vec2 dy) {
   return terrainGrassColor * textureGrad(terrainGrassMap, uv, uvDx, uvDy).rgb;
 }
 struct TerrainTexel { vec4 albedo; vec4 surface; };
-TerrainTexel terrainFetch(float layer, vec2 uv, vec2 dx, vec2 dy) {
-  float variation = terrainNoise(uv * 0.6 + 4.0) * 6.0;
-  float index = floor(variation);
-  float fraction = fract(variation);
-  vec2 firstUv = uv + sin(vec2(3.0, 7.0) * index);
-  vec2 secondUv = uv + sin(vec2(3.0, 7.0) * (index + 1.0));
-  float surfaceLayer = layer + ${GROUND_TEXTURE_NAMES.length}.0;
-  vec4 firstAlbedo = textureGrad(terrainGroundLayers, vec3(firstUv, layer), dx, dy);
-  vec4 secondAlbedo = textureGrad(terrainGroundLayers, vec3(secondUv, layer), dx, dy);
-  float blend = smoothstep(0.25, 0.75, fraction + (secondAlbedo.a - firstAlbedo.a) * 0.6);
-  return TerrainTexel(mix(firstAlbedo, secondAlbedo, blend), mix(textureGrad(terrainGroundLayers, vec3(firstUv, surfaceLayer), dx, dy), textureGrad(terrainGroundLayers, vec3(secondUv, surfaceLayer), dx, dy), blend));
+TerrainTexel terrainPebbles(vec2 uv, vec2 dx, vec2 dy) {
+  vec2 warp = vec2(terrainNoise(uv * 1.5), terrainNoise(uv * 1.5 + 6.3)) - 0.5;
+  uv += warp * 0.18;
+  return TerrainTexel(textureGrad(terrainGroundLayers, vec3(uv, 0.0), dx, dy), textureGrad(terrainGroundLayers, vec3(uv, 1.0), dx, dy));
 }
 vec3 terrainUnpackNormal(vec4 surface, float strength) {
   vec2 xy = (surface.xy * 2.0 - 1.0) * strength;
@@ -96,14 +90,13 @@ TerrainTexel terrainSandFetch(vec2 uv, vec2 dx, vec2 dy) {
   vec2 secondUv = uv + sin(vec2(3.0, 7.0) * (index + 1.0));
   vec4 firstAlbedo = textureGrad(terrainSandLayers, vec3(firstUv, 0.0), dx, dy);
   vec4 secondAlbedo = textureGrad(terrainSandLayers, vec3(secondUv, 0.0), dx, dy);
-  float blend = smoothstep(0.3, 0.7, fraction + (secondAlbedo.a - firstAlbedo.a) * 0.8);
+  float blend = smoothstep(0.3, 0.7, fraction + (secondAlbedo.a - firstAlbedo.a) * 0.3);
   return TerrainTexel(mix(firstAlbedo, secondAlbedo, blend), mix(textureGrad(terrainSandLayers, vec3(firstUv, 1.0), dx, dy), textureGrad(terrainSandLayers, vec3(secondUv, 1.0), dx, dy), blend));
 }
 float terrainRipple(vec2 p) {
-  float angle = 0.7 + (terrainFbm(p * 0.015) - 0.5) * 1.6;
-  vec2 direction = vec2(cos(angle), sin(angle));
-  vec2 warp = vec2(terrainNoise(p * 0.6), terrainNoise(p * 0.6 + 7.3)) - 0.5;
-  float phase = dot(p + warp * 0.35, direction) / terrainRippleLength + (terrainNoise(p * 2.1 + 3.0) - 0.5) * 0.5;
+  vec2 wind = vec2(dot(p, vec2(0.8, 0.6)), dot(p, vec2(-0.6, 0.8)));
+  float drift = terrainFbm(wind * vec2(0.23, 0.42)) - 0.5;
+  float phase = (wind.x + drift * 1.35) / terrainRippleLength + 0.38 * terrainNoise(wind * 1.6);
   float position = fract(phase);
   return position < 0.68 ? smoothstep(0.0, 0.68, position) : 1.0 - smoothstep(0.68, 1.0, position);
 }
@@ -111,17 +104,18 @@ TerrainTexel terrainSand(vec2 p, vec2 dx, vec2 dy, float footprint) {
   TerrainTexel micro = terrainSandFetch(p / terrainSandTile, dx / terrainSandTile, dy / terrainSandTile);
   mat2 turn = mat2(0.8, -0.6, 0.6, 0.8) / (terrainSandTile * 4.3);
   TerrainTexel meso = terrainSandFetch(turn * p + 0.37, turn * dx, turn * dy);
-  float rippleStrength = smoothstep(0.3, 0.6, terrainFbm(p * 0.045 + 3.0)) * mix(0.5, 1.0, terrainFbm(p * 0.2 + 5.0)) * (1.0 - smoothstep(terrainRippleLength * 0.1, terrainRippleLength * 0.35, footprint));
+  float drift = terrainFbm(p * 0.48 + 3.0);
+  float rippleStrength = smoothstep(0.38, 0.71, drift) * (1.0 - smoothstep(terrainRippleLength * 0.1, terrainRippleLength * 0.35, footprint));
   float ripple = terrainRipple(p);
   vec2 rippleGradient = vec2(terrainRipple(p + vec2(0.01, 0.0)) - ripple, terrainRipple(p + vec2(0.0, 0.01)) - ripple) / 0.01 * terrainRippleSlope * rippleStrength;
   float trough = (1.0 - smoothstep(0.0, 0.35, ripple)) * rippleStrength;
-  float crest = smoothstep(0.7, 1.0, ripple) * rippleStrength;
   float minerals = smoothstep(0.55, 0.8, terrainFbm(p * 0.9 + 11.0));
-  vec3 color = mix(micro.albedo.rgb, meso.albedo.rgb, 0.3);
+  vec3 color = mix(micro.albedo.rgb, meso.albedo.rgb, 0.46);
   color *= mix(0.86, 1.07, terrainFbm(p * 0.035 + 9.0)) * mix(vec3(1.02, 1.0, 0.95), vec3(1.07, 1.0, 0.88), terrainFbm(p * 0.02 + 21.0));
-  color *= mix(1.0, 0.84, trough * minerals) * (1.0 + 0.04 * crest);
-  vec2 slope = (micro.surface.xy * 2.0 - 1.0) + (meso.surface.xy * 2.0 - 1.0) * 0.45 - rippleGradient;
-  vec4 surface = vec4(clamp(slope * 0.5 + 0.5, 0.0, 1.0), mix(micro.surface.z, 0.98, trough * 0.3), micro.surface.w * mix(1.0, 0.92, trough));
+  color *= mix(vec3(0.88, 0.78, 0.66), vec3(1.12, 1.11, 1.08), drift);
+  color *= 1.0 - 0.16 * minerals - trough * (0.08 + 0.08 * minerals);
+  vec2 slope = (micro.surface.xy * 2.0 - 1.0) + mat2(0.8, 0.6, -0.6, 0.8) * (meso.surface.xy * 2.0 - 1.0) * 0.45 - rippleGradient;
+  vec4 surface = vec4(clamp(slope * 0.5 + 0.5, 0.0, 1.0), mix(micro.surface.z, 0.98, trough * 0.3), micro.surface.w * mix(1.0, 0.96, trough));
   return TerrainTexel(vec4(color, micro.albedo.a * 0.6 + ripple * rippleStrength * 0.4), surface);
 }
 `
@@ -130,45 +124,37 @@ const fragmentDeclarations = `
 uniform sampler2D terrainSplat;
 uniform sampler2D terrainProximity;
 uniform vec4 terrainSplatBounds;
-uniform vec4 terrainScales;
+uniform float terrainPebbleTile;
 uniform float terrainWaterLevel;
-uniform vec3 terrainSunDirection;
-uniform vec3 terrainSunColor;
-float terrainGlint = 0.0;
-float terrainWetness = 0.0;
 ${sharedDeclarations}
 ${sandDeclarations}
-float terrainGlints(vec3 world, float density) {
-  vec2 cell = floor(world.xz * density);
-  vec2 local = fract(world.xz * density) - (vec2(terrainHash(cell + 3.1), terrainHash(cell + 5.7)) * 0.6 + 0.2);
-  vec3 facet = normalize(vec3(terrainHash(cell + 1.3) - 0.5, 1.1, terrainHash(cell + 2.9) - 0.5));
-  vec3 halfway = normalize(normalize(cameraPosition - world) + terrainSunDirection);
-  float aligned = pow(max(dot(facet, halfway), 0.0), 900.0);
-  return aligned * step(0.4, terrainHash(cell + 7.7)) * (1.0 - smoothstep(0.03, 0.08, length(local)));
-}
 `
 
 const mapFragment = (layer: number) => `
+float gravelShade = 0.3;
+#if defined(USE_MAP) && ${layer === PEBBLE_LAYER ? 1 : 0}
+  gravelShade = smoothstep(0.01, 0.48, texture2D(map, vMapUv).r);
+#endif
 vec3 terrainWorld = terrainWorldPosition();
 vec2 terrainP = terrainWorld.xz;
 vec2 terrainDx = dFdx(terrainP);
 vec2 terrainDy = dFdy(terrainP);
 float terrainFootprint = max(length(terrainDx), length(terrainDy));
 vec2 terrainPlainUv = vec2((terrainP.x - terrainSplatBounds.x) / terrainSplatBounds.z, (terrainSplatBounds.y - terrainP.y) / terrainSplatBounds.w);
-vec4 terrainNear = texture(terrainProximity, terrainPlainUv);
-float terrainThin = max(terrainNear.z, terrainNear.w);
+vec3 terrainNear = texture(terrainProximity, terrainPlainUv).xyz;
+float terrainThin = terrainNear.z;
 float terrainWarpScale = 1.0 - 0.7 * smoothstep(0.0, 0.06, terrainThin) * (1.0 - smoothstep(0.18, 0.42, terrainThin));
 vec2 terrainWarp = ((vec2(terrainFbm(terrainP * 0.8), terrainFbm(terrainP * 0.8 + 5.2)) - 0.5) * 0.9 + (vec2(terrainNoise(terrainP * 3.7), terrainNoise(terrainP * 3.7 + 2.1)) - 0.5) * 0.25) * terrainWarpScale;
 vec2 terrainSplatUv = terrainPlainUv + vec2(terrainWarp.x / terrainSplatBounds.z, -terrainWarp.y / terrainSplatBounds.w);
-vec4 terrainWeights = texture(terrainSplat, terrainSplatUv) + vec4(${[0, 1, 2, 3].map(n => (n === layer ? '0.02' : '0.0')).join(', ')});
+vec3 terrainWeights = texture(terrainSplat, terrainSplatUv).xyz + vec3(${[0, 1, 2].map(n => (n === layer ? '0.02' : '0.0')).join(', ')});
 float terrainEdgeNoise = terrainFbm(terrainP * 0.9 + 13.0) * 0.7 + terrainNoise(terrainP * 4.3) * 0.3;
 float terrainMixed = step(0.004, terrainWeights.x) * step(0.004, terrainNear.y) + step(0.004, terrainWeights.y) * step(0.004, terrainNear.x);
 float terrainSandPatch = smoothstep(0.66, 0.72, terrainEdgeNoise + terrainNear.y * 0.5) * step(0.05, terrainNear.y) * min(terrainMixed, 1.0);
 float terrainGrassPatch = smoothstep(0.74, 0.79, 1.0 - terrainEdgeNoise + terrainNear.x * 0.45) * step(0.22, terrainNear.x) * min(terrainMixed, 1.0) * (1.0 - terrainSandPatch);
 terrainWeights.xy = mix(terrainWeights.xy, vec2(0.0, 1.0), terrainSandPatch * (1.0 - terrainWeights.y));
 terrainWeights.xy = mix(terrainWeights.xy, vec2(1.0, 0.0), terrainGrassPatch * (1.0 - terrainWeights.x));
-TerrainTexel terrainLayers[4];
-for (int n = 0; n < 4; ++n) {
+TerrainTexel terrainLayers[3];
+for (int n = 0; n < 3; ++n) {
   terrainLayers[n] = TerrainTexel(vec4(0.0), vec4(0.5, 0.5, 0.9, 1.0));
 }
 float terrainSandWetness = 0.0;
@@ -177,35 +163,35 @@ if (terrainWeights.x > 0.004) {
 }
 if (terrainWeights.y > 0.004) {
   terrainLayers[1] = terrainSand(terrainP, terrainDx, terrainDy, terrainFootprint);
-  float tideLine = terrainWaterLevel + 0.4 + (terrainFbm(terrainP * 0.5) - 0.5) * 0.18;
+  float tideLine = terrainWaterLevel + 0.24 + (terrainFbm(terrainP * 0.5) - 0.5) * 0.18;
   float soaked = 1.0 - smoothstep(terrainWaterLevel, tideLine, terrainWorld.y);
   terrainSandWetness = (1.0 - smoothstep(tideLine - 0.05, tideLine + 0.03, terrainWorld.y)) * (0.55 + 0.45 * soaked);
   terrainLayers[1].albedo.rgb = mix(terrainLayers[1].albedo.rgb, terrainLayers[1].albedo.rgb * vec3(0.5, 0.47, 0.42), terrainSandWetness);
-  terrainGlint = terrainGlints(terrainWorld, 48.0) * (1.0 - smoothstep(0.02, 0.05, terrainFootprint)) * (1.0 - terrainSandWetness * 0.5);
 }
 if (terrainWeights.z > 0.004) {
-  terrainLayers[2] = terrainFetch(0.0, terrainP / terrainScales.z, terrainDx / terrainScales.z, terrainDy / terrainScales.z);
-  terrainLayers[2].albedo.rgb *= mix(0.88, 1.08, terrainFbm(terrainP * 0.08 + 11.0));
+  terrainLayers[2] = terrainPebbles(terrainP / terrainPebbleTile, terrainDx / terrainPebbleTile, terrainDy / terrainPebbleTile);
+  terrainLayers[2].albedo.rgb *= mix(vec3(0.24, 0.49, 0.56), vec3(0.76, 1.24, 1.53), gravelShade);
+  terrainLayers[2].albedo.rgb *= mix(0.78, 1.18, terrainFbm(terrainP * 0.52 + 11.0));
 }
-if (terrainWeights.w > 0.004) {
-  terrainLayers[3] = terrainFetch(1.0, terrainP / terrainScales.w, terrainDx / terrainScales.w, terrainDy / terrainScales.w);
-}
-vec4 terrainHeights = vec4(terrainLayers[0].albedo.a, terrainLayers[1].albedo.a, terrainLayers[2].albedo.a, terrainLayers[3].albedo.a);
-vec4 terrainPresent = step(vec4(0.004), terrainWeights);
-vec4 terrainScore = terrainWeights + terrainHeights * vec4(0.45, 0.35, 0.7, 0.4) - (1.0 - terrainPresent) * 10.0;
-float terrainTop = max(max(terrainScore.x, terrainScore.y), max(terrainScore.z, terrainScore.w));
-vec4 terrainBlend = max(terrainScore - terrainTop + 0.08, 0.0) * terrainPresent;
-terrainBlend /= max(dot(terrainBlend, vec4(1.0)), 0.0001);
+vec3 terrainHeights = vec3(terrainLayers[0].albedo.a, terrainLayers[1].albedo.a, terrainLayers[2].albedo.a);
+vec3 terrainPresent = step(vec3(0.004), terrainWeights);
+vec3 terrainScore = terrainWeights + terrainHeights * vec3(0.45, 0.35, 0.7) - (1.0 - terrainPresent) * 10.0;
+float terrainTop = max(max(terrainScore.x, terrainScore.y), terrainScore.z);
+vec3 terrainBlend = max(terrainScore - terrainTop + 0.08, 0.0) * terrainPresent;
+terrainBlend /= max(dot(terrainBlend, vec3(1.0)), 0.0001);
 vec4 terrainMixedSurface = vec4(0.0);
 diffuseColor.rgb = vec3(0.0);
-for (int n = 0; n < 4; ++n) {
+for (int n = 0; n < 3; ++n) {
   diffuseColor.rgb += terrainLayers[n].albedo.rgb * terrainBlend[n];
   terrainMixedSurface += terrainLayers[n].surface * terrainBlend[n];
 }
-terrainWetness = terrainSandWetness * terrainBlend.y;
-terrainGlint *= terrainBlend.y;
+if (terrainBlend.z > 0.0 && terrainFootprint < 0.01) {
+  float grit = textureGrad(terrainSandLayers, vec3(terrainP / terrainSandTile, 0.0), terrainDx / terrainSandTile, terrainDy / terrainSandTile).a;
+  diffuseColor.rgb *= 1.0 + (grit - 0.44) * terrainBlend.z * (1.0 - smoothstep(0.002, 0.01, terrainFootprint));
+}
+float terrainWetness = terrainSandWetness * terrainBlend.y;
 terrainNormal = terrainUnpackNormal(terrainMixedSurface, 1.0 - terrainWetness * 0.6);
-terrainRoughness = mix(terrainMixedSurface.z, 0.35, terrainWetness);
+terrainRoughness = mix(terrainMixedSurface.z, 0.69, terrainWetness);
 terrainOcclusion = terrainMixedSurface.w;
 diffuseColor.rgb *= mix(1.0, terrainOcclusion, 0.7);
 `
@@ -218,13 +204,31 @@ vec3 terrainRockOffset = vec3(0.0);
 `
 
 const rockMapDeclarations = `
-vec3 rockProject(vec2 uv, vec2 dx, vec2 dy, out vec2 slope) {
+vec3 rockSample(vec2 uv, vec2 dx, vec2 dy, out vec2 slope) {
   const vec3 luma = vec3(0.299, 0.587, 0.114);
   vec3 color = textureGrad(map, uv, dx, dy).rgb;
   float texel = 2.0 / float(textureSize(map, 0).x);
   float center = dot(color, luma);
   slope = vec2(dot(textureGrad(map, uv + vec2(texel, 0.0), dx, dy).rgb, luma) - center, dot(textureGrad(map, uv + vec2(0.0, texel), dx, dy).rgb, luma) - center) / texel;
   return color;
+}
+vec3 rockProject(vec2 uv, vec2 dx, vec2 dy, float weight, out vec2 slope) {
+  if (weight < 0.001) {
+    slope = vec2(0.0);
+    return vec3(0.0);
+  }
+  mat2 bedding = mat2(0.8, 0.6, -0.6, 0.8);
+  mat2 fracture = mat2(2.1, 0.32, -0.32, 2.1);
+  vec2 warp = vec2(terrainNoise(uv * 2.0), terrainNoise(uv * 2.0 + 4.7)) - 0.5;
+  vec2 face = uv + 0.14 * warp;
+  float seam = terrainFbm(face * vec2(1.5, 5.0));
+  float blend = smoothstep(0.16, 0.84, seam);
+  vec2 coarseSlope;
+  vec2 fineSlope;
+  vec3 coarse = rockSample(bedding * face, bedding * dx, bedding * dy, coarseSlope);
+  vec3 fine = rockSample(fracture * face, fracture * dx, fracture * dy, fineSlope);
+  slope = mix(transpose(bedding) * coarseSlope, transpose(fracture) * fineSlope, blend);
+  return mix(coarse, fine, blend) * mix(vec3(0.65, 0.68, 0.72), vec3(1.32, 1.24, 1.14), blend);
 }
 `
 
@@ -240,7 +244,7 @@ vec3 rockDy = dFdy(rockUvw);
 vec2 rockSlopeX;
 vec2 rockSlopeY;
 vec2 rockSlopeZ;
-vec3 rockColor = rockProject(rockUvw.zy, rockDx.zy, rockDy.zy, rockSlopeX) * rockWeights.x + rockProject(rockUvw.xz + 0.37, rockDx.xz, rockDy.xz, rockSlopeY) * rockWeights.y + rockProject(rockUvw.xy + 0.71, rockDx.xy, rockDy.xy, rockSlopeZ) * rockWeights.z;
+vec3 rockColor = rockProject(rockUvw.zy, rockDx.zy, rockDy.zy, rockWeights.x, rockSlopeX) * rockWeights.x + rockProject(rockUvw.xz + 0.37, rockDx.xz, rockDy.xz, rockWeights.y, rockSlopeY) * rockWeights.y + rockProject(rockUvw.xy + 0.71, rockDx.xy, rockDy.xy, rockWeights.z, rockSlopeZ) * rockWeights.z;
 vec3 rockOffset = -terrainRockRelief * (vec3(0.0, rockSlopeX.y, rockSlopeX.x) * rockWeights.x + vec3(rockSlopeY.x, 0.0, rockSlopeY.y) * rockWeights.y + vec3(rockSlopeZ.x, rockSlopeZ.y, 0.0) * rockWeights.z);
 rockColor *= mix(0.88, 1.08, terrainFbm(rockWorld.xz * 0.05 + rockWorld.y * 0.1));
 float rockMoss = smoothstep(0.8, 0.95, rockGeometryNormal.y + (terrainFbm(rockWorld.xz * 0.35) - 0.5) * 0.4);
@@ -269,10 +273,6 @@ const roughnessFragment = `
 #ifdef STANDARD
 roughnessFactor = terrainRoughness;
 #endif
-`
-
-const emissiveFragment = `
-totalEmissiveRadiance += terrainSunColor * terrainGlint * 6.0;
 `
 
 const normalFragment = `
@@ -320,14 +320,12 @@ const grassReference = (meshes: readonly THREE.Mesh<THREE.BufferGeometry, Ground
   return { map: material.map ?? fallbackGrassMap, uvX: targetU.applyMatrix3(inverse), uvY: targetV.applyMatrix3(inverse), color: material.color.clone() }
 }
 
-type Hook = { key: string; uniforms: Record<string, THREE.IUniform>; declarations: string; mapDeclarations?: string; map: string; normal: string; extras: boolean }
+type Hook = { key: string; uniforms: Record<string, THREE.IUniform>; declarations: string; mapDeclarations?: string; map: string; normal: string }
 
 export class Terrain {
   private readonly _splatTexture: THREE.DataTexture
   private readonly _proximityTexture: THREE.DataTexture
   private readonly _textures: GroundTextures
-  private readonly _sunDirection = new THREE.Vector3(0, 1, 0)
-  private readonly _sunColor = new THREE.Color(0, 0, 0)
   private readonly _hooked = new WeakSet<THREE.Material>()
   public readonly splat: TerrainSplat
 
@@ -341,7 +339,7 @@ export class Terrain {
       terrainProximity: { value: this._proximityTexture },
       terrainSplatBounds: { value: splat.bounds },
       terrainGroundLayers: { value: this._textures.ground },
-      terrainScales: { value: LAYER_TILE_SIZES },
+      terrainPebbleTile: { value: PEBBLE_TILE_SIZE },
       terrainRockScale: { value: ROCK_TILE_SIZE },
       terrainRockRelief: { value: ROCK_RELIEF },
       terrainSandLayers: { value: this._textures.sand },
@@ -353,8 +351,6 @@ export class Terrain {
       terrainGrassUvY: { value: grass.uvY },
       terrainGrassColor: { value: grass.color },
       terrainWaterLevel: { value: waterLevel },
-      terrainSunDirection: { value: this._sunDirection },
-      terrainSunColor: { value: this._sunColor },
     }
   }
 
@@ -398,9 +394,9 @@ export class Terrain {
           return
         }
         if (isRoadMaterial(child.material.name)) {
-          this._hook(child.material, { key: 'road-plastic-v2', uniforms: this._uniforms, declarations: roadDeclarations, map: roadMapFragment, normal: '', extras: false })
+          this._hook(child.material, { key: 'road-plastic-v2', uniforms: this._uniforms, declarations: roadDeclarations, map: roadMapFragment, normal: '' })
         } else if (ROCK_MATERIALS.includes(child.material.name) && child.material.map != null) {
-          this._hook(child.material, { key: 'rock-v3', uniforms: this._uniforms, declarations: rockDeclarations, mapDeclarations: rockMapDeclarations, map: rockMapFragment, normal: rockNormalFragment, extras: false })
+          this._hook(child.material, { key: 'rock-v4', uniforms: this._uniforms, declarations: rockDeclarations, mapDeclarations: rockMapDeclarations, map: rockMapFragment, normal: rockNormalFragment })
         }
       })
     }
@@ -412,7 +408,7 @@ export class Terrain {
 
   private _hookLayer(material: GroundMaterial, layer: number): void {
     material.userData.withoutLocalReflections = true
-    this._hook(material, { key: `terrain-${layer}-v4`, uniforms: this._uniforms, declarations: fragmentDeclarations, map: mapFragment(layer), normal: normalFragment, extras: true })
+    this._hook(material, { key: `terrain-${layer}-v7`, uniforms: this._uniforms, declarations: fragmentDeclarations, map: mapFragment(layer), normal: normalFragment })
   }
 
   private _hook(material: GroundMaterial, hook: Hook): void {
@@ -432,21 +428,9 @@ export class Terrain {
         .replace('#include <map_fragment>', hook.map)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${roughnessFragment}`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${hook.normal}`)
-      if (hook.extras) {
-        shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${emissiveFragment}`)
-      }
     }
     material.customProgramCacheKey = () => `${key}:${hook.key}`
     material.needsUpdate = true
-  }
-
-  public update(sun: THREE.DirectionalLight | null): void {
-    if (sun == null) {
-      this._sunColor.setRGB(0, 0, 0)
-      return
-    }
-    this._sunDirection.subVectors(sun.position, sun.target.position).normalize()
-    this._sunColor.copy(sun.color).multiplyScalar(this._sunDirection.y > 0 ? sun.intensity : 0)
   }
 
   public dispose(): void {
