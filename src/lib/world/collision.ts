@@ -41,9 +41,6 @@ export class CollisionResolver {
         const c = _oc.dot(_oc) - r * r
         const disc = b * b - c
         if (disc < 0) {
-          if (c < 0) {
-            contacts?.add(collider.roi)
-          }
           continue
         }
         const sqrtDisc = Math.sqrt(disc)
@@ -54,13 +51,24 @@ export class CollisionResolver {
         }
         if (t0 <= 0) {
           contacts?.add(collider.roi)
+          if (collider.dynamic) {
+            continue
+          }
+        }
+        const hit = Math.max(0, t0)
+        if (hit >= bestT) {
           continue
         }
-        if (t0 < bestT) {
-          bestT = t0
-          bestRoi = collider.roi
-          _normal.copy(pos).addScaledVector(_dir, t0).sub(collider.center).normalize()
+        _oc.addScaledVector(_dir, hit)
+        if (!collider.dynamic) {
+          _oc.setY(0)
+          if (_oc.dot(_dir) >= -EPSILON) {
+            continue
+          }
         }
+        bestT = hit
+        bestRoi = collider.roi
+        _normal.copy(_oc).normalize()
       }
 
       if (bestRoi == null) {

@@ -587,7 +587,7 @@ export abstract class World {
           continue
         }
         const sphere = roi.model.getWorldBoundingSphere()
-        colliders.push({ center: sphere.center, radius: sphere.radius, dynamic: true, roi })
+        colliders.push({ center: sphere.center, radius: sphere.radius, dynamic: false, roi })
       }
     }
     return colliders
