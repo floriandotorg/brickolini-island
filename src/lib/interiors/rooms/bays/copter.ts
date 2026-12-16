@@ -1,12 +1,13 @@
 import * as THREE from 'three'
-import { brickGeometry, group, mesh } from '../../kit/bricks.ts'
-import { canvasTexture } from '../../kit/decals.ts'
+import { brickGeometry, group, mesh, PLATE, STUD, slopeGeometry } from '../../kit/bricks.ts'
+import { canvasTexture, imageTexture } from '../../kit/decals.ts'
 import { box, cylinder, extrude, lathe, merge, roundedBox, roundedRect, sweep, transform } from '../../kit/geometry.ts'
 import { plastic, printed, rubber } from '../../kit/materials.ts'
 import { spot } from '../../kit/room.ts'
 import { inSteps } from '../../kit/steps.ts'
 import { tagControl, tagImage } from '../../tags.ts'
-import { alignBayFloor, BRICK_COLORS, baseplate, brickWallTexture, decalTiles, facingCamera, infoSign, type PixelArea, pixelCanvas, type ReferenceView, screenMappedPlane, tileTexture, tuneEnvironment, visibleWithControl, wallMaterial, warningTriangle } from './common.ts'
+import { alignBayFloor, BRICK_COLORS, baseplate, brickWallTexture, facingCamera, infoSign, type PixelArea, pixelCanvas, type ReferenceView, screenMappedPlane, tuneEnvironment, wallMaterial, warningTriangle } from './common.ts'
+import { DecalBook } from './decal-book.ts'
 
 const FLOOR = -2.5
 const PLATFORM = -2.56
@@ -14,13 +15,11 @@ const WALL = 5.6
 const CHART = 9.3
 const LEFT_PILLAR = [3.9, 4.69] as const
 const RIGHT_PILLAR = [-2.02, -1.63] as const
-const PILLAR_PITCH = 0.19
 const VIEW: ReferenceView = { position: [1.1054, 4.3264, -11.144], quaternion: [0.00357, 0.98317, 0.18163, -0.01934], horizontalFov: 41 }
 const CHART_AREA: PixelArea = [150, -80, 540, 262]
 const PLATFORM_LEFT = 4.57
 const PLATFORM_RIGHT = -1.75
 const COLOR_BOOK = 'copter.65'
-const PITCH = 0.375
 const STUD_ORIGIN = [0.1745, -0.0328] as const
 
 const wallPiece = (material: THREE.Material, x0: number, x1: number, y0: number, y1: number, z: number, depth = 0.3): THREE.Mesh => {
@@ -73,8 +72,6 @@ const chartTexture = (): THREE.Texture =>
     }
   })
 
-const leaning = (name: string, y: number, z: number): THREE.Group => group(name, { y, z, rx: PITCH })
-
 const shell = (room: THREE.Group, wall: THREE.Group): void => {
   const bricks = wallMaterial(brickWallTexture('#a9a9ab', '#929294', { columns: 3, rows: 10, variation: 0.03 }), 0.6)
   wall.add(wallPiece(bricks, LEFT_PILLAR[1], 18, -0.2, 16, 0))
@@ -82,12 +79,12 @@ const shell = (room: THREE.Group, wall: THREE.Group): void => {
   wall.add(wallPiece(bricks, RIGHT_PILLAR[0], LEFT_PILLAR[1], 7.2, 16, 0))
   const red = plastic('#b5101c', { roughness: 0.34 })
   const darkRed = plastic('#8f0b14', { roughness: 0.4 })
-  const pillars = group('pillars', { y: FLOOR, z: WALL, rx: PILLAR_PITCH })
+  const pillars = group('pillars')
   pillars.add(mesh(roundedBox(LEFT_PILLAR[1] - LEFT_PILLAR[0], 16.4, 1.4, 0.03), red, { x: (LEFT_PILLAR[0] + LEFT_PILLAR[1]) / 2, y: 8.0, z: 0.62 }, 'pillar'))
   const rightDepth = 3.0
   pillars.add(mesh(roundedBox(RIGHT_PILLAR[1] - RIGHT_PILLAR[0], 16.4, rightDepth, 0.03), red, { x: (RIGHT_PILLAR[0] + RIGHT_PILLAR[1]) / 2, y: 8.0, z: rightDepth / 2 - 0.08 }, 'pillar'))
   pillars.add(mesh(new THREE.PlaneGeometry(rightDepth - 0.06, 16.4), plastic('#3c060a', { roughness: 0.5 }), { x: RIGHT_PILLAR[1] + 0.002, y: 8.0, z: rightDepth / 2 - 0.08, ry: Math.PI / 2 }, 'pillar side'))
-  room.add(pillars)
+  wall.add(pillars)
   wall.add(mesh(box(LEFT_PILLAR[0] - RIGHT_PILLAR[1] + 0.4, 0.3, 0.7), darkRed, { x: (LEFT_PILLAR[0] + RIGHT_PILLAR[1]) / 2, y: 7.3, z: 0.35 }))
   wall.add(mesh(roundedBox(18, 0.14, 0.12, 0.03), red, { x: 13.3, y: 0.07, z: -0.06 }, 'skirting'))
   wall.add(mesh(roundedBox(18, 0.14, 0.12, 0.03), red, { x: -11.1, y: 0.07, z: -0.06 }, 'skirting'))
@@ -122,7 +119,7 @@ const floor = (room: THREE.Group): void => {
 }
 
 const crane = (wall: THREE.Group): void => {
-  const result = group('crane', { x: 6.75, y: 3.85, z: -0.6 })
+  const result = group('crane', { x: 6.42, y: 4, z: -0.6, s: 0.92 })
   result.add(mesh(cylinder(0.03, 3, 0.005, 12), rubber('#141416'), { y: 1.25 }))
   const white = plastic('#f2f2f0', { roughness: 0.3 })
   const gray = plastic('#8d8f93', { roughness: 0.32 })
@@ -140,12 +137,12 @@ const crane = (wall: THREE.Group): void => {
   frame.lineTo(1.08, 0.72)
   frame.lineTo(-1.08, 0.72)
   frame.closePath()
-  frame.holes.push(roundedRect(1.7, 1.0, 0.03, -0.05, -0.08))
+  const screenWidth = 1.8
+  const screenHeight = 1.16
+  frame.holes.push(roundedRect(screenWidth, screenHeight, 0.03))
   tv.add(mesh(extrude(frame, 0.62, 0.04), red, { z: 0.31, ry: facingCamera }))
-  tv.add(group('vehicle preview', { x: 0.12, y: 0.015, z: -0.22, s: 0.8 }))
-  tv.add(mesh(box(1.7, 1.0, 0.04), new THREE.MeshPhysicalMaterial({ color: '#59596a', roughness: 0.2, clearcoat: 1 }), { x: 0.05, y: -0.08, z: 0.2 }))
-  tv.add(mesh(box(1.72, 0.2, 0.5), plastic('#1838b8'), { x: 0.05, y: -0.49, z: 0.0 }))
-  tv.add(mesh(box(0.2, 1.0, 0.5), plastic('#1838b8'), { x: -0.75, y: -0.08, z: 0.0 }))
+  tv.add(mesh(box(screenWidth, screenHeight, 0.04), new THREE.MeshBasicMaterial({ color: '#444455' }), { z: -0.14 }, 'screen'))
+  tv.add(group('vehicle preview', { x: 0.04, y: -0.11, z: -0.225, s: 2.05, sz: 0.15 }))
   const studTops: THREE.BufferGeometry[] = []
   for (let n = 0; n < 6; ++n) {
     for (const z of [-0.14, 0.14]) {
@@ -158,7 +155,7 @@ const crane = (wall: THREE.Group): void => {
 }
 
 const camera = (wall: THREE.Group): void => {
-  const result = group('security camera', { x: 5.38, y: 4.17, z: -0.5, ry: -0.35, rz: -0.25 })
+  const result = group('security camera', { x: 5.11, y: 4.24, z: -0.5, s: 0.9, ry: -0.35, rz: -0.25 })
   result.add(mesh(cylinder(0.035, 2.4, 0.005, 12), plastic('#f4f4f2'), { x: 0.0, y: 0.1 }))
   const body = group('body', { y: 0, rz: 0.25 })
   body.add(mesh(roundedBox(0.9, 0.3, 0.32, 0.06), plastic('#1c1c1f', { roughness: 0.3 })))
@@ -267,7 +264,7 @@ const scales = (room: THREE.Group): void => {
 }
 
 const dispenser = (wall: THREE.Group): void => {
-  const result = group('paint dispenser', { x: -3.42, y: 3.63, z: -0.42 })
+  const result = group('paint dispenser', { x: -3.15, y: 3.86, z: -0.38, s: 0.94 })
   const white = plastic('#f0f0f0', { roughness: 0.3 })
   const blue = plastic('#1f3fd0', { roughness: 0.3 })
   result.add(mesh(roundedBox(1.56, 1.86, 0.8, 0.04), white, { y: -0.2 }))
@@ -308,7 +305,7 @@ const dispenser = (wall: THREE.Group): void => {
 }
 
 const radioShelf = (wall: THREE.Group): void => {
-  const shelf = group('radio shelf', { x: -3.39, y: 1.38, z: -0.4 })
+  const shelf = group('radio shelf', { x: -3.26, y: 1.58, z: -0.36, s: 0.9 })
   shelf.add(mesh(roundedBox(2.7, 0.14, 0.8, 0.03), plastic('#4e4e52', { roughness: 0.4 })))
   shelf.add(mesh(roundedBox(0.12, 0.5, 0.7, 0.02), plastic('#3c3c40'), { x: 1.1, y: -0.3, z: 0.05 }))
   shelf.add(mesh(roundedBox(0.12, 0.5, 0.7, 0.02), plastic('#3c3c40'), { x: -1.1, y: -0.3, z: 0.05 }))
@@ -333,39 +330,33 @@ const radioShelf = (wall: THREE.Group): void => {
   wall.add(shelf)
 }
 
-const phoneStand = (room: THREE.Group): THREE.Group => {
-  const result = group('phone stand', { x: -2.98, y: FLOOR, z: 3.55 })
+const decalStand = (room: THREE.Group, phoneTexture: THREE.Texture): void => {
+  const stand = group('decal stand', { x: -2.98, y: FLOOR, z: 3.55 })
   const black = plastic('#121214', { roughness: 0.4 })
   const blue = plastic('#173bb8', { roughness: 0.3 })
-  result.add(mesh(roundedBox(1.36, 0.14, 0.9, 0.03), black, { y: 0.07 }))
-  result.add(mesh(roundedBox(1.3, 0.5, 0.86, 0.03), plastic('#4f89b0', { roughness: 0.35 }), { y: 0.42 }))
-  result.add(mesh(roundedBox(1.36, 0.1, 0.9, 0.02), black, { y: 0.72 }))
-  result.add(mesh(roundedBox(1.32, 0.62, 0.88, 0.03), blue, { y: 1.08 }))
-  result.add(mesh(roundedBox(1.36, 0.1, 0.9, 0.02), black, { y: 1.43 }))
-  result.add(mesh(brickGeometry(2, 2, 3, { scale: 1.08 }), plastic('#f0bf00', { roughness: 0.3 }), { x: -0.33, y: 1.48 }))
-  const phone = group('phone', { x: 0.32, y: 1.48, z: -0.08 })
-  phone.add(mesh(roundedBox(0.56, 0.36, 0.56, 0.05), plastic('#f2f2f0'), { y: 0.18 }))
-  phone.add(mesh(roundedBox(0.18, 0.12, 0.5, 0.05), rubber('#1a1a1c'), { x: 0.14, y: 0.4 }))
-  result.add(phone)
-  room.add(result)
-  return result
-}
-
-const decalCard = (stand: THREE.Group): void => {
-  const card = group('decal card', { x: 0.08, y: 1.95, z: -0.55, rx: 0.12 })
-  card.scale.setScalar(0.94)
-  card.add(mesh(roundedBox(1.72, 0.98, 0.05, 0.03), plastic('#f0c000', { roughness: 0.35 }), { z: 0.03 }))
-  card.add(mesh(roundedBox(1.62, 0.88, 0.03, 0.02), plastic('#5e6cc4', { roughness: 0.4 }), { z: 0.0 }))
-  const add = (control: string, ids: number[]): void => {
-    const textures = ids.map(id => tileTexture(`/org/copter/${id}.png`, { aspect: 2, flipY: true, pad: 0.04 }))
-    const tiles = visibleWithControl(decalTiles({ control, states: [1, 2, 3, 4], textures, tileWidth: 0.74, tileHeight: 0.37, columns: 2, gap: 0.06 }), control)
-    tiles.position.z = -0.03
-    card.add(tiles)
+  const lightBlue = plastic('#629bc4')
+  const white = plastic('#f4f4ef')
+  for (const x of [-0.5, 0.5]) {
+    stand.add(mesh(roundedBox(0.39, 0.17, 0.84, 0.025), lightBlue, { x, y: 0.085 }))
+    stand.add(mesh(roundedBox(0.4, 0.055, 0.85, 0.012), black, { x, y: 0.028 }))
   }
-  add('Decals_Ctl', [97, 100, 103, 106])
-  add('Decals_Ctl1', [112, 115, 118, 121])
-  add('Decals_Ctl2', [127, 130, 133, 136])
-  stand.add(visibleWithControl(card, 'Decals_Ctl|Decals_Ctl1|Decals_Ctl2'))
+  stand.add(mesh(roundedBox(1.38, 0.62, 0.94, 0.03), lightBlue, { y: 0.56 }))
+  for (const y of [0.21, 0.91]) {
+    stand.add(mesh(roundedBox(1.44, 0.1, 0.98, 0.02), black, { y }))
+  }
+  const rack = group('decal rack', { x: -0.1, y: 1.44, z: -0.28, rx: 0.86, ry: -0.03 })
+  rack.add(mesh(roundedBox(0.69, 0.94, 0.37, 0.02), blue, { x: -0.35, z: 0.325 }))
+  rack.add(new DecalBook())
+  stand.add(rack)
+  const phone = group('phone console', { x: 0.26, y: 0.96, z: 0.16 })
+  phone.add(mesh(slopeGeometry(2, 2, 3, { studs: false }), white, { ry: Math.PI }))
+  phone.add(mesh(brickGeometry(2, 1, 1), black, { y: 3 * PLATE, z: STUD / 2 }))
+  phoneTexture.magFilter = THREE.NearestFilter
+  phoneTexture.repeat.set(22 / 640, 19 / 480)
+  phoneTexture.offset.set(557 / 640, 1 - 252 / 480)
+  phone.add(mesh(new THREE.PlaneGeometry(0.58, 0.41), printed(phoneTexture), { y: 1.75 * PLATE, z: -STUD / 2, rx: -Math.PI / 4, ry: facingCamera }))
+  stand.add(phone)
+  room.add(stand)
 }
 
 const noEntry = (room: THREE.Group): void => {
@@ -480,9 +471,10 @@ const wideFill = (room: THREE.Group, wall: THREE.Group): void => {
 }
 
 export const buildCopterBay = async (): Promise<THREE.Group> => {
+  const phoneTexture = await imageTexture('/org/copter/64.png')
   const room = group('helicopter bay')
   room.userData.hide = ['chptrbld_chflor']
-  const wall = leaning('back wall', FLOOR, WALL)
+  const wall = group('back wall', { y: FLOOR, z: WALL })
   room.add(wall)
   await inSteps(room, [
     () => shell(room, wall),
@@ -493,12 +485,12 @@ export const buildCopterBay = async (): Promise<THREE.Group> => {
     () => scales(room),
     () => dispenser(wall),
     () => radioShelf(wall),
-    () => decalCard(phoneStand(room)),
+    () => decalStand(room, phoneTexture),
     () => noEntry(room),
     () => wideFill(room, wall),
     () => {
       const info = infoSign(0.37, { ring: '#2d2d35' })
-      info.position.set(5.38, 1.74, -0.06)
+      info.position.set(5.22, 1.8, -0.06)
       wall.add(info)
       const exit = warningTriangle(
         0.95,
@@ -527,7 +519,7 @@ export const buildCopterBay = async (): Promise<THREE.Group> => {
         },
         { background: '#141416', border: '#d0141c' },
       )
-      exit.position.set(8.05, 1.6, -0.05)
+      exit.position.set(7.76, 1.7, -0.05)
       wall.add(tagControl(exit, 'Exit_Ctl', undefined, { offset: [0, 0, 0.03] }))
     },
   ])

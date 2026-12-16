@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import * as THREE from 'three'
 import { BuildingInterior } from '../src/lib/interiors/building-interior.ts'
 import { chamferedProfile, profileSweep } from '../src/lib/interiors/kit/geometry.ts'
+import { DecalBook } from '../src/lib/interiors/rooms/bays/decal-book.ts'
 import { ARRIVAL_Z, CABINET_FRONT_X, CABINET_X, DECK_CAMERA_HEIGHT, DECK_HALF_X, DECK_HALF_Z, DECK_ORIGIN, DOORSTEP_Z, ELEVATOR_AXIS_Z, isWalkable, RIDE_X, RIDE_Z, TELESCOPE_X, TELESCOPE_Z } from '../src/lib/interiors/rooms/deck/layout.ts'
 import { monkeyStage } from '../src/lib/interiors/rooms/deck/monkey.ts'
 import { monkeyRoute } from '../src/lib/interiors/rooms/deck/monkey-route.ts'
@@ -183,6 +184,42 @@ for (const [world, expected] of Object.entries(controls)) {
     interior.clear()
   })
 }
+
+test('copter: the book opens to four clickable decals for each part and closes on deselection', async context => {
+  const interior = new BuildingInterior()
+  context.after(() => interior.clear())
+  const room = await interior.show('copter', { act: 1 })
+  const view = cameras.copter
+  assert.ok(room && view)
+  const book = room.getObjectByName('decal book')
+  const cover = room.getObjectByName('decal cover')
+  assert.ok(book instanceof DecalBook && cover)
+  const closed = cover.rotation.y
+  const camera = new THREE.PerspectiveCamera()
+  const select = (control: string | null): void => {
+    book.traverse(object => {
+      if (typeof object.userData.visibleWithControl === 'string') {
+        object.visible = object.userData.visibleWithControl === control
+      }
+    })
+  }
+  for (const control of ['Decals_Ctl', 'Decals_Ctl1', 'Decals_Ctl2']) {
+    select(control)
+    book.update(0.1)
+    assert.notEqual(cover.rotation.y, closed)
+    book.update(0.4)
+    room.updateMatrixWorld(true)
+    for (const aspect of aspects) {
+      configure(camera, view, aspect)
+      for (const key of states(control, 4)) {
+        assert.ok(isPickable(interior, camera, key), `${key} not clickable at aspect ${aspect}`)
+      }
+    }
+    select(null)
+    book.update(0.5)
+    assert.equal(cover.rotation.y, closed)
+  }
+})
 
 test('the deck views share the one walkable deck', () => {
   for (const world of ['elevopen', 'seaview', 'elevdown', 'observe'] as const) {

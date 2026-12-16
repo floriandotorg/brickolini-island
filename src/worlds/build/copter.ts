@@ -4,12 +4,14 @@ import { HelicopterBuild_Flic, HelicopterBuild_Music } from '../../actions/jukeb
 import { MovieSprite } from '../../lib/assets/movie-sprite'
 import type { Composer } from '../../lib/effect/composer'
 import { engine, type NormalizedMouseEvent } from '../../lib/engine'
+import { DecalBook } from '../../lib/interiors/rooms/bays/decal-book.ts'
 import { switchWorld } from '../../lib/switch-world'
 import { Building } from '../../lib/world/building'
 import { World } from '../../lib/world/world'
 import { buildColorControls, buildDecalControls, Carbuild, type SpeakerAnimations } from './carbuild'
 
 export class Copter extends World {
+  private _decalBook: DecalBook | null = null
   private _musicMovie: MovieSprite | null = null
   private readonly _building = new Building()
   private _carbuild: Carbuild | null = null
@@ -44,6 +46,8 @@ export class Copter extends World {
       backgroundMusic: HelicopterBuild_Music,
     })
 
+    const book = this._building.interior.model?.getObjectByName('decal book')
+    this._decalBook = book instanceof DecalBook ? book : null
     if (!this._building.hasInterior) {
       const sprite = await MovieSprite.create(HelicopterBuild_Flic, -0.25)
       sprite.loop = true
@@ -121,5 +125,6 @@ export class Copter extends World {
   public override update(delta: number): void {
     super.update(delta)
     this._carbuild?.update(delta)
+    this._decalBook?.update(delta)
   }
 }

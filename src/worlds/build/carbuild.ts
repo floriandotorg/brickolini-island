@@ -584,7 +584,7 @@ export class Carbuild {
     const mount = model.getObjectByName('vehicle preview')
     if (mount != null) {
       const parts = this._parts.map(part => ({ source: part.shelfPart.model, target: part.wired.model }))
-      this._preview = assemblyPreview(mount, parts, previews[this._vehicleType].duration / 1000)
+      this._preview = assemblyPreview(mount, parts, previews[this._vehicleType].duration / 1000, this._vehicleType === 'helicopter' ? 0.12 : undefined)
     }
     const hidden: unknown = model.userData.hide
     if (Array.isArray(hidden)) {
