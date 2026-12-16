@@ -19,6 +19,8 @@ interface AssemblyPart {
 }
 
 export const assemblyPreview = (mount: THREE.Object3D, parts: readonly AssemblyPart[], duration: number) => {
+  const color: unknown = mount.userData.assembledColor
+  const assembledColor = typeof color === 'number' ? color : 0xf0f3ff
   const turntable = group('turntable', { rx: -0.32 })
   const model = group('assembly')
   const steps = parts.map(({ source, target }) => {
@@ -43,7 +45,7 @@ export const assemblyPreview = (mount: THREE.Object3D, parts: readonly AssemblyP
       const progress = (t * steps.length) / 0.86 - n
       part.visible = progress >= 0
       part.position.y = y + radius * 0.48 * (1 - THREE.MathUtils.smoothstep(progress, 0, 0.28))
-      material.color.setHex(progress < 1 ? 0xe3271c : 0xf0f3ff)
+      material.color.setHex(progress < 1 ? 0xe3271c : assembledColor)
       material.emissive.setHex(progress < 1 ? 0x640809 : 0x40485a)
     }
   }

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { brickGeometry, group, mesh, STUD, slopeGeometry } from '../../kit/bricks.ts'
 import { canvasTexture } from '../../kit/decals.ts'
-import { box, cylinder, extrude, merge, roundedBox, sweep, transform } from '../../kit/geometry.ts'
+import { box, cylinder, extrude, merge, planarUv, roundedBox, roundedRect, sweep, transform, tube } from '../../kit/geometry.ts'
 import { paint, plastic, printed, rubber } from '../../kit/materials.ts'
 import { spot } from '../../kit/room.ts'
 import { inSteps } from '../../kit/steps.ts'
@@ -196,29 +196,56 @@ const runway = (room: THREE.Group): void => {
   room.add(baseplate({ x0: -18, x1: CURB_RIGHT[0], z0: -14, z1: WALL }, PLATE_TOP, '#127a2a', { pitch, thickness: 0.1, roughness: 0.4 }))
 }
 
+const monitorGrid = (): THREE.Texture =>
+  canvasTexture(720, 504, (context, width, height) => {
+    context.fillStyle = '#010705'
+    context.fillRect(0, 0, width, height)
+    context.translate(width / 2, height / 2)
+    context.strokeStyle = '#064321'
+    context.lineWidth = 2
+    const back = 0.64
+    for (const scale of [back, 0.7, 0.78, 0.88, 1]) {
+      context.strokeRect((-width * scale) / 2, (-height * scale) / 2, width * scale, height * scale)
+    }
+    context.beginPath()
+    for (const [edge, count] of [
+      [width / 2, 14],
+      [height / 2, 20],
+    ]) {
+      for (let n = 0; n <= count; ++n) {
+        const offset = (n - count / 2) * 36
+        context.moveTo(-edge, offset)
+        context.lineTo(-edge * back, offset * back)
+        context.lineTo(edge * back, offset * back)
+        context.lineTo(edge, offset)
+      }
+      context.rotate(Math.PI / 2)
+    }
+    context.stroke()
+  })
+
 const booth = (room: THREE.Group): void => {
-  const front = 4.5
-  const depth = WALL - front
-  const left = 4.95
-  const right = 3.0
-  const bottom = 2.63
-  const top = 4.22
-  const width = left - right
-  const center = (left + right) / 2
-  const result = group('monitor', { x: center, z: front + depth / 2 })
-  result.add(mesh(roundedBox(width, top - bottom, depth, 0.04), plastic('#8f9192', { roughness: 0.45 }), { y: (top + bottom) / 2 }))
-  result.add(mesh(roundedBox(left - 4.5, top - bottom - 0.04, 0.04, 0.012), plastic('#e9e8e2', { roughness: 0.4 }), { x: (left + 4.5) / 2 - center, y: (top + bottom) / 2, z: -depth / 2 - 0.01 }))
-  result.add(mesh(roundedBox(width + 0.02, 0.1, depth + 0.02, 0.02), plastic('#a8121a', { roughness: 0.35 }), { y: top - 0.05 }))
-  result.add(mesh(roundedBox(width + 0.02, 0.07, depth + 0.02, 0.02), plastic('#0f5a24', { roughness: 0.35 }), { y: bottom + 0.035 }))
-  result.add(group('vehicle preview', { x: 3.91 - center, y: 3.575, z: -depth / 2 - 0.45, s: 0.86 }))
-  result.add(mesh(roundedBox(4.49 - 3.33, 4.06 - 3.09, 0.05, 0.05), new THREE.MeshPhysicalMaterial({ color: '#2a2b2d', roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 }), { x: (4.49 + 3.33) / 2 - center, y: (4.06 + 3.09) / 2, z: -depth / 2 - 0.005 }, 'screen'))
-  result.add(mesh(roundedBox(0.16, 4.06 - 3.09, 0.05, 0.03), plastic('#9c9372', { roughness: 0.5 }), { x: 3.25 - center, y: (4.06 + 3.09) / 2, z: -depth / 2 - 0.004 }))
-  result.add(mesh(box(1.74, 3.5, depth * 0.9), plastic('#5b5c5e', { roughness: 0.5 }), { x: 4.23 - center, y: top + 1.75 }))
-  result.add(mesh(roundedBox(1.6, 0.44, depth * 0.85, 0.03), plastic('#56585a', { roughness: 0.45 }), { x: 4.18 - center, y: 2.4, z: 0.04 }))
-  for (const x of [3.65, 4.15, 4.62]) {
-    result.add(mesh(box(0.015, 0.4, 0.01), plastic('#3e3f41'), { x: x - center, y: 2.4, z: -depth * 0.43 }))
-  }
+  const result = group('monitor', { x: 3.92, y: 3.43, z: 4.36, ry: 0.5 })
+  const width = 1.68
+  const depth = 0.64
+  result.add(mesh(roundedBox(width, 1.5, depth, 0.035), plastic('#65676b', { roughness: 0.45 }), { z: depth / 2 }))
+  result.add(mesh(roundedBox(0.035, 1.48, depth - 0.035, 0.012), plastic('#e9e8e2'), { x: width / 2, z: depth / 2 }))
+  result.add(mesh(roundedBox(width + 0.05, 0.085, depth + 0.02, 0.015), plastic('#a8121a'), { y: 0.76, z: depth / 2 }))
+  result.add(mesh(roundedBox(width + 0.05, 0.07, depth + 0.02, 0.015), plastic('#0f5a24'), { y: -0.76, z: depth / 2 }))
+  const screen = group('screen', { y: 0.125, z: -0.035 })
+  screen.add(mesh(extrude(roundedRect(1.4, 1, 0.055), 0.05, 0.015), rubber('#111315')))
+  const glass = new THREE.ShapeGeometry(roundedRect(1.36, 0.96, 0.04))
+  screen.add(mesh(planarUv(glass, 'x', 'y', 1 / 1.36, 1 / 0.96, 0.5, 0.5), new THREE.MeshBasicMaterial({ map: monitorGrid() }), { z: -0.001, ry: facingCamera }))
+  const preview = group('vehicle preview', { x: 0.1, y: -0.04, z: -0.52, s: 0.98 })
+  preview.userData.assembledColor = 0x68696a
+  screen.add(preview)
+  result.add(screen)
   room.add(result)
+  room.add(mesh(box(1.74, 3.5, 0.75), plastic('#5b5c5e', { roughness: 0.5 }), { x: 4.23, y: 5.96, z: 5.1 }))
+  room.add(mesh(roundedBox(1.6, 0.44, 0.72, 0.03), plastic('#56585a', { roughness: 0.45 }), { x: 4.18, y: 2.43, z: 4.96 }))
+  for (const x of [3.65, 4.15, 4.62]) {
+    room.add(mesh(box(0.015, 0.4, 0.01), plastic('#3e3f41'), { x, y: 2.43, z: 4.6 }))
+  }
 }
 
 const crane = (room: THREE.Group): void => {
@@ -363,48 +390,40 @@ const flag = (room: THREE.Group): void => {
 }
 
 const paintBox = (room: THREE.Group): void => {
-  const result = group('paint box', { x: -4.28, y: 3.2, z: WALL - 0.45 })
-  result.add(mesh(roundedBox(1.18, 1.5, 0.8, 0.05), plastic('#e4e4e0', { roughness: 0.35 })))
-  result.add(mesh(box(1.08, 0.66, 0.04), plastic('#55575c', { roughness: 0.4 }), { y: -0.47, z: -0.4 }))
-  const studTops: THREE.BufferGeometry[] = []
-  for (let n = 0; n < 3; ++n) {
-    studTops.push(transform(cylinder(0.09, 0.06, 0.015, 20), { x: -0.32 + n * 0.32, y: 0.75 }))
-  }
-  result.add(mesh(merge(studTops), plastic('#e4e4e0')))
-  const pots: [string, number, number][] = [
-    ['Yellow_Ctl', -3.9, 2.83],
-    ['Red_Ctl', -4.19, 2.83],
-    ['Blue_Ctl', -4.52, 2.83],
-    ['Green_Ctl', -3.88, 2.54],
-    ['Gray_Ctl', -4.21, 2.54],
-    ['Black_Ctl', -4.52, 2.54],
-  ]
-  const potGeometry = transform(cylinder(0.13, 0.1, 0.02, 32), { rx: -Math.PI / 2 })
-  const neutral: Record<string, string> = { Yellow_Ctl: '#9a9ca0', Red_Ctl: '#6e7074', Blue_Ctl: '#55575b', Green_Ctl: '#3e4044', Gray_Ctl: '#b4b6b8', Black_Ctl: '#121214' }
-  for (const [control, x, y] of pots) {
-    const pot = group(`pot ${control}`, { x: x + 4.28, y: y - 3.2, z: -0.42 })
-    pot.add(mesh(transform(cylinder(0.15, 0.03, 0.01, 32), { rx: -Math.PI / 2 }), plastic('#d8d8d8')))
-    pot.add(tagImage(mesh(potGeometry, plastic(neutral[control] ?? '#888888', { roughness: 0.2 })), COLOR_BOOK, false))
-    pot.add(tagImage(mesh(potGeometry, plastic(BRICK_COLORS[control] ?? '#ffffff', { roughness: 0.18, clearcoat: 0.9 })), COLOR_BOOK))
+  const result = group('paint box', { x: -4.31, y: 2.37, z: WALL - STUD * 2 })
+  result.add(mesh(brickGeometry(3, 2, 5, { studs: false }), plastic('#555b66'), { z: STUD }))
+  result.add(mesh(brickGeometry(3, 2, 3), plastic('#e4e4e0'), { y: 0.9, z: STUD }))
+  const bar = brickGeometry(3, 2, 2, { studs: false })
+  result.add(tagImage(mesh(bar, plastic('#77787a'), { y: 0.64, z: STUD }), COLOR_BOOK, false))
+  result.add(tagImage(mesh(bar, plastic('#f2c200'), { y: 0.64, z: STUD }), COLOR_BOOK))
+  const pots = [
+    ['Yellow_Ctl', '#66676a'],
+    ['Red_Ctl', '#48494d'],
+    ['Blue_Ctl', '#505155'],
+    ['Green_Ctl', '#313235'],
+    ['Gray_Ctl', '#999b9e'],
+    ['Black_Ctl', '#121214'],
+  ] as const
+  const stud = merge([cylinder(0.12, 0.065, 0.009), tube(0.146, 0.105, 0.1, 0.009)]).rotateX(-Math.PI / 2)
+  for (const [n, [control, neutral]] of pots.entries()) {
+    const pot = group(`pot ${control}`, { x: (1 - (n % 3)) * STUD, y: (n < 3 ? 1.5 : 0.5) * STUD })
+    pot.add(tagImage(mesh(stud, plastic(neutral)), COLOR_BOOK, false))
+    pot.add(tagImage(mesh(stud, plastic(BRICK_COLORS[control], { roughness: 0.2, clearcoat: 0.8 })), COLOR_BOOK))
     result.add(tagControl(pot, control, undefined, { offset: [0, 0, 0.05] }))
   }
   room.add(result)
 }
 
-const starter = (room: THREE.Group): THREE.Group => {
-  const result = group('display stand', { x: -3.7, y: PLATE_TOP, z: 3.55 })
+const starter = (room: THREE.Group): void => {
+  const stand = group('display stand', { x: -3.7, y: PLATE_TOP, z: 3.55 })
   const white = plastic('#e8e8e4', { roughness: 0.35 })
-  result.add(mesh(roundedBox(1.5, 0.45, 1.7, 0.04), white, { y: 0.225 }))
-  result.add(mesh(roundedBox(1.45, 0.08, 1.6, 0.02), plastic('#1838b0'), { y: 0.49 }))
-  result.add(mesh(brickGeometry(2, 2, 3, { scale: 1.35 }), plastic('#c4141c', { roughness: 0.3 }), { x: 0.0, y: 0.53, z: 0.1, rx: -0.12 }))
-  for (const z of [-0.25, 0.3]) {
-    result.add(mesh(transform(cylinder(0.2, 0.16, 0.03, 32), { rz: Math.PI / 2 }), rubber('#151517'), { x: 0.5, y: 0.75, z }))
-  }
-  result.add(mesh(roundedBox(0.36, 0.45, 0.42, 0.06), white, { x: 0.62, y: 0.72, z: -0.45 }))
-  const curve = sweep([new THREE.Vector3(-0.55, 0.55, 0.0), new THREE.Vector3(-0.75, 0.9, -0.1), new THREE.Vector3(-0.62, 1.1, -0.3)], 0.13, 24, 16)
-  result.add(mesh(curve, plastic('#f2c200', { roughness: 0.3 })))
-  room.add(result)
-  return result
+  stand.add(mesh(roundedBox(1.5, 0.45, 1.7, 0.04), white, { y: 0.225 }))
+  stand.add(mesh(roundedBox(1.45, 0.08, 1.6, 0.02), plastic('#1838b0'), { y: 0.49 }))
+  stand.add(mesh(roundedBox(0.98, 0.39, 0.62, 0.04), white, { x: 0.18, y: 0.72, z: 0.18 }))
+  const elbow = sweep([new THREE.Vector3(-0.54, 0.5, 0.12), new THREE.Vector3(-0.54, 0.79, 0.12), new THREE.Vector3(-0.49, 0.92, 0.12), new THREE.Vector3(-0.36, 0.97, 0.12), new THREE.Vector3(-0.22, 0.92, 0.12), new THREE.Vector3(-0.17, 0.78, 0.12)], 0.14, 32, 24)
+  stand.add(mesh(elbow, plastic('#f2c200', { roughness: 0.3 })))
+  decalBook(stand)
+  room.add(stand)
 }
 
 const roundSign = (room: THREE.Group): void => {
@@ -419,23 +438,41 @@ const roundSign = (room: THREE.Group): void => {
 }
 
 const decalBook = (stand: THREE.Group): void => {
-  const book = group('decal book', { x: 0.14, y: 1.5, z: -0.6, rx: 0.25 })
-  book.scale.setScalar(0.86)
-  book.add(mesh(roundedBox(1.95, 1.18, 0.05, 0.02), plastic('#b0101a', { roughness: 0.35 }), { z: 0.04 }))
-  book.add(mesh(roundedBox(0.92, 1.08, 0.04, 0.01), plastic('#f5f5f2', { roughness: 0.5 }), { x: 0.47, ry: 0.08 }))
-  book.add(mesh(roundedBox(0.92, 1.08, 0.04, 0.01), plastic('#f5f5f2', { roughness: 0.5 }), { x: -0.47, ry: -0.08 }))
+  const cover = plastic('#c4141c', { roughness: 0.3 })
+  const paper = plastic('#f5f5f2', { roughness: 0.5 })
+  const closed = group('closed decal book', { y: 0.95, z: -0.12, rx: 0.91 })
+  closed.add(mesh(roundedBox(0.74, 1.1, 0.06, 0.018), cover, { z: 0.08 }))
+  closed.add(mesh(roundedBox(0.69, 1.04, 0.1, 0.015), paper))
+  closed.add(mesh(brickGeometry(2, 3, 0.5, { scale: 1.15 }), cover, { z: -0.05, rx: -Math.PI / 2 }))
+  for (const y of [-0.36, 0, 0.36]) {
+    closed.add(mesh(cylinder(0.125, 0.14, 0.015), rubber('#303034'), { x: 0.335, y: y - 0.07 }))
+  }
+  const book = group('open decal book', { x: 0.36, y: 1.15, z: -0.25, rx: 0.65 })
+  book.add(mesh(roundedBox(1.6, 1.29, 0.06, 0.02), cover, { z: 0.075 }))
+  for (const side of [-1, 1]) {
+    book.add(mesh(roundedBox(0.73, 1.18, 0.1, 0.02), paper, { x: side * 0.375, ry: side * 0.05 }))
+  }
+  for (const y of [-0.42, 0, 0.42]) {
+    book.add(mesh(cylinder(0.032, 0.14, 0.008), rubber('#303034'), { x: 0.07, y, z: -0.045, rz: Math.PI / 2 }))
+  }
   const sets: [string, number[], number][] = [
     ['Decals_Ctl', [95, 98, 101, 104], 1],
     ['Decals_Ctl1', [110, 113, 116, 119], 1],
     ['Decals_Ctl2', [125, 128, 131, 134], 2],
   ]
   for (const [control, ids, aspect] of sets) {
-    const textures = ids.map(id => tileTexture(`/org/racecar/${id}.png`, { aspect, pad: 0.05, flipY: aspect > 1 }))
-    const tiles = visibleWithControl(decalTiles({ control, states: [1, 2, 3, 4], textures, tileWidth: 0.72, tileHeight: 0.72 / aspect, columns: 2, gap: 0.14 }), control)
-    tiles.position.z = -0.06
-    book.add(tiles)
+    const textures = ids.map(id => tileTexture(`/org/racecar/${id}.png`, { aspect, pad: 0.05, flipY: true }))
+    const width = aspect === 1 ? 0.52 : 0.68
+    const tiles = decalTiles({ control, states: [1, 2, 3, 4], textures, tileWidth: width, tileHeight: width / aspect, columns: 2, gap: 0.06 })
+    for (const tile of tiles.children) {
+      tile.position.x = Math.sign(tile.position.x) * 0.375
+    }
+    tiles.position.z = -0.095
+    book.add(visibleWithControl(tiles, control))
   }
-  stand.add(visibleWithControl(book, 'Decals_Ctl|Decals_Ctl1|Decals_Ctl2'))
+  const controls = sets.map(([control]) => control).join('|')
+  stand.add(visibleWithControl(closed, `!${controls}`))
+  stand.add(visibleWithControl(book, controls))
 }
 
 const bunting = (room: THREE.Group, x0: number, x1: number, y: number): void => {
@@ -519,15 +556,7 @@ export const buildRaceCarBay = (): Promise<THREE.Group> =>
     brickPile,
     flag,
     paintBox,
-    room => {
-      starter(room)
-    },
-    room => {
-      const stand = room.getObjectByName('display stand')
-      if (stand instanceof THREE.Group) {
-        decalBook(stand)
-      }
-    },
+    starter,
     roundSign,
     wideFill,
     room => {
