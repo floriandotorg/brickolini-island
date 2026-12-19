@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { Action } from '../../actions/types'
 import { type FileActionBase, getExtraValue, isAnimationPresenter, modelPresenter } from '../action-types'
+import { isCompressed } from '../net/compressed.ts'
+import { type ByteSlice, downloadBytes, downloadRange, gunzip, MissingFile, persistently } from '../net/network.ts'
 import { getSettings } from '../settings'
 import { AssetLoadingManager } from './loading-manager.ts'
 
@@ -306,8 +308,7 @@ const hdFiles = new Set<string>([
 ])
 
 export const manager = new AssetLoadingManager()
-const fileLoader = new THREE.FileLoader(manager)
-fileLoader.setResponseType('arraybuffer')
+const files = new Map<string, Promise<ArrayBuffer>>()
 
 let supportsAvif = false
 const avifTestImage = new Image()
@@ -324,12 +325,60 @@ export const getFileUrl = (path: string) => {
   return `org/${path}`
 }
 
-export const getFile = async (path: string): Promise<ArrayBuffer> => {
-  const res = await fileLoader.loadAsync(path)
-  if (!(res instanceof ArrayBuffer)) {
-    throw new Error(`Failed to load ${path}`)
+let precompressed = !import.meta.env.DEV
+
+const download = async (path: string): Promise<ArrayBuffer> => {
+  if (precompressed && isCompressed(path)) {
+    try {
+      return await gunzip(await downloadBytes(`${path}.gz`))
+    } catch (error) {
+      if (!(error instanceof MissingFile)) {
+        throw error
+      }
+      const raw = await downloadBytes(path)
+      precompressed = false
+      return raw
+    }
   }
-  return res
+  return await downloadBytes(path)
+}
+
+const track = async (path: string): Promise<ArrayBuffer> => {
+  manager.itemStart(path)
+  try {
+    return await persistently(() => download(path))
+  } catch (error) {
+    manager.itemError(path)
+    files.delete(path)
+    throw error
+  } finally {
+    manager.itemEnd(path)
+  }
+}
+
+export const getFileRange = async (path: string, start: number, end: number): Promise<ByteSlice> => {
+  const item = `${path}#${start}-${end}`
+  manager.itemStart(item)
+  try {
+    return await persistently(() => downloadRange(path, start, end))
+  } catch (error) {
+    manager.itemError(item)
+    throw error
+  } finally {
+    manager.itemEnd(item)
+  }
+}
+
+export const getFile = (path: string): Promise<ArrayBuffer> => {
+  const cached = files.get(path)
+  if (cached != null) {
+    return cached
+  }
+  const loading = track(path)
+  if (THREE.Cache.enabled) {
+    files.set(path, loading)
+  }
+  return loading
 }
 
 const getExtension = (fileType: Action.FileType, presenter: string | null, extra: string | null) => {

@@ -1087,10 +1087,14 @@ class Engine {
 
   public skipCutscene(): void {
     this._cutsceneVideo.pause()
+    if (this._endCutscene == null) {
+      this._cutsceneSkipRequested = this._state === 'cutscene'
+    }
     this._endCutscene?.('skipped')
   }
 
   private _endCutscene: ((result: 'ended' | 'skipped') => void) | null = null
+  private _cutsceneSkipRequested = false
 
   public createSoundCache(): SoundCache {
     return new SoundCache(this._audioListener, this._gains.effects)
@@ -1117,16 +1121,21 @@ class Engine {
 
     this.updateVolumes()
 
-    this._cutsceneAudio = await this.getAudio(action.children[1], 'cutscene')
-    this._cutsceneVideo.src = getActionFileUrl(action.children[0])
-    const map = new THREE.VideoTexture(this._cutsceneVideo)
+    this._cutsceneSkipRequested = false
+    const audio = await this.getAudio(action.children[1], 'cutscene')
+    this._cutsceneAudio = audio
+    const video = this._cutsceneVideo
+    video.src = getActionFileUrl(action.children[0])
+    const map = new THREE.VideoTexture(video)
     map.colorSpace = THREE.SRGBColorSpace
     this._cutsceneMesh.material = new THREE.MeshBasicMaterial({ map })
-    this.playVideo(this._cutsceneVideo)
-    this._cutsceneAudio.play()
     return new Promise(resolve => {
       const end = (result: 'ended' | 'skipped') => {
-        this._cutsceneVideo.pause()
+        video.onended = null
+        video.onerror = null
+        video.onwaiting = null
+        video.onplaying = null
+        video.pause()
         this._state = 'game'
         this.input.buttonDownActsAsSpace = false
         this.input.enable()
@@ -1138,7 +1147,19 @@ class Engine {
       }
 
       this._endCutscene = end
-      this._cutsceneVideo.onended = () => end('ended')
+      if (this._cutsceneSkipRequested) {
+        end('skipped')
+        return
+      }
+      video.onended = () => end('ended')
+      video.onerror = () => end('ended')
+      video.onwaiting = () => {
+        if (audio.playing) {
+          audio.pause()
+        }
+      }
+      video.onplaying = () => audio.playFrom(video.currentTime)
+      this.playVideo(video)
     })
   }
 

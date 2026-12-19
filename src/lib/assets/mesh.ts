@@ -10,9 +10,10 @@ import { VehicleTextureSlots } from '../save-game'
 import { getSettings, onGraphicsSettingsChange } from '../settings'
 import { getFileUrl, manager } from './load'
 import { RoiModel } from './model'
+import { RetryingTextureLoader } from './retrying-loaders.ts'
 import { WDB } from './wdb'
 
-export const textureLoader = new THREE.TextureLoader(manager)
+export const textureLoader = new RetryingTextureLoader(manager)
 
 export const colorAliases: Record<ColorName, WDB.Color> = {
   'lego black': { red: 0x21, green: 0x21, blue: 0x21, alpha: 1 },

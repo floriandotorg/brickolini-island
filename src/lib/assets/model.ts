@@ -8,10 +8,11 @@ import { breathe } from '../time-slice.ts'
 import type { Actor } from '../world/actor'
 import { addOceanHorizon, createIslandWater, isOceanMaterial } from '../world/water.ts'
 import { BinaryReader } from './binary-reader'
-import { getAction, getFile, getFileUrl } from './load'
+import { getAction } from './load'
 import { colorFromName, createGeometryAndMaterials } from './mesh'
 import { prepareVehicleLods } from './vehicle-wheels'
 import { WDB } from './wdb'
+import { loadWdb } from './wdb-loader.ts'
 
 let wdb: Promise<WDB.File> | null = null
 
@@ -90,13 +91,15 @@ if (import.meta.hot) {
 }
 
 const getWdb = (): Promise<WDB.File> => {
-  wdb ??= getFile(getFileUrl('world.wdb'))
-    .then(buffer => new WDB.File(buffer))
-    .catch(error => {
-      wdb = null
-      throw error
-    })
+  wdb ??= loadWdb().catch(error => {
+    wdb = null
+    throw error
+  })
   return wdb
+}
+
+export const prefetchWdb = (): void => {
+  void getWdb().catch(() => undefined)
 }
 
 export const getModel = async (action: ModelAction): Promise<Roi3D> => {

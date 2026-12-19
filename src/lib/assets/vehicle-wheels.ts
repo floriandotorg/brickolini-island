@@ -47,8 +47,8 @@ const findRoi = (rois: readonly WDB.Roi[], name: string): WDB.Roi | null => {
   return null
 }
 
-const detailedWheels = (wdb: WDB.File, set: WheelSet, hubColor: WDB.Color | null): DetailedWheel[] => {
-  const world = wdb.world(set.world)
+const detailedWheels = async (wdb: WDB.File, set: WheelSet, hubColor: WDB.Color | null): Promise<DetailedWheel[]> => {
+  const world = await wdb.loadWorld(set.world)
   const quaternion = new THREE.Quaternion(...set.quaternion).normalize()
   return set.wheels.flatMap(({ part, position }) => {
     const roi = findRoi(world?.models.map(model => model.roi) ?? [], part)
@@ -91,7 +91,7 @@ export const prepareVehicleLods = async (name: string, lods: readonly WDB.Lod[] 
   }
   const set = DETAILED_WHEELS[name]
   const hubColor = lods.at(-1)?.meshes.find(mesh => mesh.materialName.toLowerCase() === set?.hub)?.color ?? null
-  const wheels = set == null ? [] : detailedWheels(await getWdb(), set, hubColor)
+  const wheels = set == null ? [] : await detailedWheels(await getWdb(), set, hubColor)
   const last = lods.at(-1)
   let detailed = last?.meshesBeforeOffset ?? []
   for (const wheel of wheels) {

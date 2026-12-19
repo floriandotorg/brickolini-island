@@ -1,7 +1,8 @@
-import * as THREE from 'three'
 import type { ImageAction } from '../action-types'
 import { getActionFileUrl, manager } from './load'
+import { downloadImage, retrying } from './retrying-loaders.ts'
 
-const imageLoader = new THREE.ImageLoader(manager)
-
-export const getImage = async (action: ImageAction): Promise<HTMLImageElement> => imageLoader.loadAsync(getActionFileUrl(action))
+export const getImage = async (action: ImageAction): Promise<HTMLImageElement> => {
+  const url = getActionFileUrl(action)
+  return await retrying(manager, url, () => downloadImage(url))
+}

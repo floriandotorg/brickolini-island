@@ -329,7 +329,10 @@ export namespace WDB {
     private readonly _globalPartsOffset: number
     private _globalParts: Part[] | null = null
 
-    constructor(buffer: ArrayBuffer) {
+    private readonly _ensureSection: (name: string) => Promise<unknown>
+
+    constructor(buffer: ArrayBuffer, ensureSection: (name: string) => Promise<unknown> = () => Promise.resolve()) {
+      this._ensureSection = ensureSection
       this._reader = new BinaryReader(buffer)
       const numWorlds = this._reader.readUint32()
       for (let n = 0; n < numWorlds; ++n) {
@@ -365,27 +368,6 @@ export namespace WDB {
       this._globalPartsOffset = this._reader.position
     }
 
-    public world(name: string): World | null {
-      const entry = this._entries.get(name.toLowerCase())
-      if (entry == null) {
-        return null
-      }
-      if (entry.world == null) {
-        const world = new World()
-        world.name = entry.name
-        for (const offset of entry.partsOffsets) {
-          world.parts.push(...this._readParts(offset))
-        }
-        for (const { offset, position, rotation, up, visible } of entry.modelsOffsets) {
-          this._reader.seek(offset)
-          const { roi, animation } = readModel(this._reader)
-          world.models.push({ roi, animation, position, rotation, up, visible })
-        }
-        entry.world = world
-      }
-      return entry.world
-    }
-
     private readonly _loading = new Map<WorldEntry, Promise<World>>()
 
     public loadWorld(name: string): Promise<World | null> {
@@ -399,6 +381,7 @@ export namespace WDB {
       const loading =
         this._loading.get(entry) ??
         (async () => {
+          await this._ensureSection(entry.name.toLowerCase())
           const breathe = timeSlicer(6)
           const world = new World()
           world.name = entry.name
@@ -413,9 +396,8 @@ export namespace WDB {
             await breathe()
           }
           entry.world ??= world
-          this._loading.delete(entry)
           return entry.world
-        })()
+        })().finally(() => this._loading.delete(entry))
       this._loading.set(entry, loading)
       return loading
     }

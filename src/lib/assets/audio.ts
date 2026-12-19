@@ -2,8 +2,7 @@ import * as THREE from 'three'
 import type { AudioAction, PositionalAudioAction } from '../action-types'
 import { distanceVolume, volumeToGain } from '../audio/volume.ts'
 import { getActionFileUrl, manager } from './load'
-
-const audioLoader = new THREE.AudioLoader(manager)
+import { downloadAudio, retrying } from './retrying-loaders.ts'
 
 export class Audio {
   private readonly _action: AudioAction
@@ -68,6 +67,17 @@ export class Audio {
     this._audio.pause()
   }
 
+  public get playing(): boolean {
+    return this._audio.isPlaying
+  }
+
+  public playFrom(seconds: number): void {
+    this.stop()
+    this._ended = false
+    this._audio.offset = seconds
+    this._audio.play()
+  }
+
   public onEnded: () => void = () => {}
 }
 
@@ -93,7 +103,7 @@ export const loadAudioBuffer = (action: AudioAction | PositionalAudioAction): Pr
   if (existing != null) {
     return existing
   }
-  const loading = audioLoader.loadAsync(url).catch(error => {
+  const loading = retrying(manager, url, () => downloadAudio(url)).catch(error => {
     buffers.delete(url)
     throw error
   })

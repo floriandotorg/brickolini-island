@@ -4,6 +4,7 @@ import { setCursor } from './cursor.ts'
 import { engine } from './engine'
 import { seamlessSwitch } from './info-transition.ts'
 import { roomWorld } from './interiors/rooms/index.ts'
+import { persistently } from './net/network.ts'
 import { PreloadQueue } from './preload-queue.ts'
 import { radio } from './radio.ts'
 import { onSessionReset } from './session-state.ts'
@@ -147,7 +148,9 @@ const startTransition = (mode: 'mosaic' | 'seamless'): Promise<void> => {
 const creating = new Map<WorldName, Promise<World>>()
 const initializing = new Map<WorldName, Promise<void>>()
 
-const ensureWorld = async (normalizedSpawn: WorldSpawnInner, previousName: WorldName | null): Promise<World> => {
+const ensureWorld = (normalizedSpawn: WorldSpawnInner, previousName: WorldName | null): Promise<World> => persistently(() => ensureWorldOnce(normalizedSpawn, previousName))
+
+const ensureWorldOnce = async (normalizedSpawn: WorldSpawnInner, previousName: WorldName | null): Promise<World> => {
   if (staleActiveWorld != null && worlds.get(normalizedSpawn.name) === staleActiveWorld) {
     worlds.delete(normalizedSpawn.name)
   }

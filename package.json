@@ -7,7 +7,8 @@
     "start": "vite dev",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "check": "tsc --noEmit",
+    "preview:slow": "node --experimental-strip-types scripts/slow-net-server.ts dist",
+    "check": "tsc --noEmit && tsc --noEmit -p src/service-worker",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "lint": "biome check",
     "lefthook:install": "lefthook install"
@@ -18,6 +19,7 @@
     "@types/three": "^0.187.0",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
     "lefthook": "^2.2.2",
+    "rolldown": "^1.2.16",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
     "vite": "^8.3.6",

@@ -18,5 +18,6 @@
     "sourceMap": true,
     "types": ["vite-plugin-glsl/ext"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/service-worker"]
 }
