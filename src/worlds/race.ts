@@ -9,6 +9,7 @@ import type { WdbWorldName } from '../lib/assets/model'
 import { crossesEdge } from '../lib/edge-crossing.ts'
 import { type Composer, Render2D } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type NormalizedRect, normalizePoint, normalizeRect } from '../lib/engine'
+import type { GamepadBindings } from '../lib/gamepad.ts'
 import { RaceProgress } from '../lib/race-progress.ts'
 import type { VehicleType } from '../lib/vehicle-types.ts'
 import type { Actor } from '../lib/world/actor'
@@ -470,6 +471,14 @@ export abstract class Race extends IsleBase {
     super.pointerUp(event)
     this._dashboard.pointerUp()
     this._controls.pointerUp()
+  }
+
+  public override get gamepadBindings(): GamepadBindings {
+    const bindings = super.gamepadBindings
+    if (this.inCockpit('Horn_Ctl') || this._controls.getControl('Horn_Ctl') == null) {
+      return bindings
+    }
+    return { ...bindings, y: { label: 'Horn', press: () => this._controls.press('Horn_Ctl', 1), release: () => this._controls.pointerUp() } }
   }
 
   private collisionVoice = (name: string, hitter: boolean): void => {

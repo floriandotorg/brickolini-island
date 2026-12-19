@@ -1,4 +1,5 @@
 export type NavigationKeys = { up: boolean; down: boolean; left: boolean; right: boolean; ctrl: boolean }
+export type AnalogNavigation = { forward: number; turn: number; turbo: boolean }
 export const NAV_REFERENCE_TICK_HZ = 10
 const targetVelocity = (position: number, center: number, maximum: number, deadZone: number): number => {
   const difference = position - center
@@ -23,18 +24,19 @@ export class NavController {
     this._mouse = accelerating ? { linear: targetVelocity(480 - y, 240, this.maximumSpeed, this.deadZone), rotation: -targetVelocity(x, 320, 20, this.deadZone), acceleration: Math.max(4, (Math.abs(240 - y) * 15) / 240) } : { linear: 0, rotation: 0, acceleration: 50 }
   }
 
-  public update = (delta: number, keys: NavigationKeys, gamepad?: { x: number; y: number } | null): void => {
+  public update = (delta: number, keys: NavigationKeys, analog?: AnalogNavigation | null): void => {
     let linear = this._mouse.linear
     let rotation = this._mouse.rotation
     let acceleration = this._mouse.acceleration
-    if (keys.up || keys.down || keys.left || keys.right || keys.ctrl) {
+    const analogActive = analog != null && (analog.forward !== 0 || analog.turn !== 0)
+    if (keys.up || keys.down || keys.left || keys.right || (keys.ctrl && !analogActive)) {
       linear = keys.up === keys.down ? 0 : keys.up ? this.maximumSpeed : -this.maximumSpeed
       rotation = keys.left === keys.right ? 0 : keys.left ? 20 : -20
       acceleration = linear === 0 ? 50 : keys.ctrl ? 15 : 3.75
-    } else if (gamepad != null) {
-      linear = targetVelocity((100 - gamepad.y) * 4.8, 240, this.maximumSpeed, this.deadZone)
-      rotation = -targetVelocity(gamepad.x * 6.4, 320, 20, this.deadZone)
-      acceleration = linear === 0 ? 50 : Math.max(4, (Math.abs(50 - gamepad.y) * 15) / 50)
+    } else if (analogActive) {
+      linear = analog.forward * this.maximumSpeed
+      rotation = -analog.turn * 20
+      acceleration = linear === 0 ? 50 : analog.turbo ? 15 : Math.max(4, Math.abs(analog.forward) * 15)
     }
     this.linearVelocity = Math.max(-0.4 * this.maximumSpeed, newVelocity(linear, this.linearVelocity, acceleration * this.accelerationMultiplier, delta))
     this.rotationalVelocity = rotation === 0 ? 0 : rotation

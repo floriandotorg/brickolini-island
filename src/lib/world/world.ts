@@ -9,8 +9,10 @@ import { calculateTransformationMatrix, forgetModelLods, getGlobalPart, Roi3D, R
 import { preloadAction } from '../assets/preload'
 import type { SpawnLocation } from '../assets/spawn-location'
 import { WDB } from '../assets/wdb'
+import { smallTargetDistance } from '../click-target.ts'
 import { type Composer, Render3D } from '../effect/composer'
 import { type AudioType, engine, type NormalizedMouseEvent, RESOLUTION_RATIO } from '../engine'
+import type { GamepadBindings } from '../gamepad.ts'
 import { PendingActions } from '../pending-actions'
 import { ReferenceCache } from '../reference-cache'
 import { SceneIndex } from '../scene-index.ts'
@@ -37,7 +39,6 @@ const PLAYER_COLLISION_RADIUS = 0
 const MAX_SHOVE_VELOCITY = 40
 const COLLISION_EPSILON = 1e-4
 const SMALL_CLICK_TARGET_SIZE = 4
-const SMALL_CLICK_TARGET_PADDING = 0.15
 const CLICK_COPLANAR_TOLERANCE = 0.05
 const _shoveVel = new THREE.Vector3()
 const _segAb = new THREE.Vector3()
@@ -128,7 +129,6 @@ export abstract class World {
   private _raycaster = new THREE.Raycaster()
   private readonly _clickTargetBox = new THREE.Box3()
   private readonly _clickTargetSize = new THREE.Vector3()
-  private readonly _clickTargetPoint = new THREE.Vector3()
   private _clickListeners = new Map<THREE.Object3D, ClickHandler>()
   private _actors = new Set<Actor>()
   private readonly _pendingActions = new PendingActions()
@@ -1252,8 +1252,7 @@ export abstract class World {
       if (box.isEmpty() || box.getSize(this._clickTargetSize).length() > SMALL_CLICK_TARGET_SIZE) {
         continue
       }
-      const point = this._raycaster.ray.intersectBox(box.expandByScalar(SMALL_CLICK_TARGET_PADDING), this._clickTargetPoint)
-      const distance = point?.distanceTo(this._raycaster.ray.origin) ?? Number.POSITIVE_INFINITY
+      const distance = smallTargetDistance(this._raycaster.ray, box)
       if (distance >= nearestDistance) {
         continue
       }
@@ -1298,6 +1297,10 @@ export abstract class World {
 
   public keyDown(_event: KeyboardEvent): void {}
   public keyUp(_event: KeyboardEvent): void {}
+
+  public get gamepadBindings(): GamepadBindings {
+    return {}
+  }
 
   protected get debugPositionDirection(): { position: THREE.Vector3; direction: THREE.Vector3; slewMode: boolean } | null {
     return null

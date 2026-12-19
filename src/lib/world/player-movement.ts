@@ -408,12 +408,9 @@ export class PlayerMovement {
       flags.right = false
       this.navigation.setTargets(320, 240, false)
     }
-    const pad = engine.input.getGamepad(navigator.getGamepads?.() ?? [])
-    if (!mouseWasd && pad?.pov != null) {
-      this._lookYaw = -THREE.MathUtils.degToRad(pad.pov)
-    }
-    const targetLinearVel = (flags.up ? maxLinearVel : flags.down ? -maxLinearVel : pad != null ? ((50 - pad.y) / 50) * maxLinearVel : 0) * speedMultiplier
-    const targetRotVel = flags.left ? MAX_ROT_VEL : flags.right ? -MAX_ROT_VEL : pad != null ? ((50 - pad.x) / 50) * MAX_ROT_VEL : 0
+    const analog = engine.isPresenting ? null : engine.input.analog
+    const targetLinearVel = (flags.up ? maxLinearVel : flags.down ? -maxLinearVel : (analog?.forward ?? 0) * maxLinearVel) * speedMultiplier
+    const targetRotVel = flags.left ? MAX_ROT_VEL : flags.right ? -MAX_ROT_VEL : -(analog?.turn ?? 0) * MAX_ROT_VEL
     const targetVerticalVel = this._slewMode ? (engine.isKeyDown('q') ? maxLinearVel * speedMultiplier : engine.isKeyDown('e') ? -maxLinearVel * speedMultiplier : 0) : 0
     const targetPitchVel = this._slewMode && !mouseWasd ? (engine.isKeyDown('w') ? MAX_ROT_VEL : engine.isKeyDown('s') ? -MAX_ROT_VEL : 0) : 0
 
@@ -427,7 +424,7 @@ export class PlayerMovement {
       this._pitchVel = targetPitchVel
     } else {
       this.navigation.maximumSpeed = maxLinearVel
-      this.navigation.update(delta, flags, pad)
+      this.navigation.update(delta, flags, analog)
       if (engine.input.vehicleMode || this._roadVehicle != null) {
         this._steer = THREE.MathUtils.damp(this._steer, this.navigation.rotationalVelocity, STEER_RESPONSE, delta)
         this.navigation.rotationalVelocity = Math.abs(this._steer) < 0.01 ? 0 : this._steer

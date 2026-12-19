@@ -119,6 +119,19 @@ export class Act3Dashboard {
     return this._controls.pointerDown(x, y)
   }
 
+  public fire(kind: 'pizza' | 'donut'): boolean {
+    if (!this.has3D) {
+      return this._controls.press(kind === 'pizza' ? 'Helicopter_Pizza_Ctl' : 'Helicopter_Donut_Ctl', 1)
+    }
+    this._interior.interior.press(kind)
+    if (kind === 'pizza') {
+      this.onPizza()
+    } else {
+      this.onDonut()
+    }
+    return true
+  }
+
   public pointerUp(): void {
     this._interior.interior.release()
     this._controls.pointerUp()

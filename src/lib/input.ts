@@ -1,6 +1,7 @@
 export type NavigationFlags = { up: boolean; down: boolean; left: boolean; right: boolean; ctrl: boolean }
 export type InputPoint = { x: number; y: number }
 export type Gesture = 'click' | 'dragStart' | 'drag' | 'dragEnd'
+export type AnalogInput = { forward: number; turn: number; strafe: number; turbo: boolean }
 
 export class InputManager {
   public inputDisabled = false
@@ -9,6 +10,7 @@ export class InputManager {
   public mouseWasd = false
   public vehicleMode = false
   private _mouseLook = { x: 0, y: 0 }
+  private _analog: AnalogInput | null = null
   public readonly keys = new Set<string>()
   private readonly _touchKeys = new Set<string>()
   public dragging = false
@@ -33,6 +35,7 @@ export class InputManager {
     this.keys.clear()
     this._touchKeys.clear()
     this._mouseLook = { x: 0, y: 0 }
+    this._analog = null
     if (this.dragging) {
       this.onGesture('dragEnd', this._point)
     }
@@ -71,12 +74,23 @@ export class InputManager {
       down: held('ArrowDown', 'Numpad2') || (this.mouseWasd && held('KeyS')),
       left: held('ArrowLeft', 'Numpad4') || (this.mouseWasd && this.vehicleMode && held('KeyA')),
       right: held('ArrowRight', 'Numpad6') || (this.mouseWasd && this.vehicleMode && held('KeyD')),
-      ctrl: held('ControlLeft', 'ControlRight'),
+      ctrl: held('ControlLeft', 'ControlRight') || this.analog?.turbo === true,
     }
   }
 
+  public setAnalog(analog: AnalogInput | null): void {
+    this._analog = analog
+  }
+
+  public get analog(): AnalogInput | null {
+    return this.inputDisabled ? null : this._analog
+  }
+
   public get strafe(): number {
-    return this.mouseWasd && !this.vehicleMode && !this.inputDisabled ? Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA')) : 0
+    if (!this.mouseWasd || this.vehicleMode || this.inputDisabled) {
+      return 0
+    }
+    return Math.max(-1, Math.min(1, Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA')) + (this._analog?.strafe ?? 0)))
   }
 
   public mouseMove(x: number, y: number): void {
@@ -138,31 +152,6 @@ export class InputManager {
     if (this._down != null && !this.dragging && now - this._downTime >= 1000) {
       this._startDrag()
     }
-  }
-
-  public getGamepad(pads: readonly (Gamepad | null)[]): { x: number; y: number; pov: number | null } | null {
-    const flags = this.getNavigationFlags()
-    if (this.inputDisabled || flags.up || flags.down || flags.left || flags.right || this.strafe !== 0) {
-      return null
-    }
-    for (const pad of pads) {
-      if (pad == null || !pad.connected) {
-        continue
-      }
-      let x = ((pad.axes[0] ?? 0) + 1) * 50
-      let y = ((pad.axes[1] ?? 0) + 1) * 50
-      if (x > 45 && x < 55 && y > 45 && y < 55) {
-        x = 50
-        y = 50
-      }
-      const horizontal = Number(pad.buttons[15]?.pressed ?? false) - Number(pad.buttons[14]?.pressed ?? false)
-      const vertical = Number(pad.buttons[13]?.pressed ?? false) - Number(pad.buttons[12]?.pressed ?? false)
-      const pov = horizontal === 0 && vertical === 0 ? null : ((Math.atan2(horizontal, -vertical) * 180) / Math.PI + 360) % 360
-      if (x !== 50 || y !== 50 || pov != null) {
-        return { x, y, pov }
-      }
-    }
-    return null
   }
 
   private _startDrag(): void {

@@ -7,5 +7,5 @@ export const setCursor = (kind: CursorKind): void => {
   }
   const fallback = { arrow: 'default', busy: 'wait', no: 'not-allowed', none: 'none' }
   const hotspot = kind === 'arrow' ? '1 1' : '16 16'
-  canvas.style.cursor = kind === 'none' ? 'none' : `url(/cursors/${kind}.cur) ${hotspot}, ${fallback[kind]}`
+  canvas.style.setProperty('--game-cursor', kind === 'none' ? 'none' : `url(/cursors/${kind}.cur) ${hotspot}, ${fallback[kind]}`)
 }

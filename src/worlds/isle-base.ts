@@ -36,6 +36,7 @@ import type { Composer } from '../lib/effect/composer'
 import { prefilterInSteps, reserveEnvironment } from '../lib/effect/environment.ts'
 import { engine, getURLParam, type NormalizedMouseEvent } from '../lib/engine'
 import { needsJailedBrickster } from '../lib/extras-policy.ts'
+import type { GamepadBindings } from '../lib/gamepad.ts'
 import { type Location, locations } from '../lib/locations'
 import { applyLights, NUM_ORIGINAL_LIGHTS } from '../lib/original-lights'
 import { getSettings } from '../lib/settings'
@@ -1321,6 +1322,19 @@ export abstract class IsleBase extends World {
   public override pointerUp(event: NormalizedMouseEvent): void {
     super.pointerUp(event)
     this._dashboard.pointerUp()
+  }
+
+  public override get gamepadBindings(): GamepadBindings {
+    if (!this.drivingVehicle) {
+      return {}
+    }
+    const release = () => this._dashboard.pointerUp()
+    const flying = this.playerMovement?.flightMode ?? false
+    return {
+      ...(!flying && this._dashboard.has('exit') ? { b: { label: 'Get out', press: () => this._dashboard.trigger('exit'), release } } : {}),
+      ...(this._dashboard.has('horn') ? { y: { label: 'Horn', press: () => this._dashboard.trigger('horn'), release } } : {}),
+      ...(this._dashboard.has(flying ? 'land' : 'takeoff') ? { rb: { label: flying ? 'Land' : 'Take off', press: () => this._dashboard.trigger(flying ? 'land' : 'takeoff'), release } } : {}),
+    }
   }
 
   protected override get debugTime(): number | null {

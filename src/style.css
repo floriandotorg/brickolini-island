@@ -643,3 +643,118 @@ body {
   background: radial-gradient(circle, #fff 0 3px, #ffd500 4px);
   box-shadow: 0 2px 0 rgb(0 0 0 / 0.35);
 }
+
+#game {
+  cursor: var(--game-cursor, default);
+}
+
+body.gamepad-active,
+body.gamepad-active #game {
+  cursor: none;
+}
+
+body.gamepad-active :is(#menu, #settings-dialog) :focus-visible,
+body.gamepad-active #settings-dialog .checkbox:has(input:focus-visible) {
+  outline: 3px solid #ffd500;
+  outline-offset: 2px;
+}
+
+body.gamepad-active #settings-dialog .checkbox input:focus-visible {
+  outline: none;
+}
+
+#gamepad-hints {
+  position: fixed;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  gap: 18px;
+  padding: 8px 18px;
+  border-radius: 9999px;
+  background: rgb(15 15 15 / 0.72);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  transition:
+    opacity 400ms ease-in,
+    transform 400ms ease-in;
+}
+
+#gamepad-hints.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  transition:
+    opacity 160ms ease-out,
+    transform 160ms ease-out;
+}
+
+#gamepad-hints span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+#gamepad-hints kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 9999px;
+  background: #3a3a3a;
+  color: #fff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.35);
+}
+
+#gamepad-hints kbd.pad-wide {
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+#gamepad-hints kbd.pad-a {
+  background: #3f9b3a;
+}
+
+#gamepad-hints kbd.pad-b {
+  background: #c8352e;
+}
+
+#gamepad-hints kbd.pad-x {
+  background: #2d6fd1;
+}
+
+#gamepad-hints kbd.pad-y {
+  background: #d9a514;
+}
+
+#gamepad-sound {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 20;
+  padding: 8px 18px;
+  border-radius: 9999px;
+  background: rgb(15 15 15 / 0.72);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 300ms ease-in;
+}
+
+#gamepad-sound.visible {
+  opacity: 1;
+}

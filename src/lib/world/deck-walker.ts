@@ -158,8 +158,9 @@ export class DeckWalker {
     const flags = engine.input.getNavigationFlags()
     const mouseLook = engine.input.mouseWasd
     const look = engine.input.consumeMouseLook()
-    const forward = Math.max(Number(flags.up), held('KeyW')) - Math.max(Number(flags.down), held('KeyS'))
-    const turn = Number(flags.left) - Number(flags.right) + (mouseLook ? 0 : held('KeyA') - held('KeyD'))
+    const analog = engine.input.analog
+    const forward = THREE.MathUtils.clamp(Math.max(Number(flags.up), held('KeyW')) - Math.max(Number(flags.down), held('KeyS')) + (analog?.forward ?? 0), -1, 1)
+    const turn = Number(flags.left) - Number(flags.right) + (mouseLook ? 0 : held('KeyA') - held('KeyD')) - (analog?.turn ?? 0)
     const strafe = mouseLook ? engine.input.strafe : held('KeyE') - held('KeyQ')
     const stance = this._stance
     stance.yaw += THREE.MathUtils.clamp(turn, -1, 1) * TURN_SPEED * delta

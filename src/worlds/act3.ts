@@ -6,6 +6,7 @@ import type { Audio } from '../lib/assets/audio'
 import type { Roi3D } from '../lib/assets/model'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent } from '../lib/engine'
+import type { GamepadBindings } from '../lib/gamepad.ts'
 import { act3State, helicopterState } from '../lib/session-state'
 import { switchWorld } from '../lib/switch-world'
 import { Act3Ammo } from '../lib/world/act3/ammo'
@@ -219,6 +220,17 @@ export class Act3 extends IsleBase {
   }
   public override canCaptureMouse(event: NormalizedMouseEvent): boolean {
     return super.canCaptureMouse(event) && !this._act3Dashboard.test(event)
+  }
+
+  public override get gamepadBindings(): GamepadBindings {
+    if (this._phase !== 'flying') {
+      return {}
+    }
+    const release = () => this._act3Dashboard.pointerUp()
+    return {
+      y: { label: 'Pizza', press: () => this._act3Dashboard.fire('pizza'), release },
+      b: { label: 'Donut', press: () => this._act3Dashboard.fire('donut'), release },
+    }
   }
 
   public override async pointerDown(event: NormalizedMouseEvent): Promise<void> {

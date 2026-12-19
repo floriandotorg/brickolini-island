@@ -40,6 +40,7 @@ import type { Control } from '../lib/assets/control'
 import { createTexture } from '../lib/assets/texture'
 import type { Composer } from '../lib/effect/composer'
 import { engine, type NormalizedMouseEvent, type Sentinel } from '../lib/engine'
+import type { GamepadBindings } from '../lib/gamepad.ts'
 import { regBookChecks, regBookFlight, regBookKeyPress, regBookNameDisplay } from '../lib/interiors/rooms/books.ts'
 import { getScoreHistory } from '../lib/score-history.ts'
 import { infocenterState } from '../lib/session-state.ts'
@@ -396,6 +397,22 @@ export class RegBook extends World {
     if (event.key === 'Backspace') {
       event.preventDefault()
       this.removeChar()
+    }
+  }
+
+  public override get gamepadBindings(): GamepadBindings {
+    if (this._leaving || this._names[0].name.length === 0) {
+      return {}
+    }
+    return {
+      b: {
+        label: 'Delete',
+        press: () => {
+          this.resetIdleTimer()
+          this.removeChar()
+          return true
+        },
+      },
     }
   }
 

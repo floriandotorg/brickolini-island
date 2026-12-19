@@ -9,6 +9,8 @@ import { updateDebugFps } from './debug-keys.ts'
 import { Composer, type Render, Render2D } from './effect/composer'
 import { FilmGrainEffect } from './effect/film-grain'
 import { MosaicEffect } from './effect/mosaic'
+import { moveCursorWithStick } from './gamepad.ts'
+import { type GamepadContext, GamepadControls, type PointerButton } from './gamepad-controls.ts'
 import { handleGlobalKey } from './global-keys.ts'
 import { getRenderSize, RENDER_PIXEL_BUDGET } from './graphics.ts'
 import { InputManager } from './input.ts'
@@ -138,6 +140,10 @@ const createNormalizedMouseEvent = (x: number, y: number, rect: DOMRect): Normal
   return { normalizedX, normalizedY, ndcX, ndcY }
 }
 
+const GAMEPAD_LOOK_SPEED = 3
+const MOUSE_LOOK_RADIANS = 0.002
+const GAMEPAD_POINTERS: Record<PointerButton, number> = { primary: -101, secondary: -102 }
+
 class Engine {
   public debugActor: 'brickstr' | null = null
   public get currentCharacterName(): string | null {
@@ -171,6 +177,10 @@ class Engine {
   private _cursorPoint = { x: 0, y: 0 }
   private _pointerMode: ReturnType<typeof pointerMode> = 'native'
   private _crosshairFrame = 0
+  private _lastMouseClient: { x: number; y: number } | null = null
+  private _gamepadCursorHidden = false
+  private _gamepadPointer: (button: PointerButton, pressed: boolean) => void = () => {}
+  private _gamepadCursor: (stick: { x: number; y: number }, delta: number) => void = () => {}
 
   private _updateCrosshair(): void {
     if (this._pointerMode !== 'crosshair') {
@@ -185,14 +195,14 @@ class Engine {
 
   private _updateMouseControls(): void {
     const previous = this.input.mouseWasd
-    const capture = getSettings().mouseWasd && !this.paused && !this.isPresenting
+    const capture = (getSettings().mouseWasd || this._gamepadActive) && !this.paused && !this.isPresenting
     this.input.mouseWasd = capture && this._state === 'game' && !this.input.inputDisabled && !this.input.buttonDownActsAsSpace && this._worldReady && (this._world?.canMouseLook ?? false)
     this.input.vehicleMode = this.input.mouseWasd && (this._world?.drivingVehicle ?? false)
     if (previous !== this.input.mouseWasd) {
       this.input.clear()
     }
     const locked = document.pointerLockElement === this._canvas
-    const mode = pointerMode(capture && locked, this.input.mouseWasd, this.input.vehicleMode)
+    const mode = pointerMode(capture && (locked || this._gamepadActive), this.input.mouseWasd, this.input.vehicleMode)
     if (mode !== this._pointerMode) {
       if (mode === 'cursor') {
         const rect = this._canvas.getBoundingClientRect()
@@ -204,8 +214,8 @@ class Engine {
       this._pointerMode = mode
       this._crosshair.classList.toggle('visible', mode === 'crosshair')
     }
-    this._cursor.hidden = mode !== 'cursor' || this._state !== 'game' || !this._worldReady || this.input.buttonDownActsAsSpace || this._canvas.style.cursor === 'none'
-    this._captureHint.classList.toggle('visible', needsCaptureHint({ mouseWasd: this.input.mouseWasd, vehicleMode: this.input.vehicleMode, locked, finePointer: this._mousePointer }))
+    this._cursor.hidden = mode !== 'cursor' || this._state !== 'game' || !this._worldReady || this.input.buttonDownActsAsSpace || this._canvas.style.getPropertyValue('--game-cursor') === 'none' || (this._gamepadActive && this._gamepadCursorHidden)
+    this._captureHint.classList.toggle('visible', needsCaptureHint({ mouseWasd: this.input.mouseWasd, vehicleMode: this.input.vehicleMode, locked: locked || this._gamepadActive, finePointer: this._mousePointer }))
     if (locked && !capture) {
       document.exitPointerLock()
     }
@@ -215,6 +225,69 @@ class Engine {
     this._cursorPoint = moveCursor(this._cursorPoint, movement, rect)
     this._cursor.style.translate = `${rect.left + this._cursorPoint.x}px ${rect.top + this._cursorPoint.y}px`
   }
+
+  private get _gamepadActive(): boolean {
+    return this._gamepad.active
+  }
+
+  private _setGamepadActive(active: boolean): void {
+    this.input.setAnalog(null)
+    this._gamepadCursorHidden = false
+    if (active && this._pointerMode === 'native') {
+      const rect = this._canvas.getBoundingClientRect()
+      const mouse = this._lastMouseClient
+      const inside = mouse != null && mouse.x >= rect.left && mouse.x < rect.right && mouse.y >= rect.top && mouse.y < rect.bottom
+      this._cursorPoint = inside ? { x: mouse.x - rect.left, y: mouse.y - rect.top } : { x: rect.width / 2, y: rect.height / 2 }
+    }
+    this._restoreCursor()
+  }
+
+  private _gamepadContext(): GamepadContext {
+    if (this.paused) {
+      return 'paused'
+    }
+    if (this._state === 'cutscene' || this.input.buttonDownActsAsSpace) {
+      return 'cutscene'
+    }
+    if (this._state !== 'game' || !this._worldReady || this.input.inputDisabled || this._world == null) {
+      return 'busy'
+    }
+    if (this._world.drivingVehicle && this._world.canNavigate) {
+      return 'drive'
+    }
+    return this.input.mouseWasd ? 'walk' : 'cursor'
+  }
+
+  private _pressKey(code: string): void {
+    const key = code === 'Space' ? ' ' : code
+    document.dispatchEvent(new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true }))
+    document.dispatchEvent(new KeyboardEvent('keyup', { code, key, bubbles: true }))
+  }
+
+  private readonly _gamepad = new GamepadControls({
+    context: () => this._gamepadContext(),
+    setActive: active => this._setGamepadActive(active),
+    setAnalog: analog => this.input.setAnalog(analog),
+    look: (stick, delta) => this.input.mouseMove((stick.x * GAMEPAD_LOOK_SPEED * delta) / MOUSE_LOOK_RADIANS, (stick.y * GAMEPAD_LOOK_SPEED * 0.7 * delta) / MOUSE_LOOK_RADIANS),
+    moveCursor: (stick, delta) => this._gamepadCursor(stick, delta),
+    pointer: (button, pressed) => this._gamepadPointer(button, pressed),
+    bindings: () => (this._state === 'game' && !this.paused && !this.input.inputDisabled && this._worldReady ? (this._world?.gamepadBindings ?? {}) : {}),
+    showCursor: visible => {
+      this._gamepadCursorHidden = !visible
+      if (!visible) {
+        const rect = this._canvas.getBoundingClientRect()
+        this._cursorPoint = { x: rect.width / 2, y: rect.height / 2 }
+        this._positionCursor(rect)
+      }
+      this._updateMouseControls()
+    },
+    key: code => this._pressKey(code),
+    resume: () => {
+      this.setPaused(false, 'blur')
+      this.setPaused(false, 'manual')
+    },
+    soundBlocked: () => this._audioListener.context.state === 'suspended' && !this.paused,
+  })
 
   private _mousePointer = matchMedia('(pointer: fine)').matches
 
@@ -544,12 +617,12 @@ class Engine {
     this._renderer.xr.enabled = true
     void this._setupVrButton()
 
-    const pointerEvent = (event: MouseEvent, bounds?: DOMRect): NormalizedMouseEvent => {
+    const pointerEvent = (event?: MouseEvent, bounds?: DOMRect): NormalizedMouseEvent => {
       if (this._pointerMode === 'crosshair') {
         return { normalizedX: 0, normalizedY: 0, ndcX: 0, ndcY: 0 }
       }
       const rect = bounds ?? canvas.getBoundingClientRect()
-      if (this._pointerMode === 'cursor') {
+      if (this._pointerMode === 'cursor' || event == null) {
         return createNormalizedMouseEvent(this._cursorPoint.x, this._cursorPoint.y, rect)
       }
       return createNormalizedMouseEvent(event.clientX - rect.left, event.clientY - rect.top, rect)
@@ -585,6 +658,10 @@ class Engine {
       }
     }
     document.addEventListener('mousemove', event => {
+      this._lastMouseClient = { x: event.clientX, y: event.clientY }
+      if (this._gamepadActive) {
+        return
+      }
       if (this._pointerMode === 'crosshair') {
         this.input.mouseMove(event.movementX, event.movementY)
       } else if (this._pointerMode === 'cursor' && !this._cursor.hidden) {
@@ -689,6 +766,81 @@ class Engine {
       }
       movePointer(pointerEvent(event))
     })
+    this._gamepadCursor = (stick, delta) => {
+      if (this._pointerMode !== 'cursor' || this._cursor.hidden) {
+        return
+      }
+      const rect = canvas.getBoundingClientRect()
+      const next = moveCursorWithStick(this._cursorPoint, stick, delta, rect)
+      if (next.x === this._cursorPoint.x && next.y === this._cursorPoint.y) {
+        return
+      }
+      this._cursorPoint = next
+      this._positionCursor(rect)
+      movePointer(pointerEvent(undefined, rect))
+    }
+    this._gamepadPointer = (button, pressed) => {
+      if (!pressed) {
+        if (activePointer !== GAMEPAD_POINTERS[button]) {
+          return
+        }
+        activePointer = null
+        lastPointerEvent = null
+        const position = pointerEvent()
+        if (button === 'secondary') {
+          this._world?.pointerUp(position)
+          return
+        }
+        if (this.paused || this.input.inputDisabled || this.input.buttonDownActsAsSpace || this._state !== 'game') {
+          return
+        }
+        this._world?.pointerUp(position)
+        if (this._pointerMode === 'crosshair') {
+          this._world?.gesture('click', position)
+        } else {
+          this.input.pointerUp()
+        }
+        this._updateMouseControls()
+        return
+      }
+      if (this._audioListener.context.state !== 'running') {
+        void this._audioListener.context.resume()
+      }
+      if (this.paused || activePointer != null) {
+        return
+      }
+      if (button === 'secondary') {
+        const position = pointerEvent()
+        if (this._world?.onSecondaryPointerDown != null && !this.input.buttonDownActsAsSpace && !this.input.inputDisabled && this._state === 'game' && this._world.onSecondaryPointerDown(position)) {
+          activePointer = GAMEPAD_POINTERS.secondary
+          lastPointerEvent = position
+        }
+        return
+      }
+      if (this.input.buttonDownActsAsSpace) {
+        if (this._state === 'cutscene') {
+          this.skipCutscene()
+        } else {
+          this._world?.keyPressed('Space', ' ')
+        }
+        return
+      }
+      if (this.input.inputDisabled || this._state !== 'game') {
+        return
+      }
+      this._updateMouseControls()
+      activePointer = GAMEPAD_POINTERS.primary
+      lastPointerEvent = pointerEvent()
+      if (this._pointerMode === 'crosshair') {
+        this._world?.beginPointer()
+        void this._world?.pointerDown(lastPointerEvent)
+        return
+      }
+      if (this.input.pointerDown(point(lastPointerEvent), this.elapsedTimeMilliseconds)) {
+        this._world?.beginPointer()
+        void this._world?.pointerDown(lastPointerEvent)
+      }
+    }
     canvas.addEventListener('pointercancel', cancelPointer)
     canvas.addEventListener('lostpointercapture', () => {
       if (activePointer != null) {
@@ -703,6 +855,9 @@ class Engine {
       }
     })
     document.addEventListener('keydown', event => {
+      if (event.isTrusted && this._audioListener.context.state === 'suspended') {
+        void this._audioListener.context.resume()
+      }
       if (document.querySelector('dialog[open]') != null || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement) {
         return
       }

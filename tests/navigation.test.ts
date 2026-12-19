@@ -63,3 +63,15 @@ test('mouse dead zone and proportional targets match the original formulas', () 
   nav.update(2, { ...forward, up: false })
   assert.equal(nav.rotationalVelocity, 20)
 })
+
+test('analog stick sets proportional speed and steering while keys still take priority', () => {
+  const nav = new NavController()
+  nav.maximumSpeed = 6
+  nav.update(10, idle, { forward: 0.5, turn: -1, turbo: false })
+  assert.ok(Math.abs(nav.linearVelocity - 3) < 1e-9)
+  assert.equal(nav.rotationalVelocity, 20)
+  nav.update(10, forward, { forward: -1, turn: 0, turbo: false })
+  assert.equal(nav.linearVelocity, 6)
+  nav.update(10, idle, { forward: 0, turn: 0, turbo: false })
+  assert.equal(nav.linearVelocity, 0)
+})

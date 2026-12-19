@@ -397,24 +397,7 @@ export class Dashboard {
       const action = this._interior.interior.pick(this._interior.camera, event.ndcX, event.ndcY)
       if (action != null) {
         this._interior.interior.press(action)
-        switch (action) {
-          case 'exit':
-            this.onExit()
-            break
-          case 'horn':
-            this._hornOn = !this._hornOn
-            this.onHornToggle?.(this._hornOn)
-            break
-          case 'info':
-            this.onInfoButtonClicked()
-            break
-          case 'takeoff':
-            this.onFlightModeClick('taking-off')
-            break
-          case 'land':
-            this.onFlightModeClick('landing')
-            break
-        }
+        this._runInteriorAction(action)
       }
       return action != null
     }
@@ -426,8 +409,7 @@ export class Dashboard {
     }
 
     if (this._hornControl?.pointerDown(normalizedX, normalizedY) != null) {
-      this._hornOn = !this._hornOn
-      this.onHornToggle?.(this._hornOn)
+      this._toggleHorn()
       handled = true
     }
 
@@ -446,6 +428,66 @@ export class Dashboard {
       handled = true
     }
     return handled
+  }
+
+  private _runInteriorAction(action: InteriorAction): void {
+    switch (action) {
+      case 'exit':
+        this.onExit()
+        break
+      case 'horn':
+        this._toggleHorn()
+        break
+      case 'info':
+        this.onInfoButtonClicked()
+        break
+      case 'takeoff':
+        this.onFlightModeClick('taking-off')
+        break
+      case 'land':
+        this.onFlightModeClick('landing')
+        break
+    }
+  }
+
+  private _toggleHorn(): void {
+    this._hornOn = !this._hornOn
+    this.onHornToggle?.(this._hornOn)
+  }
+
+  private _controlFor(action: 'exit' | 'horn' | 'takeoff' | 'land'): Control | null {
+    switch (action) {
+      case 'exit':
+        return this._armsMask
+      case 'horn':
+        return this._hornControl
+      case 'takeoff':
+        return this._takeOffControl
+      case 'land':
+        return this._landControl
+    }
+  }
+
+  public has(action: 'exit' | 'horn' | 'takeoff' | 'land'): boolean {
+    const interior = this._interior.interior
+    return interior.model != null ? interior.hasAction(action) : this._render.scene.visible && this._controlFor(action) != null
+  }
+
+  public trigger(action: 'exit' | 'horn' | 'takeoff' | 'land'): boolean {
+    if (!this.has(action)) {
+      return false
+    }
+    const interior = this._interior.interior
+    if (interior.model != null) {
+      interior.press(action)
+      this._runInteriorAction(action)
+      return true
+    }
+    if (action !== 'exit') {
+      this._controlFor(action)?.press(1)
+    }
+    this._runInteriorAction(action)
+    return true
   }
 
   public pointerUp(): void {
