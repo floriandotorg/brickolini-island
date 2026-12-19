@@ -150,6 +150,7 @@ export class Act3 extends IsleBase {
     this.camera.fov = 45
     this.camera.updateProjectionMatrix()
     this._voiceIndices.fill(0)
+    this.brickster.releaseSuspension()
     this.brickster.actorState = 'initial'
     this.brickster.speed = 5
     this.brickster.hit()
@@ -157,6 +158,7 @@ export class Act3 extends IsleBase {
       return
     }
     for (const cop of this.cops) {
+      cop.releaseSuspension()
       cop.actorState = 'initial'
       cop.speed = 2
       cop.hit()

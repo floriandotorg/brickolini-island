@@ -133,6 +133,10 @@ export class Pizzeria extends Actor {
   private _speechGeneration = 0
   private _duck: Sentinel | null = null
 
+  public override get collisionEnabled(): boolean {
+    return false
+  }
+
   public get pizzaMissionActive(): boolean {
     return this.missionActive
   }

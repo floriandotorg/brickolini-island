@@ -10,6 +10,8 @@ type Destination = {
   scale: number
 }
 
+const START_BOUNDARY_REACH = 3
+
 export class PathActor extends Actor {
   protected _destination: Destination | null = null
 
@@ -45,7 +47,7 @@ export class PathActor extends Actor {
   }
 
   public navigateTo(boundaryName: string, position: THREE.Vector3, direction: THREE.Vector3): void {
-    const startBoundary = this._isle.boundaryManager.getBoundaryFromPosition(this.roi.position.clone().add(new THREE.Vector3(0, 1, 0)))
+    const startBoundary = this._isle.boundaryManager.getNearestBoundary(this.roi.position.clone().add(new THREE.Vector3(0, 1, 0)), START_BOUNDARY_REACH)
     if (startBoundary == null) {
       throw new Error('No start boundary found')
     }
@@ -122,7 +124,7 @@ export class PathActor extends Actor {
   }
 
   public routeLength(boundaryName: string, position: THREE.Vector3): number | null {
-    const start = this._isle.boundaryManager.getBoundaryFromPosition(this.roi.position.clone().add(new THREE.Vector3(0, 1, 0)))
+    const start = this._isle.boundaryManager.getNearestBoundary(this.roi.position.clone().add(new THREE.Vector3(0, 1, 0)), START_BOUNDARY_REACH)
     const end = this._isle.boundaryManager.getBoundary(boundaryName)
     if (start == null || end == null) {
       return null

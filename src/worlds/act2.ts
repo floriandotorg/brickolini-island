@@ -126,8 +126,8 @@ export class Act2 extends IsleBase {
       this.ambulance.addAnimationAction(3, this.getCachedAnimation('Ambul_Anim3')),
       this.ambulance.addAnimationAction(-1, this.getCachedAnimation('BrShoot')),
     ])
-    this.boundaryManager.onTrigger((name, data, direction, roi) => {
-      if (!this._enabled || roi != null || direction !== 'inbound' || !['D', 'S', 'W'].includes(name[2]?.toUpperCase())) {
+    this.boundaryManager.onTrigger((name, data, _direction, roi) => {
+      if (!this._enabled || roi != null || !['C', 'D', 'S', 'W'].includes(name[2]?.toUpperCase())) {
         return
       }
       this.trigger(data)

@@ -4,6 +4,9 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 const FOCUS_REST = 18
 const FOCUS_REACH = 100
 const FOCUS_RESPONSE = 0.04
+const CINEMATIC_FOCUS_RESPONSE = 0.2
+const SUBJECT_GRID = 5
+const SUBJECT_SPAN = 0.4
 
 const createFocus = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })
 
@@ -74,19 +77,32 @@ export class DepthOfField {
     })
     this._quad = new FullScreenQuad(this._material)
     this._focusMaterial = new THREE.ShaderMaterial({
-      uniforms: { depth: { value: depth }, previous: { value: null }, projectionInverse: { value: camera.projectionMatrixInverse }, settled: { value: false } },
+      uniforms: { depth: { value: depth }, previous: { value: null }, projectionInverse: { value: camera.projectionMatrixInverse }, settled: { value: false }, cinematic: { value: false } },
       vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `
         uniform sampler2D depth;
         uniform sampler2D previous;
         uniform mat4 projectionInverse;
         uniform bool settled;
-        void main() {
-          float centre = texture2D(depth, vec2(0.5)).r;
-          vec4 p = projectionInverse * vec4(0.0, 0.0, centre * 2.0 - 1.0, 1.0);
+        uniform bool cinematic;
+        float distanceAt(vec2 uv) {
+          float sampled = texture2D(depth, uv).r;
+          vec4 p = projectionInverse * vec4(uv * 2.0 - 1.0, sampled * 2.0 - 1.0, 1.0);
           float distance = -p.z / p.w;
-          float aim = centre >= 0.999999 || distance > ${FOCUS_REACH.toFixed(1)} ? ${FOCUS_REST.toFixed(1)} : max(distance, 1.0);
-          float focus = settled ? mix(texture2D(previous, vec2(0.5)).r, aim, ${FOCUS_RESPONSE}) : ${FOCUS_REST.toFixed(1)};
+          return sampled >= 0.999999 || distance > ${FOCUS_REACH.toFixed(1)} ? ${FOCUS_REST.toFixed(1)} : max(distance, 1.0);
+        }
+        void main() {
+          float aim = distanceAt(vec2(0.5));
+          if (cinematic) {
+            for (int y = 0; y < ${SUBJECT_GRID}; ++y) {
+              for (int x = 0; x < ${SUBJECT_GRID}; ++x) {
+                vec2 uv = vec2(0.5) + (vec2(float(x), float(y)) / ${(SUBJECT_GRID - 1).toFixed(1)} - 0.5) * ${SUBJECT_SPAN};
+                aim = min(aim, distanceAt(uv));
+              }
+            }
+          }
+          float response = cinematic ? ${CINEMATIC_FOCUS_RESPONSE} : ${FOCUS_RESPONSE};
+          float focus = settled ? mix(texture2D(previous, vec2(0.5)).r, aim, response) : aim;
           gl_FragColor = vec4(focus, 0.0, 0.0, 1.0);
         }`,
       depthTest: false,
@@ -100,6 +116,7 @@ export class DepthOfField {
     const current = this._focus[(this._frame + 1) % 2]
     this._focusMaterial.uniforms.previous.value = previous.texture
     this._focusMaterial.uniforms.settled.value = this._focused
+    this._focusMaterial.uniforms.cinematic.value = this.cinematic
     this._quad.material = this._focusMaterial
     renderer.setRenderTarget(current)
     this._quad.render(renderer)

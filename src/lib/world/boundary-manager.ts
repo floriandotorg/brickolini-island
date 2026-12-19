@@ -3,8 +3,8 @@ import type { Boundary, Edge } from '../assets/boundary'
 import type { Roi3D } from '../assets/model'
 import { getSpawnLocation, type SpawnLocation } from '../assets/spawn-location'
 import { engine } from '../engine'
-import { triggerMatches } from '../path-triggers.ts'
-import { BoundaryRaycastIndex } from './boundary-raycast.ts'
+import { passedTriggers, type TriggerBoundary } from '../path-triggers.ts'
+import { BoundaryRaycastIndex, nearestOutline } from './boundary-raycast.ts'
 import type { World } from './world'
 
 const flagsColor = (edge: { flags: number }): string => {
@@ -13,6 +13,8 @@ const flagsColor = (edge: { flags: number }): string => {
   const blue = edge.flags & 0b100 ? 'ff' : '00'
   return `#${red}${green}${blue}`
 }
+
+type BoundaryTrigger = { flags: number; projection: number; name: string; data: number }
 
 export type BoundaryGraphNode = {
   boundary: Boundary
@@ -28,7 +30,7 @@ export class BoundaryManager {
   private _wallGroup = new THREE.Group()
   private _boundaryGroup = new THREE.Group()
   private _boundaryIndex = new BoundaryRaycastIndex([])
-  private _currentBoundary: Boundary | null = null
+  private readonly _triggerBoundaries = new WeakMap<Boundary, TriggerBoundary<BoundaryTrigger>>()
 
   private _triggerListeners: Array<(name: string, data: number, direction: 'inbound' | 'outbound', roi: Roi3D | null) => void> = []
 
@@ -40,6 +42,7 @@ export class BoundaryManager {
 
   public loadBoundaries(boundaries: Boundary[]): void {
     this._boundaries = boundaries
+    this._outlines = null
 
     for (const boundary of this._boundaries) {
       const mesh = boundary.createMesh()
@@ -165,46 +168,59 @@ export class BoundaryManager {
     return this._meshToBoundary.get(hit.object)?.boundary ?? null
   }
 
+  public getNearestBoundary(position: THREE.Vector3, reach: number): Boundary | null {
+    const below = this.getBoundaryFromPosition(position)
+    if (below != null) {
+      return below
+    }
+    this._outlines ??= this._boundaries.map(boundary => ({ boundary, points: boundary.edges.map(edge => edge.getCWVertex(boundary)) }))
+    return nearestOutline(this._outlines, position, reach)?.boundary ?? null
+  }
+
+  private _outlines: { boundary: Boundary; points: THREE.Vector3[] }[] | null = null
+
   public ignoreTriggerDirection = false
 
-  public update(fromPos: THREE.Vector3, toPos: THREE.Vector3, roi: Roi3D | null): void {
-    const downRay = new THREE.Raycaster(fromPos.clone().add(new THREE.Vector3(0, 0.01, 0)), new THREE.Vector3(0, -1, 0), 0, 1000)
+  private _boundaryBelow(position: THREE.Vector3): { boundary: Boundary; debugMesh: THREE.Mesh | null } | null {
+    const downRay = new THREE.Raycaster(position.clone().add(new THREE.Vector3(0, 0.01, 0)), new THREE.Vector3(0, -1, 0), 0, 1000)
     const hit = this._boundaryIndex.intersect(downRay)[0]
-    if (hit?.object instanceof THREE.Mesh) {
-      const { boundary, debugMesh } = this._meshToBoundary.get(hit.object) ?? {}
-      this._currentBoundary = boundary ?? null
-      if (engine.debugMode && debugMesh != null) {
-        for (const other of this._meshToBoundary.values()) {
-          if (other.debugMesh != null) {
-            other.debugMesh.visible = false
-          }
-        }
-        debugMesh.visible = true
-      }
+    return hit?.object instanceof THREE.Mesh ? (this._meshToBoundary.get(hit.object) ?? null) : null
+  }
 
-      if (engine.debugMode) {
-        hit.object.visible = true
-      }
+  private _triggerBoundary(boundary: Boundary): TriggerBoundary<BoundaryTrigger> {
+    const cached = this._triggerBoundaries.get(boundary)
+    if (cached != null) {
+      return cached
     }
+    const created = {
+      origin: boundary.edges[0].getCCWVertex(boundary),
+      direction: boundary.direction ?? null,
+      triggers: boundary.triggers.map(trigger => ({ flags: trigger.struct.flags, projection: trigger.triggerProjection, name: trigger.struct.name, data: trigger.data })),
+    }
+    this._triggerBoundaries.set(boundary, created)
+    return created
+  }
 
-    if (this._currentBoundary?.direction != null && this._currentBoundary.triggers.length > 0) {
-      const ccw = this._currentBoundary.edges[0].getCCWVertex(this._currentBoundary)
-
-      const dot1 = fromPos.clone().sub(ccw).dot(this._currentBoundary.direction)
-      const dot2 = toPos.clone().sub(ccw).dot(this._currentBoundary.direction)
-
-      for (const trigger of this._currentBoundary.triggers) {
-        if (triggerMatches(trigger.struct.flags, true, roi == null, this.ignoreTriggerDirection) && dot2 > dot1 && trigger.triggerProjection >= dot1 && trigger.triggerProjection < dot2) {
-          for (const listener of this._triggerListeners) {
-            listener(trigger.struct.name, trigger.data, 'inbound', roi)
-          }
+  public update(fromPos: THREE.Vector3, toPos: THREE.Vector3, roi: Roi3D | null): void {
+    const below = this._boundaryBelow(fromPos)
+    if (engine.debugMode && below?.debugMesh != null) {
+      for (const other of this._meshToBoundary.values()) {
+        if (other.debugMesh != null) {
+          other.debugMesh.visible = false
         }
-
-        if (triggerMatches(trigger.struct.flags, false, roi == null, this.ignoreTriggerDirection) && dot2 < dot1 && trigger.triggerProjection >= dot2 && trigger.triggerProjection < dot1) {
-          for (const listener of this._triggerListeners) {
-            listener(trigger.struct.name, trigger.data, 'outbound', roi)
-          }
-        }
+      }
+      below.debugMesh.visible = true
+    }
+    const boundaries = [below?.boundary, fromPos.distanceToSquared(toPos) > 0 ? this._boundaryBelow(toPos)?.boundary : null].filter((boundary): boundary is Boundary => boundary != null && boundary.triggers.length > 0)
+    for (const { trigger, direction } of passedTriggers(
+      boundaries.map(boundary => this._triggerBoundary(boundary)),
+      fromPos,
+      toPos,
+      roi == null,
+      this.ignoreTriggerDirection,
+    )) {
+      for (const listener of this._triggerListeners) {
+        listener(trigger.name, trigger.data, direction, roi)
       }
     }
   }

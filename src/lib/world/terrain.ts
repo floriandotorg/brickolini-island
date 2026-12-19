@@ -421,6 +421,9 @@ export class Terrain {
     const key = material.customProgramCacheKey()
     material.onBeforeCompile = (shader, renderer) => {
       previous.call(material, shader, renderer)
+      shader.numSpotLightShadows = 0
+      shader.numSpotLightMaps = 0
+      shader.numSpotLightShadowsWithMaps = 0
       Object.assign(shader.uniforms, hook.uniforms)
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${hook.declarations}`)

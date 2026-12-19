@@ -62,7 +62,7 @@ const chartTexture = (): THREE.Texture =>
       context.moveTo(start, y + (start - 300) * 0.01)
       context.lineTo(end, y + (end - 300) * 0.01)
       context.stroke()
-      const feet = 9 - Math.floor(n / 2)
+      const feet = 9 - Math.ceil(n / 2)
       const inches = n % 2 === 0 ? '0' : '6'
       context.fillStyle = '#26262e'
       context.font = 'italic 7.5px Georgia, serif'

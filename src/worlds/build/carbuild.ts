@@ -887,6 +887,10 @@ export class Carbuild {
       const startQuarternion = this._state.selectedPart.clone.getWorldQuaternion(new THREE.Quaternion()).multiply(partQuarternion)
       const endQuarternion = this.targetPart(this._state.selectedPart).wired.model.getWorldQuaternion(new THREE.Quaternion()).multiply(partQuarternion)
       this._state = { state: 'dragging', selectedPart: this._state.selectedPart, startQuarternion, endQuarternion }
+      if (this._building.hasInterior) {
+        const display = this._displayPosition.clone().project(this._world.camera)
+        this._startMouse.set(display.x, display.y)
+      }
     }
     if (this._state.state === 'dragging') {
       const targetScreenCoords = this.targetPart(this._state.selectedPart).wired.model.getWorldPosition(new THREE.Vector3()).clone().project(this._world.camera)
